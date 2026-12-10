@@ -1,24 +1,24 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// DESCRIPTION:
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/* */
+/*----------------------------------------------------------------------------- */
 
 static const char
 rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
@@ -57,7 +57,7 @@ I_Tactile
   int	off,
   int	total )
 {
-  // UNUSED.
+  /* UNUSED. */
   on = off = total = 0;
 }
 
@@ -81,10 +81,10 @@ byte* I_ZoneBase (int*	size)
 
 
 
-//
-// I_GetTime
-// returns time in 1/70th second tics
-//
+/* */
+/* I_GetTime */
+/* returns time in 1/70th second tics */
+/* */
 int  I_GetTime (void)
 {
     struct timeval	tp;
@@ -101,18 +101,18 @@ int  I_GetTime (void)
 
 
 
-//
-// I_Init
-//
+/* */
+/* I_Init */
+/* */
 void I_Init (void)
 {
     I_InitSound();
-    //  I_InitGraphics();
+    /*  I_InitGraphics(); */
 }
 
-//
-// I_Quit
-//
+/* */
+/* I_Quit */
+/* */
 void I_Quit (void)
 {
     D_QuitNetGame ();
@@ -154,16 +154,16 @@ byte*	I_AllocLow(int length)
 }
 
 
-//
-// I_Error
-//
+/* */
+/* I_Error */
+/* */
 extern boolean demorecording;
 
 void I_Error (char *error, ...)
 {
     va_list	argptr;
 
-    // Message first.
+    /* Message first. */
     va_start (argptr,error);
     fprintf (stderr, "Error: ");
     vfprintf (stderr,error,argptr);
@@ -172,7 +172,7 @@ void I_Error (char *error, ...)
 
     fflush( stderr );
 
-    // Shutdown. Here might be other errors.
+    /* Shutdown. Here might be other errors. */
     if (demorecording)
 	G_CheckDemoStatus();
 

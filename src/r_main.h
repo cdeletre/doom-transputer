@@ -1,23 +1,23 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// DESCRIPTION:
-//	System specific interface stuff.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* DESCRIPTION: */
+/*	System specific interface stuff. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 #ifndef __R_MAIN__
@@ -32,9 +32,9 @@
 #endif
 
 
-//
-// POV related.
-//
+/* */
+/* POV related. */
+/* */
 extern fixed_t		viewcos;
 extern fixed_t		viewsin;
 
@@ -58,14 +58,14 @@ extern int		linecount;
 extern int		loopcount;
 
 
-//
-// Lighting LUT.
-// Used for z-depth cuing per column/row,
-//  and other lighting effects (sector ambient, flash).
-//
+/* */
+/* Lighting LUT. */
+/* Used for z-depth cuing per column/row, */
+/*  and other lighting effects (sector ambient, flash). */
+/* */
 
-// Lighting constants.
-// Now why not 32 levels here?
+/* Lighting constants. */
+/* Now why not 32 levels here? */
 #define LIGHTLEVELS	        16
 #define LIGHTSEGSHIFT	         4
 
@@ -82,30 +82,30 @@ extern int		extralight;
 extern lighttable_t*	fixedcolormap;
 
 
-// Number of diminishing brightness levels.
-// There a 0-31, i.e. 32 LUT in the COLORMAP lump.
+/* Number of diminishing brightness levels. */
+/* There a 0-31, i.e. 32 LUT in the COLORMAP lump. */
 #define NUMCOLORMAPS		32
 
 
-// Blocky/low detail mode.
-//B remove this?
-//  0 = high, 1 = low
+/* Blocky/low detail mode. */
+/*B remove this? */
+/*  0 = high, 1 = low */
 extern	int		detailshift;	
 
 
-//
-// Function pointers to switch refresh/drawing functions.
-// Used to select shadow mode etc.
-//
+/* */
+/* Function pointers to switch refresh/drawing functions. */
+/* Used to select shadow mode etc. */
+/* */
 extern void		(*colfunc) (void);
 extern void		(*basecolfunc) (void);
 extern void		(*fuzzcolfunc) (void);
-// No shadow effects on floors.
+/* No shadow effects on floors. */
 extern void		(*spanfunc) (void);
 
 
-//
-// Utility functions.
+/* */
+/* Utility functions. */
 int
 R_PointOnSide
 ( fixed_t	x,
@@ -151,22 +151,22 @@ R_AddPointToBox
 
 
 
-//
-// REFRESH - the actual rendering functions.
-//
+/* */
+/* REFRESH - the actual rendering functions. */
+/* */
 
-// Called by G_Drawer.
+/* Called by G_Drawer. */
 void R_RenderPlayerView (player_t *player);
 
-// Called by startup code.
+/* Called by startup code. */
 void R_Init (void);
 
-// Called by M_Responder.
+/* Called by M_Responder. */
 void R_SetViewSize (int blocks, int detail);
 
 #endif
-//-----------------------------------------------------------------------------
-//
-// $Log:$
-//
-//-----------------------------------------------------------------------------
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Log:$ */
+/* */
+/*----------------------------------------------------------------------------- */

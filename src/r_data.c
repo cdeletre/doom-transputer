@@ -1,27 +1,27 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// Revision 1.3  1997/01/29 20:10
-// DESCRIPTION:
-//	Preparation of data for rendering,
-//	generation of lookups, caching, retrieval by name.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* Revision 1.3  1997/01/29 20:10 */
+/* DESCRIPTION: */
+/*	Preparation of data for rendering, */
+/*	generation of lookups, caching, retrieval by name. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 static const char
@@ -48,24 +48,24 @@ rcsid[] = "$Id: r_data.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 
 #include "r_data.h"
 
-//
-// Graphics.
-// DOOM graphics for walls and sprites
-// is stored in vertical runs of opaque pixels (posts).
-// A column is composed of zero or more posts,
-// a patch or sprite is composed of zero or more columns.
-// 
+/* */
+/* Graphics. */
+/* DOOM graphics for walls and sprites */
+/* is stored in vertical runs of opaque pixels (posts). */
+/* A column is composed of zero or more posts, */
+/* a patch or sprite is composed of zero or more columns. */
+/* */
 
 
 
-//
-// Texture definition.
-// Each texture is composed of one or more patches,
-// with patches being lumps stored in the WAD.
-// The lumps are referenced by number, and patched
-// into the rectangular texture space using origin
-// and possibly other attributes.
-//
+/* */
+/* Texture definition. */
+/* Each texture is composed of one or more patches, */
+/* with patches being lumps stored in the WAD. */
+/* The lumps are referenced by number, and patched */
+/* into the rectangular texture space using origin */
+/* and possibly other attributes. */
+/* */
 typedef struct
 {
     short	originx;
@@ -76,49 +76,49 @@ typedef struct
 } mappatch_t;
 
 
-//
-// Texture definition.
-// A DOOM wall texture is a list of patches
-// which are to be combined in a predefined order.
-//
+/* */
+/* Texture definition. */
+/* A DOOM wall texture is a list of patches */
+/* which are to be combined in a predefined order. */
+/* */
 typedef struct
 {
     char		name[8];
     boolean		masked;	
     short		width;
     short		height;
-    void		**columndirectory;	// OBSOLETE
+    void		**columndirectory;	/* OBSOLETE */
     short		patchcount;
     mappatch_t	patches[1];
 } maptexture_t;
 
 
-// A single patch from a texture definition,
-//  basically a rectangular area within
-//  the texture rectangle.
+/* A single patch from a texture definition, */
+/*  basically a rectangular area within */
+/*  the texture rectangle. */
 typedef struct
 {
-    // Block origin (allways UL),
-    // which has allready accounted
-    // for the internal origin of the patch.
+    /* Block origin (allways UL), */
+    /* which has allready accounted */
+    /* for the internal origin of the patch. */
     int		originx;	
     int		originy;
     int		patch;
 } texpatch_t;
 
 
-// A maptexturedef_t describes a rectangular texture,
-//  which is composed of one or more mappatch_t structures
-//  that arrange graphic patches.
+/* A maptexturedef_t describes a rectangular texture, */
+/*  which is composed of one or more mappatch_t structures */
+/*  that arrange graphic patches. */
 typedef struct
 {
-    // Keep name for switch changing, etc.
+    /* Keep name for switch changing, etc. */
     char	name[8];		
     short	width;
     short	height;
     
-    // All the patches[patchcount]
-    //  are drawn back to front into the cached texture.
+    /* All the patches[patchcount] */
+    /*  are drawn back to front into the cached texture. */
     short	patchcount;
     texpatch_t	patches[1];		
     
@@ -143,18 +143,18 @@ texture_t**	textures;
 
 
 int*			texturewidthmask;
-// needed for texture pegging
+/* needed for texture pegging */
 fixed_t*		textureheight;		
 int*			texturecompositesize;
 short**			texturecolumnlump;
 unsigned short**	texturecolumnofs;
 byte**			texturecomposite;
 
-// for global animation
+/* for global animation */
 int*		flattranslation;
 int*		texturetranslation;
 
-// needed for pre rendering
+/* needed for pre rendering */
 fixed_t*	spritewidth;	
 fixed_t*	spriteoffset;
 fixed_t*	spritetopoffset;
@@ -162,25 +162,25 @@ fixed_t*	spritetopoffset;
 lighttable_t	*colormaps;
 
 
-//
-// MAPTEXTURE_T CACHING
-// When a texture is first needed,
-//  it counts the number of composite columns
-//  required in the texture and allocates space
-//  for a column directory and any new columns.
-// The directory will simply point inside other patches
-//  if there is only one patch in a given column,
-//  but any columns with multiple patches
-//  will have new column_ts generated.
-//
+/* */
+/* MAPTEXTURE_T CACHING */
+/* When a texture is first needed, */
+/*  it counts the number of composite columns */
+/*  required in the texture and allocates space */
+/*  for a column directory and any new columns. */
+/* The directory will simply point inside other patches */
+/*  if there is only one patch in a given column, */
+/*  but any columns with multiple patches */
+/*  will have new column_ts generated. */
+/* */
 
 
 
-//
-// R_DrawColumnInCache
-// Clip and draw a column
-//  from a patch into a cached post.
-//
+/* */
+/* R_DrawColumnInCache */
+/* Clip and draw a column */
+/*  from a patch into a cached post. */
+/* */
 void
 R_DrawColumnInCache
 ( column_t*	patch,
@@ -219,12 +219,12 @@ R_DrawColumnInCache
 
 
 
-//
-// R_GenerateComposite
-// Using the texture definition,
-//  the composite texture is created from the patches,
-//  and each column is cached.
-//
+/* */
+/* R_GenerateComposite */
+/* Using the texture definition, */
+/*  the composite texture is created from the patches, */
+/*  and each column is cached. */
+/* */
 void R_GenerateComposite (int texnum)
 {
     byte*		block;
@@ -248,7 +248,7 @@ void R_GenerateComposite (int texnum)
     collump = texturecolumnlump[texnum];
     colofs = texturecolumnofs[texnum];
     
-    // Composite the columns together.
+    /* Composite the columns together. */
     patch = texture->patches;
 		
     for (i=0 , patch = texture->patches;
@@ -269,7 +269,7 @@ void R_GenerateComposite (int texnum)
 
 	for ( ; x<x2 ; x++)
 	{
-	    // Column does not have multiple patches?
+	    /* Column does not have multiple patches? */
 	    if (collump[x] >= 0)
 		continue;
 	    
@@ -283,20 +283,20 @@ void R_GenerateComposite (int texnum)
 						
     }
 
-    // Now that the texture has been built in column cache,
-    //  it is purgable from zone memory.
+    /* Now that the texture has been built in column cache, */
+    /*  it is purgable from zone memory. */
     Z_ChangeTag (block, PU_CACHE);
 }
 
 
 
-//
-// R_GenerateLookup
-//
+/* */
+/* R_GenerateLookup */
+/* */
 void R_GenerateLookup (int texnum)
 {
     texture_t*		texture;
-    byte*		patchcount;	// patchcount[texture->width]
+    byte*		patchcount;	/* patchcount[texture->width] */
     texpatch_t*		patch;	
     patch_t*		realpatch;
     int			x;
@@ -308,17 +308,17 @@ void R_GenerateLookup (int texnum)
 	
     texture = textures[texnum];
 
-    // Composited texture not created yet.
+    /* Composited texture not created yet. */
     texturecomposite[texnum] = 0;
     
     texturecompositesize[texnum] = 0;
     collump = texturecolumnlump[texnum];
     colofs = texturecolumnofs[texnum];
     
-    // Now count the number of columns
-    //  that are covered by more than one patch.
-    // Fill in the lump / offset, so columns
-    //  with only a single patch are all done.
+    /* Now count the number of columns */
+    /*  that are covered by more than one patch. */
+    /* Fill in the lump / offset, so columns */
+    /*  with only a single patch are all done. */
     patchcount = (byte *)alloca (texture->width);
     memset (patchcount, 0, texture->width);
     patch = texture->patches;
@@ -354,11 +354,11 @@ void R_GenerateLookup (int texnum)
 		    texture->name);
 	    return;
 	}
-	// I_Error ("R_GenerateLookup: column without a patch");
+	/* I_Error ("R_GenerateLookup: column without a patch"); */
 	
 	if (patchcount[x] > 1)
 	{
-	    // Use the cached block.
+	    /* Use the cached block. */
 	    collump[x] = -1;	
 	    colofs[x] = texturecompositesize[texnum];
 	    
@@ -376,9 +376,9 @@ void R_GenerateLookup (int texnum)
 
 
 
-//
-// R_GetColumn
-//
+/* */
+/* R_GetColumn */
+/* */
 byte*
 R_GetColumn
 ( int		tex,
@@ -403,11 +403,11 @@ R_GetColumn
 
 
 
-//
-// R_InitTextures
-// Initializes the texture list
-//  with the textures from the world map.
-//
+/* */
+/* R_InitTextures */
+/* Initializes the texture list */
+/*  with the textures from the world map. */
+/* */
 void R_InitTextures (void)
 {
     maptexture_t*	mtexture;
@@ -443,7 +443,7 @@ void R_InitTextures (void)
     int			temp3;
 
     
-    // Load the patch names from pnames.lmp.
+    /* Load the patch names from pnames.lmp. */
     name[8] = 0;	
     names = W_CacheLumpName ("PNAMES", PU_STATIC);
     nummappatches = LONG ( *((int *)names) );
@@ -457,9 +457,9 @@ void R_InitTextures (void)
     }
     Z_Free (names);
     
-    // Load the map texture definitions from textures.lmp.
-    // The data is contained in one or two lumps,
-    //  TEXTURE1 for shareware, plus TEXTURE2 for commercial.
+    /* Load the map texture definitions from textures.lmp. */
+    /* The data is contained in one or two lumps, */
+    /*  TEXTURE1 for shareware, plus TEXTURE2 for commercial. */
     maptex = maptex1 = W_CacheLumpName ("TEXTURE1", PU_STATIC);
     numtextures1 = LONG(*maptex);
     maxoff = W_LumpLength (W_GetNumForName ("TEXTURE1"));
@@ -489,8 +489,8 @@ void R_InitTextures (void)
 
     totalwidth = 0;
     
-    //	Really complex printing shit...
-    temp1 = W_GetNumForName ("S_START");  // P_???????
+    /*	Really complex printing shit... */
+    temp1 = W_GetNumForName ("S_START");  /* P_??????? */
     temp2 = W_GetNumForName ("S_END") - 1;
     temp3 = ((temp2-temp1+63)/64) + ((numtextures+63)/64);
     printf("[");
@@ -508,7 +508,7 @@ void R_InitTextures (void)
 
 	if (i == numtextures1)
 	{
-	    // Start looking in second texture file.
+	    /* Start looking in second texture file. */
 	    maptex = maptex2;
 	    maxoff = maxoff2;
 	    directory = maptex+1;
@@ -562,11 +562,11 @@ void R_InitTextures (void)
     if (maptex2)
 	Z_Free (maptex2);
     
-    // Precalculate whatever possible.	
+    /* Precalculate whatever possible. */
     for (i=0 ; i<numtextures ; i++)
 	R_GenerateLookup (i);
     
-    // Create translation table for global animation.
+    /* Create translation table for global animation. */
     texturetranslation = Z_Malloc ((numtextures+1)*4, PU_STATIC, 0);
     
     for (i=0 ; i<numtextures ; i++)
@@ -575,9 +575,9 @@ void R_InitTextures (void)
 
 
 
-//
-// R_InitFlats
-//
+/* */
+/* R_InitFlats */
+/* */
 void R_InitFlats (void)
 {
     int		i;
@@ -586,7 +586,7 @@ void R_InitFlats (void)
     lastflat = W_GetNumForName ("F_END") - 1;
     numflats = lastflat - firstflat + 1;
 	
-    // Create translation table for global animation.
+    /* Create translation table for global animation. */
     flattranslation = Z_Malloc ((numflats+1)*4, PU_STATIC, 0);
     
     for (i=0 ; i<numflats ; i++)
@@ -594,12 +594,12 @@ void R_InitFlats (void)
 }
 
 
-//
-// R_InitSpriteLumps
-// Finds the width and hoffset of all sprites in the wad,
-//  so the sprite does not need to be cached completely
-//  just for having the header info ready during rendering.
-//
+/* */
+/* R_InitSpriteLumps */
+/* Finds the width and hoffset of all sprites in the wad, */
+/*  so the sprite does not need to be cached completely */
+/*  just for having the header info ready during rendering. */
+/* */
 void R_InitSpriteLumps (void)
 {
     int		i;
@@ -627,15 +627,15 @@ void R_InitSpriteLumps (void)
 
 
 
-//
-// R_InitColormaps
-//
+/* */
+/* R_InitColormaps */
+/* */
 void R_InitColormaps (void)
 {
     int	lump, length;
     
-    // Load in the light tables, 
-    //  256 byte align tables.
+    /* Load in the light tables, */
+    /*  256 byte align tables. */
     lump = W_GetNumForName("COLORMAP"); 
     length = W_LumpLength (lump) + 255; 
     colormaps = Z_Malloc (length, PU_STATIC, 0); 
@@ -645,12 +645,12 @@ void R_InitColormaps (void)
 
 
 
-//
-// R_InitData
-// Locates all the lumps
-//  that will be used by all views
-// Must be called after W_Init.
-//
+/* */
+/* R_InitData */
+/* Locates all the lumps */
+/*  that will be used by all views */
+/* Must be called after W_Init. */
+/* */
 void R_InitData (void)
 {
     R_InitTextures ();
@@ -665,10 +665,10 @@ void R_InitData (void)
 
 
 
-//
-// R_FlatNumForName
-// Retrieval, get a flat number for a flat name.
-//
+/* */
+/* R_FlatNumForName */
+/* Retrieval, get a flat number for a flat name. */
+/* */
 int R_FlatNumForName (char* name)
 {
     int		i;
@@ -688,16 +688,16 @@ int R_FlatNumForName (char* name)
 
 
 
-//
-// R_CheckTextureNumForName
-// Check whether texture is available.
-// Filter out NoTexture indicator.
-//
+/* */
+/* R_CheckTextureNumForName */
+/* Check whether texture is available. */
+/* Filter out NoTexture indicator. */
+/* */
 int	R_CheckTextureNumForName (char *name)
 {
     int		i;
 
-    // "NoTexture" marker.
+    /* "NoTexture" marker. */
     if (name[0] == '-')		
 	return 0;
 		
@@ -710,11 +710,11 @@ int	R_CheckTextureNumForName (char *name)
 
 
 
-//
-// R_TextureNumForName
-// Calls R_CheckTextureNumForName,
-//  aborts with error message.
-//
+/* */
+/* R_TextureNumForName */
+/* Calls R_CheckTextureNumForName, */
+/*  aborts with error message. */
+/* */
 int	R_TextureNumForName (char* name)
 {
     int		i;
@@ -732,10 +732,10 @@ int	R_TextureNumForName (char* name)
 
 
 
-//
-// R_PrecacheLevel
-// Preloads all relevant graphics for the level.
-//
+/* */
+/* R_PrecacheLevel */
+/* Preloads all relevant graphics for the level. */
+/* */
 int		flatmemory;
 int		texturememory;
 int		spritememory;
@@ -758,7 +758,7 @@ void R_PrecacheLevel (void)
     if (demoplayback)
 	return;
     
-    // Precache flats.
+    /* Precache flats. */
     flatpresent = alloca(numflats);
     memset (flatpresent,0,numflats);	
 
@@ -780,7 +780,7 @@ void R_PrecacheLevel (void)
 	}
     }
     
-    // Precache textures.
+    /* Precache textures. */
     texturepresent = alloca(numtextures);
     memset (texturepresent,0, numtextures);
 	
@@ -791,12 +791,12 @@ void R_PrecacheLevel (void)
 	texturepresent[sides[i].bottomtexture] = 1;
     }
 
-    // Sky texture is always present.
-    // Note that F_SKY1 is the name used to
-    //  indicate a sky floor/ceiling as a flat,
-    //  while the sky texture is stored like
-    //  a wall texture, with an episode dependend
-    //  name.
+    /* Sky texture is always present. */
+    /* Note that F_SKY1 is the name used to */
+    /*  indicate a sky floor/ceiling as a flat, */
+    /*  while the sky texture is stored like */
+    /*  a wall texture, with an episode dependend */
+    /*  name. */
     texturepresent[skytexture] = 1;
 	
     texturememory = 0;
@@ -815,7 +815,7 @@ void R_PrecacheLevel (void)
 	}
     }
     
-    // Precache sprites.
+    /* Precache sprites. */
     spritepresent = alloca(numsprites);
     memset (spritepresent,0, numsprites);
 	

@@ -1,28 +1,28 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-//
-// $Log:$
-//
-// DESCRIPTION:
-//	Main loop menu stuff.
-//	Default Config File.
-//	PCX Screenshots.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/*	Main loop menu stuff. */
+/*	Default Config File. */
+/*	PCX Screenshots. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 static const char
 rcsid[] = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
@@ -51,19 +51,19 @@ rcsid[] = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 
 #include "hu_stuff.h"
 
-// State.
+/* State. */
 #include "doomstat.h"
 
-// Data.
+/* Data. */
 #include "dstrings.h"
 
 #include "m_misc.h"
 
-//
-// M_DrawText
-// Returns the final X coordinate
-// HU_Init must have been called to init the font
-//
+/* */
+/* M_DrawText */
+/* Returns the final X coordinate */
+/* HU_Init must have been called to init the font */
+/* */
 extern patch_t*		hu_font[HU_FONTSIZE];
 
 int
@@ -102,9 +102,9 @@ M_DrawText
 
 
 
-//
-// M_WriteFile
-//
+/* */
+/* M_WriteFile */
+/* */
 #ifndef O_BINARY
 #define O_BINARY 0
 #endif
@@ -133,9 +133,9 @@ M_WriteFile
 }
 
 
-//
-// M_ReadFile
-//
+/* */
+/* M_ReadFile */
+/* */
 int
 M_ReadFile
 ( char const*	name,
@@ -163,9 +163,9 @@ M_ReadFile
 }
 
 
-//
-// DEFAULTS
-//
+/* */
+/* DEFAULTS */
+/* */
 int		usemouse;
 int		usejoystick;
 
@@ -203,11 +203,11 @@ extern int	screenblocks;
 
 extern int	showMessages;
 
-// machine-independent sound params
+/* machine-independent sound params */
 extern	int	numChannels;
 
 
-// UNIX hack, to be removed.
+/* UNIX hack, to be removed. */
 #ifdef SNDSERV
 extern char*	sndserver_filename;
 extern int	mb_used;
@@ -227,8 +227,8 @@ typedef struct
     char*	name;
     int*	location;
     int		defaultvalue;
-    int		scantranslate;		// PC scan code hack
-    int		untranslated;		// lousy hack
+    int		scantranslate;		/* PC scan code hack */
+    int		untranslated;		/* lousy hack */
 } default_t;
 
 default_t	defaults[] =
@@ -252,7 +252,7 @@ default_t	defaults[] =
     {"key_strafe",&key_strafe, KEY_RALT},
     {"key_speed",&key_speed, KEY_RSHIFT},
 
-// UNIX hack, to be removed. 
+/* UNIX hack, to be removed. */
 #ifdef SNDSERV
     {"sndserver", (int *) &sndserver_filename, (int) "sndserver"},
     {"mb_used", &mb_used, 2},
@@ -302,9 +302,9 @@ int	numdefaults;
 char*	defaultfile;
 
 
-//
-// M_SaveDefaults
-//
+/* */
+/* M_SaveDefaults */
+/* */
 void M_SaveDefaults (void)
 {
     int		i;
@@ -313,7 +313,7 @@ void M_SaveDefaults (void)
 	
     f = fopen (defaultfile, "w");
     if (!f)
-	return; // can't write the file, but don't complain
+	return; /* can't write the file, but don't complain */
 		
     for (i=0 ; i<numdefaults ; i++)
     {
@@ -332,9 +332,9 @@ void M_SaveDefaults (void)
 }
 
 
-//
-// M_LoadDefaults
-//
+/* */
+/* M_LoadDefaults */
+/* */
 extern byte	scantokey[128];
 
 void M_LoadDefaults (void)
@@ -348,12 +348,12 @@ void M_LoadDefaults (void)
     int		parm;
     boolean	isstring;
     
-    // set everything to base values
+    /* set everything to base values */
     numdefaults = sizeof(defaults)/sizeof(defaults[0]);
     for (i=0 ; i<numdefaults ; i++)
 	*defaults[i].location = defaults[i].defaultvalue;
     
-    // check for a custom default file
+    /* check for a custom default file */
     i = M_CheckParm ("-config");
     if (i && i<myargc-1)
     {
@@ -363,7 +363,7 @@ void M_LoadDefaults (void)
     else
 	defaultfile = basedefault;
     
-    // read the file in, overriding any set defaults
+    /* read the file in, overriding any set defaults */
     f = fopen (defaultfile, "r");
     if (f)
     {
@@ -374,7 +374,7 @@ void M_LoadDefaults (void)
 	    {
 		if (strparm[0] == '"')
 		{
-		    // get a string default
+		    /* get a string default */
 		    isstring = true;
 		    len = strlen(strparm);
 		    newstring = (char *) malloc(len);
@@ -403,9 +403,9 @@ void M_LoadDefaults (void)
 }
 
 
-//
-// SCREEN SHOTS
-//
+/* */
+/* SCREEN SHOTS */
+/* */
 
 
 typedef struct
@@ -431,13 +431,13 @@ typedef struct
     unsigned short	palette_type;
     
     char		filler[58];
-    unsigned char	data;		// unbounded
+    unsigned char	data;		/* unbounded */
 } pcx_t;
 
 
-//
-// WritePCXfile
-//
+/* */
+/* WritePCXfile */
+/* */
 void
 WritePCXfile
 ( char*		filename,
@@ -453,10 +453,10 @@ WritePCXfile
 	
     pcx = Z_Malloc (width*height*2+1000, PU_STATIC, NULL);
 
-    pcx->manufacturer = 0x0a;		// PCX id
-    pcx->version = 5;			// 256 color
-    pcx->encoding = 1;			// uncompressed
-    pcx->bits_per_pixel = 8;		// 256 color
+    pcx->manufacturer = 0x0a;		/* PCX id */
+    pcx->version = 5;			/* 256 color */
+    pcx->encoding = 1;			/* uncompressed */
+    pcx->bits_per_pixel = 8;		/* 256 color */
     pcx->xmin = 0;
     pcx->ymin = 0;
     pcx->xmax = SHORT(width-1);
@@ -464,13 +464,13 @@ WritePCXfile
     pcx->hres = SHORT(width);
     pcx->vres = SHORT(height);
     memset (pcx->palette,0,sizeof(pcx->palette));
-    pcx->color_planes = 1;		// chunky image
+    pcx->color_planes = 1;		/* chunky image */
     pcx->bytes_per_line = SHORT(width);
-    pcx->palette_type = SHORT(2);	// not a grey scale
+    pcx->palette_type = SHORT(2);	/* not a grey scale */
     memset (pcx->filler,0,sizeof(pcx->filler));
 
 
-    // pack the image
+    /* pack the image */
     pack = &pcx->data;
 	
     for (i=0 ; i<width*height ; i++)
@@ -484,12 +484,12 @@ WritePCXfile
 	}
     }
     
-    // write the palette
-    *pack++ = 0x0c;	// palette ID byte
+    /* write the palette */
+    *pack++ = 0x0c;	/* palette ID byte */
     for (i=0 ; i<768 ; i++)
 	*pack++ = *palette++;
     
-    // write output file
+    /* write output file */
     length = pack - (byte *)pcx;
     M_WriteFile (filename, pcx, length);
 
@@ -497,20 +497,20 @@ WritePCXfile
 }
 
 
-//
-// M_ScreenShot
-//
+/* */
+/* M_ScreenShot */
+/* */
 void M_ScreenShot (void)
 {
     int		i;
     byte*	linear;
     char	lbmname[12];
     
-    // munge planar buffer to linear
+    /* munge planar buffer to linear */
     linear = screens[2];
     I_ReadScreen (linear);
     
-    // find a file name to save it to
+    /* find a file name to save it to */
     strcpy(lbmname,"DOOM00.pcx");
 		
     for (i=0 ; i<=99 ; i++)
@@ -518,12 +518,12 @@ void M_ScreenShot (void)
 	lbmname[4] = i/10 + '0';
 	lbmname[5] = i%10 + '0';
 	if (access(lbmname,0) == -1)
-	    break;	// file doesn't exist
+	    break;	/* file doesn't exist */
     }
     if (i==100)
 	I_Error ("M_ScreenShot: Couldn't create a PCX");
     
-    // save the pcx file
+    /* save the pcx file */
     WritePCXfile (lbmname, linear,
 		  SCREENWIDTH, SCREENHEIGHT,
 		  W_CacheLumpName ("PLAYPAL",PU_CACHE));

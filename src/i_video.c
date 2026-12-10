@@ -1,25 +1,25 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// DESCRIPTION:
-//	DOOM graphics stuff for X11, UNIX.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/*	DOOM graphics stuff for X11, UNIX. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 static const char
 rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
@@ -34,10 +34,10 @@ rcsid[] = "$Id: i_x.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 #include <X11/keysym.h>
 
 #include <X11/extensions/XShm.h>
-// Had to dig up XShm.c for this one.
-// It is in the libXext, but not in the XFree86 headers.
+/* Had to dig up XShm.c for this one. */
+/* It is in the libXext, but not in the XFree86 headers. */
 #ifdef LINUX
-int XShmGetEventBase( Display* dpy ); // problems with g++?
+int XShmGetEventBase( Display* dpy ); /* problems with g++? */
 #endif
 
 #include <stdarg.h>
@@ -71,28 +71,28 @@ XImage*		image;
 int		X_width;
 int		X_height;
 
-// MIT SHared Memory extension.
+/* MIT SHared Memory extension. */
 boolean		doShm;
 
 XShmSegmentInfo	X_shminfo;
 int		X_shmeventtype;
 
-// Fake mouse handling.
-// This cannot work properly w/o DGA.
-// Needs an invisible mouse cursor at least.
+/* Fake mouse handling. */
+/* This cannot work properly w/o DGA. */
+/* Needs an invisible mouse cursor at least. */
 boolean		grabMouse;
 int		doPointerWarp = POINTER_WARP_COUNTDOWN;
 
-// Blocky mode,
-// replace each 320x200 pixel with multiply*multiply pixels.
-// According to Dave Taylor, it still is a bonehead thing
-// to use ....
+/* Blocky mode, */
+/* replace each 320x200 pixel with multiply*multiply pixels. */
+/* According to Dave Taylor, it still is a bonehead thing */
+/* to use .... */
 static int	multiply=1;
 
 
-//
-//  Translates the key currently in X_event
-//
+/* */
+/*  Translates the key currently in X_event */
+/* */
 
 int xlatekey(void)
 {
@@ -163,26 +163,26 @@ int xlatekey(void)
 
 void I_ShutdownGraphics(void)
 {
-  // Detach from X server
+  /* Detach from X server */
   if (!XShmDetach(X_display, &X_shminfo))
 	    I_Error("XShmDetach() failed in I_ShutdownGraphics()");
 
-  // Release shared memory.
+  /* Release shared memory. */
   shmdt(X_shminfo.shmaddr);
   shmctl(X_shminfo.shmid, IPC_RMID, 0);
 
-  // Paranoia.
+  /* Paranoia. */
   image->data = NULL;
 }
 
 
 
-//
-// I_StartFrame
-//
+/* */
+/* I_StartFrame */
+/* */
 void I_StartFrame (void)
 {
-    // er?
+    /* er? */
 
 }
 
@@ -196,7 +196,7 @@ void I_GetEvent(void)
 
     event_t event;
 
-    // put event-grabbing stuff in here
+    /* put event-grabbing stuff in here */
     XNextEvent(X_display, &X_event);
     switch (X_event.type)
     {
@@ -204,13 +204,13 @@ void I_GetEvent(void)
 	event.type = ev_keydown;
 	event.data1 = xlatekey();
 	D_PostEvent(&event);
-	// fprintf(stderr, "k");
+	/* fprintf(stderr, "k"); */
 	break;
       case KeyRelease:
 	event.type = ev_keyup;
 	event.data1 = xlatekey();
 	D_PostEvent(&event);
-	// fprintf(stderr, "ku");
+	/* fprintf(stderr, "ku"); */
 	break;
       case ButtonPress:
 	event.type = ev_mouse;
@@ -223,7 +223,7 @@ void I_GetEvent(void)
 	    | (X_event.xbutton.button == Button3 ? 4 : 0);
 	event.data2 = event.data3 = 0;
 	D_PostEvent(&event);
-	// fprintf(stderr, "b");
+	/* fprintf(stderr, "b"); */
 	break;
       case ButtonRelease:
 	event.type = ev_mouse;
@@ -231,7 +231,7 @@ void I_GetEvent(void)
 	    (X_event.xbutton.state & Button1Mask)
 	    | (X_event.xbutton.state & Button2Mask ? 2 : 0)
 	    | (X_event.xbutton.state & Button3Mask ? 4 : 0);
-	// suggest parentheses around arithmetic in operand of |
+	/* suggest parentheses around arithmetic in operand of | */
 	event.data1 =
 	    event.data1
 	    ^ (X_event.xbutton.button == Button1 ? 1 : 0)
@@ -239,7 +239,7 @@ void I_GetEvent(void)
 	    ^ (X_event.xbutton.button == Button3 ? 4 : 0);
 	event.data2 = event.data3 = 0;
 	D_PostEvent(&event);
-	// fprintf(stderr, "bu");
+	/* fprintf(stderr, "bu"); */
 	break;
       case MotionNotify:
 	event.type = ev_mouse;
@@ -258,7 +258,7 @@ void I_GetEvent(void)
 		X_event.xmotion.y != X_height/2)
 	    {
 		D_PostEvent(&event);
-		// fprintf(stderr, "m");
+		/* fprintf(stderr, "m"); */
 		mousemoved = false;
 	    } else
 	    {
@@ -303,9 +303,9 @@ createnullcursor
     return cursor;
 }
 
-//
-// I_StartTic
-//
+/* */
+/* I_StartTic */
+/* */
 void I_StartTic (void)
 {
 
@@ -315,9 +315,9 @@ void I_StartTic (void)
     while (XPending(X_display))
 	I_GetEvent();
 
-    // Warp the pointer back to the middle of the window
-    //  or it will wander off - that is, the game will
-    //  loose input focus within X11.
+    /* Warp the pointer back to the middle of the window */
+    /*  or it will wander off - that is, the game will */
+    /*  loose input focus within X11. */
     if (grabMouse)
     {
 	if (!--doPointerWarp)
@@ -338,26 +338,26 @@ void I_StartTic (void)
 }
 
 
-//
-// I_UpdateNoBlit
-//
+/* */
+/* I_UpdateNoBlit */
+/* */
 void I_UpdateNoBlit (void)
 {
-    // what is this?
+    /* what is this? */
 }
 
-//
-// I_FinishUpdate
-//
+/* */
+/* I_FinishUpdate */
+/* */
 void I_FinishUpdate (void)
 {
 
     static int	lasttic;
     int		tics;
     int		i;
-    // UNUSED static unsigned char *bigscreen=0;
+    /* UNUSED static unsigned char *bigscreen=0; */
 
-    // draws little dots on the bottom of the screen
+    /* draws little dots on the bottom of the screen */
     if (devparm)
     {
 
@@ -373,7 +373,7 @@ void I_FinishUpdate (void)
     
     }
 
-    // scales the screen size before blitting it
+    /* scales the screen size before blitting it */
     if (multiply == 2)
     {
 	unsigned int *olineptrs[2];
@@ -475,7 +475,7 @@ void I_FinishUpdate (void)
     }
     else if (multiply == 4)
     {
-	// Broken. Gotta fix this some day.
+	/* Broken. Gotta fix this some day. */
 	void Expand4(unsigned *, double *);
   	Expand4 ((unsigned *)(screens[0]), (double *) (image->data));
     }
@@ -493,7 +493,7 @@ void I_FinishUpdate (void)
 				True ))
 	    I_Error("XShmPutImage() failed\n");
 
-	// wait for it to finish and processes all input events
+	/* wait for it to finish and processes all input events */
 	shmFinished = false;
 	do
 	{
@@ -504,7 +504,7 @@ void I_FinishUpdate (void)
     else
     {
 
-	// draw the image
+	/* draw the image */
 	XPutImage(	X_display,
 			X_mainWindow,
 			X_gc,
@@ -513,7 +513,7 @@ void I_FinishUpdate (void)
 			0, 0,
 			X_width, X_height );
 
-	// sync up with server
+	/* sync up with server */
 	XSync(X_display, False);
 
     }
@@ -521,18 +521,18 @@ void I_FinishUpdate (void)
 }
 
 
-//
-// I_ReadScreen
-//
+/* */
+/* I_ReadScreen */
+/* */
 void I_ReadScreen (byte* scr)
 {
     memcpy (scr, screens[0], SCREENWIDTH*SCREENHEIGHT);
 }
 
 
-//
-// Palette stuff.
-//
+/* */
+/* Palette stuff. */
+/* */
 static XColor	colors[256];
 
 void UploadNewPalette(Colormap cmap, byte *palette)
@@ -548,7 +548,7 @@ void UploadNewPalette(Colormap cmap, byte *palette)
     if (X_visualinfo.class == PseudoColor && X_visualinfo.depth == 8)
 #endif
 	{
-	    // initialize the colormap
+	    /* initialize the colormap */
 	    if (firstcall)
 	    {
 		firstcall = false;
@@ -559,7 +559,7 @@ void UploadNewPalette(Colormap cmap, byte *palette)
 		}
 	    }
 
-	    // set the X colormap entries
+	    /* set the X colormap entries */
 	    for (i=0 ; i<256 ; i++)
 	    {
 		c = gammatable[usegamma][*palette++];
@@ -570,28 +570,28 @@ void UploadNewPalette(Colormap cmap, byte *palette)
 		colors[i].blue = (c<<8) + c;
 	    }
 
-	    // store the colors to the current colormap
+	    /* store the colors to the current colormap */
 	    XStoreColors(X_display, cmap, colors, 256);
 
 	}
 }
 
-//
-// I_SetPalette
-//
+/* */
+/* I_SetPalette */
+/* */
 void I_SetPalette (byte* palette)
 {
     UploadNewPalette(X_cmap, palette);
 }
 
 
-//
-// This function is probably redundant,
-//  if XShmDetach works properly.
-// ddt never detached the XShm memory,
-//  thus there might have been stale
-//  handles accumulating.
-//
+/* */
+/* This function is probably redundant, */
+/*  if XShmDetach works properly. */
+/* ddt never detached the XShm memory, */
+/*  thus there might have been stale */
+/*  handles accumulating. */
+/* */
 void grabsharedmemory(int size)
 {
 
@@ -600,16 +600,16 @@ void grabsharedmemory(int size)
   int			minsize = 320*200;
   int			id;
   int			rc;
-  // UNUSED int done=0;
+  /* UNUSED int done=0; */
   int			pollution=5;
   
-  // try to use what was here before
+  /* try to use what was here before */
   do
   {
-    id = shmget((key_t) key, minsize, 0777); // just get the id
+    id = shmget((key_t) key, minsize, 0777); /* just get the id */
     if (id != -1)
     {
-      rc=shmctl(id, IPC_STAT, &shminfo); // get stats on it
+      rc=shmctl(id, IPC_STAT, &shminfo); /* get stats on it */
       if (!rc) 
       {
 	if (shminfo.shm_nattch)
@@ -682,7 +682,7 @@ void grabsharedmemory(int size)
   
   X_shminfo.shmid = id;
   
-  // attach to the shared memory segment
+  /* attach to the shared memory segment */
   image->data = X_shminfo.shmaddr = shmat(id, 0, 0);
   
   fprintf(stderr, "shared memory id=%d, addr=0x%x\n", id,
@@ -699,7 +699,7 @@ void I_InitGraphics(void)
     int			x=0;
     int			y=0;
     
-    // warning: char format, different type arg
+    /* warning: char format, different type arg */
     char		xsign=' ';
     char		ysign=' ';
     
@@ -728,19 +728,19 @@ void I_InitGraphics(void)
     X_width = SCREENWIDTH * multiply;
     X_height = SCREENHEIGHT * multiply;
 
-    // check for command-line display name
-    if ( (pnum=M_CheckParm("-disp")) ) // suggest parentheses around assignment
+    /* check for command-line display name */
+    if ( (pnum=M_CheckParm("-disp")) ) /* suggest parentheses around assignment */
 	displayname = myargv[pnum+1];
     else
 	displayname = 0;
 
-    // check if the user wants to grab the mouse (quite unnice)
+    /* check if the user wants to grab the mouse (quite unnice) */
     grabMouse = !!M_CheckParm("-grabmouse");
 
-    // check for command-line geometry
-    if ( (pnum=M_CheckParm("-geom")) ) // suggest parentheses around assignment
+    /* check for command-line geometry */
+    if ( (pnum=M_CheckParm("-geom")) ) /* suggest parentheses around assignment */
     {
-	// warning: char format, different type arg 3,5
+	/* warning: char format, different type arg 3,5 */
 	n = sscanf(myargv[pnum+1], "%c%d%c%d", &xsign, &x, &ysign, &y);
 	
 	if (n==2)
@@ -756,7 +756,7 @@ void I_InitGraphics(void)
 	    I_Error("bad -geom parameter");
     }
 
-    // open the display
+    /* open the display */
     X_display = XOpenDisplay(displayname);
     if (!X_display)
     {
@@ -766,16 +766,16 @@ void I_InitGraphics(void)
 	    I_Error("Could not open display (DISPLAY=[%s])", getenv("DISPLAY"));
     }
 
-    // use the default visual 
+    /* use the default visual */
     X_screen = DefaultScreen(X_display);
     if (!XMatchVisualInfo(X_display, X_screen, 8, PseudoColor, &X_visualinfo))
 	I_Error("xdoom currently only supports 256-color PseudoColor screens");
     X_visual = X_visualinfo.visual;
 
-    // check for the MITSHM extension
+    /* check for the MITSHM extension */
     doShm = XShmQueryExtension(X_display);
 
-    // even if it's available, make sure it's a local connection
+    /* even if it's available, make sure it's a local connection */
     if (doShm)
     {
 	if (!displayname) displayname = (char *) getenv("DISPLAY");
@@ -790,28 +790,28 @@ void I_InitGraphics(void)
 
     fprintf(stderr, "Using MITSHM extension\n");
 
-    // create the colormap
+    /* create the colormap */
     X_cmap = XCreateColormap(X_display, RootWindow(X_display,
 						   X_screen), X_visual, AllocAll);
 
-    // setup attributes for main window
+    /* setup attributes for main window */
     attribmask = CWEventMask | CWColormap | CWBorderPixel;
     attribs.event_mask =
 	KeyPressMask
 	| KeyReleaseMask
-	// | PointerMotionMask | ButtonPressMask | ButtonReleaseMask
+	/* | PointerMotionMask | ButtonPressMask | ButtonReleaseMask */
 	| ExposureMask;
 
     attribs.colormap = X_cmap;
     attribs.border_pixel = 0;
 
-    // create the main window
+    /* create the main window */
     X_mainWindow = XCreateWindow(	X_display,
 					RootWindow(X_display, X_screen),
 					x, y,
 					X_width, X_height,
-					0, // borderwidth
-					8, // depth
+					0, /* borderwidth */
+					8, /* depth */
 					InputOutput,
 					X_visual,
 					attribmask,
@@ -820,7 +820,7 @@ void I_InitGraphics(void)
     XDefineCursor(X_display, X_mainWindow,
 		  createnullcursor( X_display, X_mainWindow ) );
 
-    // create the GC
+    /* create the GC */
     valuemask = GCGraphicsExposures;
     xgcvalues.graphics_exposures = False;
     X_gc = XCreateGC(	X_display,
@@ -828,10 +828,10 @@ void I_InitGraphics(void)
   			valuemask,
   			&xgcvalues );
 
-    // map the window
+    /* map the window */
     XMapWindow(X_display, X_mainWindow);
 
-    // wait until it is OK to draw
+    /* wait until it is OK to draw */
     oktodraw = 0;
     while (!oktodraw)
     {
@@ -843,7 +843,7 @@ void I_InitGraphics(void)
 	}
     }
 
-    // grabs the pointer so it is restricted to this window
+    /* grabs the pointer so it is restricted to this window */
     if (grabMouse)
 	XGrabPointer(X_display, X_mainWindow, True,
 		     ButtonPressMask|ButtonReleaseMask|PointerMotionMask,
@@ -855,7 +855,7 @@ void I_InitGraphics(void)
 
 	X_shmeventtype = XShmGetEventBase(X_display) + ShmCompletion;
 
-	// create the image
+	/* create the image */
 	image = XShmCreateImage(	X_display,
 					X_visual,
 					8,
@@ -868,18 +868,18 @@ void I_InitGraphics(void)
 	grabsharedmemory(image->bytes_per_line * image->height);
 
 
-	// UNUSED
-	// create the shared memory segment
-	// X_shminfo.shmid = shmget (IPC_PRIVATE,
-	// image->bytes_per_line * image->height, IPC_CREAT | 0777);
-	// if (X_shminfo.shmid < 0)
-	// {
-	// perror("");
-	// I_Error("shmget() failed in InitGraphics()");
-	// }
-	// fprintf(stderr, "shared memory id=%d\n", X_shminfo.shmid);
-	// attach to the shared memory segment
-	// image->data = X_shminfo.shmaddr = shmat(X_shminfo.shmid, 0, 0);
+	/* UNUSED */
+	/* create the shared memory segment */
+	/* X_shminfo.shmid = shmget (IPC_PRIVATE, */
+	/* image->bytes_per_line * image->height, IPC_CREAT | 0777); */
+	/* if (X_shminfo.shmid < 0) */
+	/* { */
+	/* perror(""); */
+	/* I_Error("shmget() failed in InitGraphics()"); */
+	/* } */
+	/* fprintf(stderr, "shared memory id=%d\n", X_shminfo.shmid); */
+	/* attach to the shared memory segment */
+	/* image->data = X_shminfo.shmaddr = shmat(X_shminfo.shmid, 0, 0); */
 	
 
 	if (!image->data)
@@ -888,7 +888,7 @@ void I_InitGraphics(void)
 	    I_Error("shmat() failed in InitGraphics()");
 	}
 
-	// get the X server to attach to it
+	/* get the X server to attach to it */
 	if (!XShmAttach(X_display, &X_shminfo))
 	    I_Error("XShmAttach() failed in InitGraphics()");
 
@@ -931,7 +931,7 @@ void InitExpand2 (void)
 {
     int		i;
     int		j;
-    // UNUSED unsigned	iexp, jexp;
+    /* UNUSED unsigned	iexp, jexp; */
     double*	exp;
     union
     {

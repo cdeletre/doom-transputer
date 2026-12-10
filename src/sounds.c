@@ -1,26 +1,26 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// DESCRIPTION:
-//	Created by a sound utility.
-//	Kept as a sample, DOOM2 sounds.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/*	Created by a sound utility. */
+/*	Kept as a sample, DOOM2 sounds. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 static const char 
@@ -30,9 +30,9 @@ rcsid[] = "$Id: sounds.c,v 1.3 1997/01/29 22:40:44 b1 Exp $";
 #include "doomtype.h"
 #include "sounds.h"
 
-//
-// Information about all the music
-//
+/* */
+/* Information about all the music */
+/* */
 
 musicinfo_t S_music[] =
 {
@@ -107,13 +107,13 @@ musicinfo_t S_music[] =
 };
 
 
-//
-// Information about all the sfx
-//
+/* */
+/* Information about all the sfx */
+/* */
 
 sfxinfo_t S_sfx[] =
 {
-  // S_sfx[0] needs to be a dummy for odd reasons.
+  /* S_sfx[0] needs to be a dummy for odd reasons. */
   { "none", false,  0, 0, -1, -1, 0 },
 
   { "pistol", false, 64, 0, -1, -1, 0 },

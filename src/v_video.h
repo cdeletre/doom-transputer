@@ -1,25 +1,25 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// DESCRIPTION:
-//	Gamma correction LUT.
-//	Functions to draw patches (by post) directly to screen.
-//	Functions to blit a block to the screen.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* DESCRIPTION: */
+/*	Gamma correction LUT. */
+/*	Functions to draw patches (by post) directly to screen. */
+/*	Functions to blit a block to the screen. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 #ifndef __V_VIDEO__
@@ -29,18 +29,18 @@
 
 #include "doomdef.h"
 
-// Needed because we are refering to patches.
+/* Needed because we are refering to patches. */
 #include "r_data.h"
 
-//
-// VIDEO
-//
+/* */
+/* VIDEO */
+/* */
 
 #define CENTERY			(SCREENHEIGHT/2)
 
 
-// Screen 0 is the screen updated by I_Update screen.
-// Screen 1 is an extra buffer.
+/* Screen 0 is the screen updated by I_Update screen. */
+/* Screen 1 is an extra buffer. */
 
 
 
@@ -53,7 +53,7 @@ extern	int	usegamma;
 
 
 
-// Allocates buffer screens, call before R_Init.
+/* Allocates buffer screens, call before R_Init. */
 void V_Init (void);
 
 
@@ -83,7 +83,7 @@ V_DrawPatchDirect
   patch_t*	patch );
 
 
-// Draw a linear block of pixels into the view buffer.
+/* Draw a linear block of pixels into the view buffer. */
 void
 V_DrawBlock
 ( int		x,
@@ -93,7 +93,7 @@ V_DrawBlock
   int		height,
   byte*		src );
 
-// Reads a linear block of pixels into the view buffer.
+/* Reads a linear block of pixels into the view buffer. */
 void
 V_GetBlock
 ( int		x,
@@ -112,8 +112,8 @@ V_MarkRect
   int		height );
 
 #endif
-//-----------------------------------------------------------------------------
-//
-// $Log:$
-//
-//-----------------------------------------------------------------------------
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Log:$ */
+/* */
+/*----------------------------------------------------------------------------- */

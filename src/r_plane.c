@@ -1,27 +1,27 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// DESCRIPTION:
-//	Here is a core component: drawing the floors and ceilings,
-//	 while maintaining a per column clipping list only.
-//	Moreover, the sky areas have to be determined.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/*	Here is a core component: drawing the floors and ceilings, */
+/*	 while maintaining a per column clipping list only. */
+/*	Moreover, the sky areas have to be determined. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 static const char
@@ -44,41 +44,41 @@ rcsid[] = "$Id: r_plane.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 planefunction_t		floorfunc;
 planefunction_t		ceilingfunc;
 
-//
-// opening
-//
+/* */
+/* opening */
+/* */
 
-// Here comes the obnoxious "visplane".
+/* Here comes the obnoxious "visplane". */
 #define MAXVISPLANES	128
 visplane_t		visplanes[MAXVISPLANES];
 visplane_t*		lastvisplane;
 visplane_t*		floorplane;
 visplane_t*		ceilingplane;
 
-// ?
+/* ? */
 #define MAXOPENINGS	SCREENWIDTH*64
 short			openings[MAXOPENINGS];
 short*			lastopening;
 
 
-//
-// Clip values are the solid pixel bounding the range.
-//  floorclip starts out SCREENHEIGHT
-//  ceilingclip starts out -1
-//
+/* */
+/* Clip values are the solid pixel bounding the range. */
+/*  floorclip starts out SCREENHEIGHT */
+/*  ceilingclip starts out -1 */
+/* */
 short			floorclip[SCREENWIDTH];
 short			ceilingclip[SCREENWIDTH];
 
-//
-// spanstart holds the start of a plane span
-// initialized to 0 at start
-//
+/* */
+/* spanstart holds the start of a plane span */
+/* initialized to 0 at start */
+/* */
 int			spanstart[SCREENHEIGHT];
 int			spanstop[SCREENHEIGHT];
 
-//
-// texture mapping
-//
+/* */
+/* texture mapping */
+/* */
 lighttable_t**		planezlight;
 fixed_t			planeheight;
 
@@ -94,29 +94,29 @@ fixed_t			cachedystep[SCREENHEIGHT];
 
 
 
-//
-// R_InitPlanes
-// Only at game startup.
-//
+/* */
+/* R_InitPlanes */
+/* Only at game startup. */
+/* */
 void R_InitPlanes (void)
 {
-  // Doh!
+  /* Doh! */
 }
 
 
-//
-// R_MapPlane
-//
-// Uses global vars:
-//  planeheight
-//  ds_source
-//  basexscale
-//  baseyscale
-//  viewx
-//  viewy
-//
-// BASIC PRIMITIVE
-//
+/* */
+/* R_MapPlane */
+/* */
+/* Uses global vars: */
+/*  planeheight */
+/*  ds_source */
+/*  basexscale */
+/*  baseyscale */
+/*  viewx */
+/*  viewy */
+/* */
+/* BASIC PRIMITIVE */
+/* */
 void
 R_MapPlane
 ( int		y,
@@ -173,21 +173,21 @@ R_MapPlane
     ds_x1 = x1;
     ds_x2 = x2;
 
-    // high or low detail
+    /* high or low detail */
     spanfunc ();	
 }
 
 
-//
-// R_ClearPlanes
-// At begining of frame.
-//
+/* */
+/* R_ClearPlanes */
+/* At begining of frame. */
+/* */
 void R_ClearPlanes (void)
 {
     int		i;
     angle_t	angle;
     
-    // opening / clipping determination
+    /* opening / clipping determination */
     for (i=0 ; i<viewwidth ; i++)
     {
 	floorclip[i] = viewheight;
@@ -197,13 +197,13 @@ void R_ClearPlanes (void)
     lastvisplane = visplanes;
     lastopening = openings;
     
-    // texture calculation
+    /* texture calculation */
     memset (cachedheight, 0, sizeof(cachedheight));
 
-    // left to right mapping
+    /* left to right mapping */
     angle = (viewangle-ANG90)>>ANGLETOFINESHIFT;
 	
-    // scale will be unit scale at SCREENWIDTH/2 distance
+    /* scale will be unit scale at SCREENWIDTH/2 distance */
     basexscale = FixedDiv (finecosine[angle],centerxfrac);
     baseyscale = -FixedDiv (finesine[angle],centerxfrac);
 }
@@ -211,9 +211,9 @@ void R_ClearPlanes (void)
 
 
 
-//
-// R_FindPlane
-//
+/* */
+/* R_FindPlane */
+/* */
 visplane_t*
 R_FindPlane
 ( fixed_t	height,
@@ -224,7 +224,7 @@ R_FindPlane
 	
     if (picnum == skyflatnum)
     {
-	height = 0;			// all skys map together
+	height = 0;			/* all skys map together */
 	lightlevel = 0;
     }
 	
@@ -259,9 +259,9 @@ R_FindPlane
 }
 
 
-//
-// R_CheckPlane
-//
+/* */
+/* R_CheckPlane */
+/* */
 visplane_t*
 R_CheckPlane
 ( visplane_t*	pl,
@@ -305,11 +305,11 @@ R_CheckPlane
 	pl->minx = unionl;
 	pl->maxx = unionh;
 
-	// use the same one
+	/* use the same one */
 	return pl;		
     }
 	
-    // make a new visplane
+    /* make a new visplane */
     lastvisplane->height = pl->height;
     lastvisplane->picnum = pl->picnum;
     lastvisplane->lightlevel = pl->lightlevel;
@@ -324,9 +324,9 @@ R_CheckPlane
 }
 
 
-//
-// R_MakeSpans
-//
+/* */
+/* R_MakeSpans */
+/* */
 void
 R_MakeSpans
 ( int		x,
@@ -360,10 +360,10 @@ R_MakeSpans
 
 
 
-//
-// R_DrawPlanes
-// At the end of each frame.
-//
+/* */
+/* R_DrawPlanes */
+/* At the end of each frame. */
+/* */
 void R_DrawPlanes (void)
 {
     visplane_t*		pl;
@@ -392,15 +392,15 @@ void R_DrawPlanes (void)
 	    continue;
 
 	
-	// sky flat
+	/* sky flat */
 	if (pl->picnum == skyflatnum)
 	{
 	    dc_iscale = pspriteiscale>>detailshift;
 	    
-	    // Sky is allways drawn full bright,
-	    //  i.e. colormaps[0] is used.
-	    // Because of this hack, sky is not affected
-	    //  by INVUL inverse mapping.
+	    /* Sky is allways drawn full bright, */
+	    /*  i.e. colormaps[0] is used. */
+	    /* Because of this hack, sky is not affected */
+	    /*  by INVUL inverse mapping. */
 	    dc_colormap = colormaps;
 	    dc_texturemid = skytexturemid;
 	    for (x=pl->minx ; x <= pl->maxx ; x++)
@@ -419,7 +419,7 @@ void R_DrawPlanes (void)
 	    continue;
 	}
 	
-	// regular flat
+	/* regular flat */
 	ds_source = W_CacheLumpNum(firstflat +
 				   flattranslation[pl->picnum],
 				   PU_STATIC);

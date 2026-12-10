@@ -17,6 +17,9 @@ OPT     ?= -O2 -g
 ARCH    := $(if $(M32),-m32,)
 WARN    := -Wall -Wno-misleading-indentation -Wno-unused-but-set-variable
 C89     := -std=c89 -pedantic
+# DOOM relies on two's complement wrap-around of signed overflow (as on the
+# transputer): tell gcc/clang not to optimise it away.
+FLAGS   := -fwrapv
 DEFS    := -DNORMALUNIX
 INC     := -Isrc -Igds
 B       := build$(if $(M32),32,)
@@ -32,13 +35,13 @@ PC_OBJ   := $(patsubst platform/pc/%.c,$(B)/pc/%.o,$(PC_SRC))
 all: $(B)/doom_pc $(B)/gds_sim
 
 $(B)/core/%.o: src/%.c | $(B)/core
-	$(CC) $(C89) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
+	$(CC) $(C89) $(FLAGS) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
 
 $(B)/gds/%.o: gds/%.c | $(B)/gds
-	$(CC) $(C89) $(ARCH) $(OPT) $(WARN) $(INC) -c $< -o $@
+	$(CC) $(C89) $(FLAGS) $(ARCH) $(OPT) $(WARN) $(INC) -c $< -o $@
 
 $(B)/pc/%.o: platform/pc/%.c | $(B)/pc
-	$(CC) -std=gnu99 $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
+	$(CC) -std=gnu99 $(FLAGS) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
 
 $(B)/doom_pc: $(CORE_OBJ) $(GDS_OBJ) $(PC_OBJ)
 	$(CC) $(ARCH) $(OPT) $^ -o $@ -lm

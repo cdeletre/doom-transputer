@@ -20,7 +20,7 @@ C89     := -std=c89 -pedantic
 # DOOM relies on two's complement wrap-around of signed overflow (as on the
 # transputer): tell gcc/clang not to optimise it away.
 FLAGS   := -fwrapv
-DEFS    := -DNORMALUNIX
+DEFS    := -DNORMALUNIX -DDOOM_PROFILE
 INC     := -Isrc -Igds
 B       := build$(if $(M32),32,)
 

@@ -71,6 +71,18 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 
 
 #include "d_main.h"
+#include "d_prof.h"
+
+#ifdef DOOM_PROFILE
+#include <time.h>
+double		prof_colpix;
+double		prof_spanpix;
+double		prof_rendersec;
+double		prof_ticksec;
+double		prof_framesec;
+long		prof_frames;
+#define PROF_CLOCK()	((double) clock () / CLOCKS_PER_SEC)
+#endif
 
 /* */
 /* D-DoomLoop() */
@@ -260,7 +272,15 @@ void D_Display (void)
     
     /* draw the view directly */
     if (gamestate == GS_LEVEL && !automapactive && gametic)
+#ifdef DOOM_PROFILE
+	{
+	    double t0 = PROF_CLOCK ();
+	    R_RenderPlayerView (&players[displayplayer]);
+	    prof_rendersec += PROF_CLOCK () - t0;
+	}
+#else
 	R_RenderPlayerView (&players[displayplayer]);
+#endif
 
     if (gamestate == GS_LEVEL && gametic)
 	HU_Drawer ();
@@ -375,7 +395,15 @@ void D_DoomLoop (void)
 	    if (advancedemo)
 		D_DoAdvanceDemo ();
 	    M_Ticker ();
+#ifdef DOOM_PROFILE
+	    {
+		double t0 = PROF_CLOCK ();
+		G_Ticker ();
+		prof_ticksec += PROF_CLOCK () - t0;
+	    }
+#else
 	    G_Ticker ();
+#endif
 	    gametic++;
 	    maketic++;
 	}
@@ -387,7 +415,16 @@ void D_DoomLoop (void)
 	S_UpdateSounds (players[consoleplayer].mo);/* move positional sounds */
 
 	/* Update display, next frame, with current state. */
+#ifdef DOOM_PROFILE
+	{
+	    double t0 = PROF_CLOCK ();
+	    D_Display ();
+	    prof_framesec += PROF_CLOCK () - t0;
+	    prof_frames++;
+	}
+#else
 	D_Display ();
+#endif
 
 #ifndef SNDSERV
 	/* Sound mixing for the buffer is snychronous. */

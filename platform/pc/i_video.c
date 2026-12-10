@@ -30,6 +30,7 @@
 #include "crc32.h"
 #include "gds_scale.h"
 #include "stripmsg.h"
+#include "d_prof.h"
 
 static unsigned char	palette[768];
 static int		palettechanged = 1;
@@ -98,6 +99,17 @@ void I_InitGraphics (void)
 
 void I_ShutdownGraphics (void)
 {
+#ifdef DOOM_PROFILE
+    static int	printed = 0;
+    if (!printed && prof_frames)
+    {
+	printed = 1;
+	fprintf (stderr, "PROF strip %d-%d frames %ld colpix %.0f spanpix %.0f "
+		 "display_s %.3f render_s %.3f ticker_s %.3f\n",
+		 r_stripx0, r_stripx1, prof_frames, prof_colpix, prof_spanpix,
+		 prof_framesec, prof_rendersec, prof_ticksec);
+    }
+#endif
     if (framelog)
     {
 	fclose (framelog);

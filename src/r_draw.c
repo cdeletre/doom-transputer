@@ -35,6 +35,7 @@ rcsid[] = "$Id: r_draw.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 #include "w_wad.h"
 
 #include "r_local.h"
+#include "d_prof.h"
 
 /* Needs access to LFB (guess what). */
 #include "v_video.h"
@@ -110,6 +111,7 @@ void R_DrawColumn (void)
     fixed_t		fracstep;	 
  
     count = dc_yh - dc_yl; 
+    PROF_COL (count);
 
     /* Zero length, column does not exceed a pixel. */
     if (count < 0) 
@@ -217,6 +219,7 @@ void R_DrawColumnLow (void)
     fixed_t		fracstep;	 
  
     count = dc_yh - dc_yl; 
+    PROF_COL (count);
 
     /* Zero length. */
     if (count < 0) 
@@ -298,6 +301,7 @@ void R_DrawFuzzColumn (void)
 	dc_yh = viewheight - 2; 
 		 
     count = dc_yh - dc_yl; 
+    PROF_COL (count);
 
     /* Zero length. */
     if (count < 0) 
@@ -396,6 +400,7 @@ void R_DrawTranslatedColumn (void)
     fixed_t		fracstep;	 
  
     count = dc_yh - dc_yl; 
+    PROF_COL (count);
     if (count < 0) 
 	return; 
 				 
@@ -551,6 +556,7 @@ void R_DrawSpan (void)
 
     /* We do not check for zero spans here? */
     count = ds_x2 - ds_x1; 
+    PROF_SPAN (count);
 
     do 
     {
@@ -677,6 +683,7 @@ void R_DrawSpanLow (void)
   
     
     count = ds_x2 - ds_x1; 
+    PROF_SPAN (count);
     do 
     { 
 	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);

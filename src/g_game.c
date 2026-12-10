@@ -1586,12 +1586,15 @@ void G_DoPlayDemo (void)
 	 
     gameaction = ga_nothing; 
     demobuffer = demo_p = W_CacheLumpName (defdemoname, PU_STATIC); 
-    if ( *demo_p++ != VERSION)
+    /* DOOM v1.9 demos (version byte 109) have the same format as this
+       1.10 code base: accept both (the shareware WAD demos are 1.9). */
+    if ( *demo_p != VERSION && *demo_p != 109)
     {
       fprintf( stderr, "Demo is from a different game version!\n");
       gameaction = ga_nothing;
       return;
     }
+    demo_p++;
     
     skill = *demo_p++; 
     episode = *demo_p++; 

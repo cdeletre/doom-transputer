@@ -41,7 +41,7 @@ $(B)/pc/%.o: platform/pc/%.c | $(B)/pc
 	$(CC) -std=gnu99 $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
 
 $(B)/doom_pc: $(CORE_OBJ) $(GDS_OBJ) $(PC_OBJ)
-	$(CC) $(ARCH) $^ -o $@ -lm
+	$(CC) $(ARCH) $(OPT) $^ -o $@ -lm
 
 $(B)/gds_sim: sim/gds_sim.c $(GDS_OBJ)
 	$(CC) -std=gnu99 $(ARCH) $(OPT) $(WARN) $(INC) $^ -o $@

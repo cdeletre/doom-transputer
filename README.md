@@ -57,3 +57,17 @@ Options de `doom_pc` :
 - Le pas de texture est avancé exactement comme sur une image entière : chaque bande est donc **identique au bit près** au rendu sur un seul nœud.
 - **Seul écart avec le DOOM d'origine :** l'effet « fuzz » (spectres, invisibilité) est rendu déterministe par colonne et par image.
 - Le nœud double chaque pixel en largeur. La GDS-II répète les lignes selon le motif 2-2-3-2-3, ce qui donne 640×480 aux proportions 4:3 d'origine.
+
+## Résultats (2026-12-10, DOOM1.WAD v1.9 shareware)
+
+- Les 3 démos jouent jusqu'au bout. Le rendu réparti est **identique au bit près** à la référence : 0 image différente sur 11 119, avec 2, 3, 4, 8 et 16 nœuds et des bandes inégales.
+- Avec 3 nœuds, chaque lien transporte environ 43 Ko par image, soit 1,27 Mo/s à 30 fps (71 % d'un lien à 1,8 Mo/s).
+- La zone mémoire minimale qui fait passer les 3 démos est de 896 Ko (build PC 64 bits).
+- Mesures détaillées, limites et risques : `DOOM-transputer-port-notes.md`, section 11.
+
+Options ajoutées depuis :
+
+| Option | Effet |
+|---|---|
+| `-vtime` | Horloge virtuelle : fondus déterministes, pas d'attente active |
+| `DOOM_PROFILE` | Défini par défaut sur PC : compteurs de pixels et temps CPU, affichés à la fin sur stderr (ligne `PROF`) |

@@ -23,19 +23,19 @@ make check-c89  # cœur + gds en -std=c89 -pedantic avec gcc ET clang
 make M32=1      # compilation 32 bits (comme le transputer), nécessite gcc-multilib
 ```
 
-## Utilisation (il faut DOOM1.WAD v1.9 shareware dans `wad/`)
+## Utilisation (il faut DOOM1.WAD v1.9 shareware dans `wad/`, avec un lien `doom1.wad` : linuxdoom cherche ce nom en minuscules et n'a pas d'option `-iwad`)
 
 Rendu de référence sur un seul nœud, avec une empreinte (CRC) par image :
 
 ```bash
-cd wad && ../build/doom_pc -iwad DOOM1.WAD -timedemo demo1 -framelog ref.log
+cd wad && ../build/doom_pc -vtime -timedemo demo1 -framelog ref.log
 ```
 
 Rendu réparti simulé sur 3 nœuds, avec le même journal d'empreintes :
 
 ```bash
 cd wad && ../build/gds_sim -framelog sim.log -strips 0:106,106:214,214:320 \
-    -- ../build/doom_pc -iwad DOOM1.WAD -timedemo demo1
+    -- ../build/doom_pc -vtime -timedemo demo1
 diff ref.log sim.log   # aucune différence = identique au pixel près
 ```
 

@@ -192,7 +192,8 @@ Z_Malloc
     memblock_t* newblock;
     memblock_t*	base;
 
-    size = (size + 3) & ~3;
+    /* align on the pointer size (4 on the transputer, 8 on 64-bit PCs) */
+    size = (size + (int)sizeof(void*) - 1) & ~((int)sizeof(void*) - 1);
     
     /* scan through the block list, */
     /* looking for the first free block */

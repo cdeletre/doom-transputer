@@ -1,0 +1,59 @@
+# DOOM pour réseau de transputers (Helios) — base de développement PC
+
+Base : `linuxdoom-1.10` d'id Software (GPL v2, voir `upstream/LICENSE.TXT`), convertie en **C89 strict** pour le compilateur C Perihelion sous Helios 1.31.
+
+## Arborescence
+
+| Dossier | Contenu |
+|---|---|
+| `upstream/` | Source d'origine intacte, pour comparer |
+| `src/` | Cœur de DOOM en C89 strict (sera compilé sous Helios) |
+| `gds/` | Code côté carte graphique GDS-II, en C89 : agrandissement 320×200 → 640×480, format des messages des bandes, CRC |
+| `platform/pc/` | Couche plateforme PC sans affichage : vidéo vers empreintes et images PPM, son muet, réseau mono-poste |
+| `sim/` | `gds_sim` : simulateur PC du rendu réparti (N nœuds + GDS-II) |
+| `tests/` | Tests unitaires |
+| `tools/` | Outils de conversion (commentaires `//` → `/* */`) |
+
+## Compilation
+
+```bash
+make            # build/doom_pc et build/gds_sim
+make test       # FixedMul C89 identique au bit près à la version long long
+make check-c89  # cœur + gds en -std=c89 -pedantic avec gcc ET clang
+make M32=1      # compilation 32 bits (comme le transputer), nécessite gcc-multilib
+```
+
+## Utilisation (il faut DOOM1.WAD v1.9 shareware dans `wad/`)
+
+Rendu de référence sur un seul nœud, avec une empreinte (CRC) par image :
+
+```bash
+cd wad && ../build/doom_pc -iwad DOOM1.WAD -timedemo demo1 -framelog ref.log
+```
+
+Rendu réparti simulé sur 3 nœuds, avec le même journal d'empreintes :
+
+```bash
+cd wad && ../build/gds_sim -framelog sim.log -strips 0:106,106:214,214:320 \
+    -- ../build/doom_pc -iwad DOOM1.WAD -timedemo demo1
+diff ref.log sim.log   # aucune différence = identique au pixel près
+```
+
+Options de `doom_pc` :
+
+| Option | Effet |
+|---|---|
+| `-framelog f` | Écrit une ligne par image : `image crc320x200 crc640x480` (palette incluse) |
+| `-dumpdir d` | Enregistre des images PPM en 640×480 |
+| `-dumpevery n` | Une image sur `n` est enregistrée |
+| `-strip x0 x1` | Ne dessine que les colonnes d'écran [x0, x1) (bornes paires) |
+| `-stripfd fd` | Envoie la bande sur le descripteur `fd` (remplace un lien transputer) |
+| `-mb n` / `-zonekb n` | Taille de la zone mémoire de DOOM (pour émuler des nœuds de 2 ou 4 Mo) |
+
+## Principe du rendu réparti
+
+- Chaque nœud joue la même démo, donc exécute le jeu **en lockstep**.
+- Chaque nœud calcule **toute** la géométrie (BSP, découpage des murs, plans de sol et de plafond). Il ne **dessine** que les pixels de sa bande verticale.
+- Le pas de texture est avancé exactement comme sur une image entière : chaque bande est donc **identique au bit près** au rendu sur un seul nœud.
+- **Seul écart avec le DOOM d'origine :** l'effet « fuzz » (spectres, invisibilité) est rendu déterministe par colonne et par image.
+- Le nœud double chaque pixel en largeur. La GDS-II répète les lignes selon le motif 2-2-3-2-3, ce qui donne 640×480 aux proportions 4:3 d'origine.

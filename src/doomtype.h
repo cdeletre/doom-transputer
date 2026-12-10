@@ -37,10 +37,16 @@ typedef unsigned char byte;
 #endif
 
 
-/* Predefined with some OS. */
-#ifdef LINUX
-#include <values.h>
-#else
+/* Predefined with some OS: always use our own (32-bit int/long assumed,
+   as on the transputer). */
+#undef MAXCHAR
+#undef MAXSHORT
+#undef MAXINT
+#undef MAXLONG
+#undef MINCHAR
+#undef MINSHORT
+#undef MININT
+#undef MINLONG
 #define MAXCHAR		((char)0x7f)
 #define MAXSHORT	((short)0x7fff)
 
@@ -51,9 +57,8 @@ typedef unsigned char byte;
 #define MINSHORT	((short)0x8000)
 
 /* Max negative 32-bit integer. */
-#define MININT		((int)0x80000000)	
-#define MINLONG		((long)0x80000000)
-#endif
+#define MININT		(-MAXINT-1)	
+#define MINLONG		(-MAXLONG-1)
 
 
 

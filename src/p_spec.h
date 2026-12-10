@@ -574,7 +574,7 @@ typedef enum
 
 typedef enum
 {
-    build8,	/* slowly build by 8 */
+    build8	/* slowly build by 8 */
     turbo16	/* quickly build by 16 */
     
 } stair_e;

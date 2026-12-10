@@ -31,6 +31,8 @@
 
 
 
+boolean M_FileExists (char const* name);
+
 boolean
 M_WriteFile
 ( char const*	name,

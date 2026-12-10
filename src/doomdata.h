@@ -42,7 +42,7 @@
 /* to provide a complete scene geometry description. */
 enum
 {
-  ML_LABEL,		/* A separator, name, ExMx or MAPxx */
+  ML_LABEL		/* A separator, name, ExMx or MAPxx */
   ML_THINGS,		/* Monsters, items.. */
   ML_LINEDEFS,		/* LineDefs, from editing */
   ML_SIDEDEFS,		/* SideDefs, from editing */

@@ -41,9 +41,42 @@ rcsid[] = "$Id: r_data.c,v 1.4 1997/02/03 16:47:55 b1 Exp $";
 #include "doomstat.h"
 #include "r_sky.h"
 
-#ifdef LINUX
-#include  <alloca.h>
-#endif
+#include <stdlib.h>
+#include <string.h>
+#include "m_str.h"
+
+/* */
+/* R_Scratch */
+/* C89 replacement for alloca(): one growable buffer per call site, */
+/* kept between calls (these are small: a few KB at most). */
+/* */
+enum
+{
+    SCRATCH_PATCHCOUNT,
+    SCRATCH_PATCHLOOKUP,
+    SCRATCH_FLATPRESENT,
+    SCRATCH_TEXTUREPRESENT,
+    SCRATCH_SPRITEPRESENT,
+    NUMSCRATCH
+};
+
+static void*	scratchbuf[NUMSCRATCH];
+static int	scratchsize[NUMSCRATCH];
+
+static void* R_Scratch (int slot, int size)
+{
+    if (size < 1)
+	size = 1;
+    if (size > scratchsize[slot])
+    {
+	void* p = realloc (scratchbuf[slot], size);
+	if (!p)
+	    I_Error ("R_Scratch: out of memory (%i bytes)", size);
+	scratchbuf[slot] = p;
+	scratchsize[slot] = size;
+    }
+    return scratchbuf[slot];
+}
 
 
 #include "r_data.h"
@@ -319,7 +352,7 @@ void R_GenerateLookup (int texnum)
     /*  that are covered by more than one patch. */
     /* Fill in the lump / offset, so columns */
     /*  with only a single patch are all done. */
-    patchcount = (byte *)alloca (texture->width);
+    patchcount = (byte *)R_Scratch (SCRATCH_PATCHCOUNT, texture->width);
     memset (patchcount, 0, texture->width);
     patch = texture->patches;
 		
@@ -448,7 +481,7 @@ void R_InitTextures (void)
     names = W_CacheLumpName ("PNAMES", PU_STATIC);
     nummappatches = LONG ( *((int *)names) );
     name_p = names+4;
-    patchlookup = alloca (nummappatches*sizeof(*patchlookup));
+    patchlookup = R_Scratch (SCRATCH_PATCHLOOKUP, nummappatches*sizeof(*patchlookup));
     
     for (i=0 ; i<nummappatches ; i++)
     {
@@ -702,7 +735,7 @@ int	R_CheckTextureNumForName (char *name)
 	return 0;
 		
     for (i=0 ; i<numtextures ; i++)
-	if (!strncasecmp (textures[i]->name, name, 8) )
+	if (!M_StrNCaseCmp (textures[i]->name, name, 8) )
 	    return i;
 		
     return -1;
@@ -759,7 +792,7 @@ void R_PrecacheLevel (void)
 	return;
     
     /* Precache flats. */
-    flatpresent = alloca(numflats);
+    flatpresent = R_Scratch (SCRATCH_FLATPRESENT, numflats);
     memset (flatpresent,0,numflats);	
 
     for (i=0 ; i<numsectors ; i++)
@@ -781,7 +814,7 @@ void R_PrecacheLevel (void)
     }
     
     /* Precache textures. */
-    texturepresent = alloca(numtextures);
+    texturepresent = R_Scratch (SCRATCH_TEXTUREPRESENT, numtextures);
     memset (texturepresent,0, numtextures);
 	
     for (i=0 ; i<numsides ; i++)
@@ -816,7 +849,7 @@ void R_PrecacheLevel (void)
     }
     
     /* Precache sprites. */
-    spritepresent = alloca(numsprites);
+    spritepresent = R_Scratch (SCRATCH_SPRITEPRESENT, numsprites);
     memset (spritepresent,0, numsprites);
 	
     for (th = thinkercap.next ; th != &thinkercap ; th=th->next)

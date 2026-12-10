@@ -26,22 +26,18 @@ static const char
 rcsid[] = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $";
 
 
-#ifdef NORMALUNIX
+/* C89: only ISO C library calls (stdio), so the same code runs under
+   Helios (host file server or SCSI file server) and on the PC. */
 #include <ctype.h>
-#include <sys/types.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <malloc.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <alloca.h>
-#define O_BINARY		0
-#endif
 
 #include "doomtype.h"
 #include "m_swap.h"
 #include "i_system.h"
 #include "z_zone.h"
+#include "m_str.h"
 
 #ifdef __GNUG__
 #pragma implementation "w_wad.h"
@@ -64,21 +60,22 @@ int			numlumps;
 void**			lumpcache;
 
 
-#define strcmpi	strcasecmp
 
 void strupr (char* s)
 {
     while (*s) { *s = toupper(*s); s++; }
 }
 
-int filelength (int handle) 
-{ 
-    struct stat	fileinfo;
-    
-    if (fstat (handle,&fileinfo) == -1)
-	I_Error ("Error fstating");
+static int filelength (FILE* handle)
+{
+    long	cur, len;
 
-    return fileinfo.st_size;
+    cur = ftell (handle);
+    if (fseek (handle, 0L, SEEK_END) != 0)
+	I_Error ("Error seeking");
+    len = ftell (handle);
+    fseek (handle, cur, SEEK_SET);
+    return (int) len;
 }
 
 
@@ -142,13 +139,14 @@ void W_AddFile (char *filename)
 {
     wadinfo_t		header;
     lumpinfo_t*		lump_p;
-    unsigned		i;
-    int			handle;
+    int			i;
+    FILE*		handle;
     int			length;
     int			startlump;
     filelump_t*		fileinfo;
+    filelump_t*		fileinfo_mem;
     filelump_t		singleinfo;
-    int			storehandle;
+    FILE*		storehandle;
     
     /* open the file and add to directory */
 
@@ -160,7 +158,8 @@ void W_AddFile (char *filename)
 	reloadlump = numlumps;
     }
 		
-    if ( (handle = open (filename,O_RDONLY | O_BINARY)) == -1)
+    fileinfo_mem = NULL;
+    if ( (handle = fopen (filename,"rb")) == NULL)
     {
 	printf (" couldn't open %s\n",filename);
 	return;
@@ -169,7 +168,7 @@ void W_AddFile (char *filename)
     printf (" adding %s\n",filename);
     startlump = numlumps;
 	
-    if (strcmpi (filename+strlen(filename)-3 , "wad" ) )
+    if (M_StrCaseCmp (filename+strlen(filename)-3 , "wad" ) )
     {
 	/* single lump file */
 	fileinfo = &singleinfo;
@@ -181,7 +180,8 @@ void W_AddFile (char *filename)
     else 
     {
 	/* WAD file */
-	read (handle, &header, sizeof(header));
+	if (fread (&header, sizeof(header), 1, handle) != 1)
+	    I_Error ("W_AddFile: can't read header of %s", filename);
 	if (strncmp(header.identification,"IWAD",4))
 	{
 	    /* Homebrew levels? */
@@ -196,9 +196,12 @@ void W_AddFile (char *filename)
 	header.numlumps = LONG(header.numlumps);
 	header.infotableofs = LONG(header.infotableofs);
 	length = header.numlumps*sizeof(filelump_t);
-	fileinfo = alloca (length);
-	lseek (handle, header.infotableofs, SEEK_SET);
-	read (handle, fileinfo, length);
+	fileinfo = fileinfo_mem = malloc (length);
+	if (!fileinfo)
+	    I_Error ("W_AddFile: out of memory");
+	fseek (handle, header.infotableofs, SEEK_SET);
+	if (fread (fileinfo, 1, length, handle) != (size_t) length)
+	    I_Error ("W_AddFile: can't read directory of %s", filename);
 	numlumps += header.numlumps;
     }
 
@@ -211,7 +214,7 @@ void W_AddFile (char *filename)
 
     lump_p = &lumpinfo[startlump];
 	
-    storehandle = reloadname ? -1 : handle;
+    storehandle = reloadname ? NULL : handle;
 	
     for (i=startlump ; i<numlumps ; i++,lump_p++, fileinfo++)
     {
@@ -221,8 +224,11 @@ void W_AddFile (char *filename)
 	strncpy (lump_p->name, fileinfo->name, 8);
     }
 	
+    if (fileinfo_mem)
+	free (fileinfo_mem);
+
     if (reloadname)
-	close (handle);
+	fclose (handle);
 }
 
 
@@ -238,24 +244,29 @@ void W_Reload (void)
     wadinfo_t		header;
     int			lumpcount;
     lumpinfo_t*		lump_p;
-    unsigned		i;
-    int			handle;
+    int			i;
+    FILE*		handle;
     int			length;
     filelump_t*		fileinfo;
+    filelump_t*		fileinfo_mem;
 	
     if (!reloadname)
 	return;
 		
-    if ( (handle = open (reloadname,O_RDONLY | O_BINARY)) == -1)
+    if ( (handle = fopen (reloadname,"rb")) == NULL)
 	I_Error ("W_Reload: couldn't open %s",reloadname);
 
-    read (handle, &header, sizeof(header));
+    if (fread (&header, sizeof(header), 1, handle) != 1)
+	I_Error ("W_Reload: can't read header");
     lumpcount = LONG(header.numlumps);
     header.infotableofs = LONG(header.infotableofs);
     length = lumpcount*sizeof(filelump_t);
-    fileinfo = alloca (length);
-    lseek (handle, header.infotableofs, SEEK_SET);
-    read (handle, fileinfo, length);
+    fileinfo = fileinfo_mem = malloc (length);
+    if (!fileinfo)
+	I_Error ("W_Reload: out of memory");
+    fseek (handle, header.infotableofs, SEEK_SET);
+    if (fread (fileinfo, 1, length, handle) != (size_t) length)
+	I_Error ("W_Reload: can't read directory");
     
     /* Fill in lumpinfo */
     lump_p = &lumpinfo[reloadlump];
@@ -271,7 +282,8 @@ void W_Reload (void)
 	lump_p->size = LONG(fileinfo->size);
     }
 	
-    close (handle);
+    free (fileinfo_mem);
+    fclose (handle);
 }
 
 
@@ -435,7 +447,7 @@ W_ReadLump
 {
     int		c;
     lumpinfo_t*	l;
-    int		handle;
+    FILE*	handle;
 	
     if (lump >= numlumps)
 	I_Error ("W_ReadLump: %i >= numlumps",lump);
@@ -444,24 +456,24 @@ W_ReadLump
 	
     /* ??? I_BeginRead (); */
 	
-    if (l->handle == -1)
+    if (l->handle == NULL)
     {
 	/* reloadable file, so use open / read / close */
-	if ( (handle = open (reloadname,O_RDONLY | O_BINARY)) == -1)
+	if ( (handle = fopen (reloadname,"rb")) == NULL)
 	    I_Error ("W_ReadLump: couldn't open %s",reloadname);
     }
     else
 	handle = l->handle;
 		
-    lseek (handle, l->position, SEEK_SET);
-    c = read (handle, dest, l->size);
+    fseek (handle, l->position, SEEK_SET);
+    c = (int) fread (dest, 1, l->size, handle);
 
     if (c < l->size)
 	I_Error ("W_ReadLump: only read %i of %i on lump %i",
 		 c,l->size,lump);	
 
-    if (l->handle == -1)
-	close (handle);
+    if (l->handle == NULL)
+	fclose (handle);
 		
     /* ??? I_EndRead (); */
 }

@@ -27,11 +27,9 @@
 static const char
 rcsid[] = "$Id: m_misc.c,v 1.6 1997/02/03 22:45:10 b1 Exp $";
 
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
+#include <string.h>
 
 #include <ctype.h>
 
@@ -103,28 +101,39 @@ M_DrawText
 
 
 /* */
+/* M_FileExists (C89 replacement for access()) */
+/* */
+boolean M_FileExists (char const* name)
+{
+    FILE*	f;
+
+    f = fopen (name, "rb");
+    if (f == NULL)
+	return false;
+    fclose (f);
+    return true;
+}
+
+
+/* */
 /* M_WriteFile */
 /* */
-#ifndef O_BINARY
-#define O_BINARY 0
-#endif
-
 boolean
 M_WriteFile
 ( char const*	name,
   void*		source,
   int		length )
 {
-    int		handle;
+    FILE*	handle;
     int		count;
 	
-    handle = open ( name, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0666);
+    handle = fopen (name, "wb");
 
-    if (handle == -1)
+    if (handle == NULL)
 	return false;
 
-    count = write (handle, source, length);
-    close (handle);
+    count = (int) fwrite (source, 1, length, handle);
+    fclose (handle);
 	
     if (count < length)
 	return false;
@@ -141,19 +150,20 @@ M_ReadFile
 ( char const*	name,
   byte**	buffer )
 {
-    int	handle, count, length;
-    struct stat	fileinfo;
-    byte		*buf;
+    FILE*	handle;
+    int		count, length;
+    byte	*buf;
 	
-    handle = open (name, O_RDONLY | O_BINARY, 0666);
-    if (handle == -1)
+    handle = fopen (name, "rb");
+    if (handle == NULL)
 	I_Error ("Couldn't read file %s", name);
-    if (fstat (handle,&fileinfo) == -1)
+    if (fseek (handle, 0L, SEEK_END) != 0)
 	I_Error ("Couldn't read file %s", name);
-    length = fileinfo.st_size;
+    length = (int) ftell (handle);
+    fseek (handle, 0L, SEEK_SET);
     buf = Z_Malloc (length, PU_STATIC, NULL);
-    count = read (handle, buf, length);
-    close (handle);
+    count = (int) fread (buf, 1, length, handle);
+    fclose (handle);
 	
     if (count < length)
 	I_Error ("Couldn't read file %s", name);
@@ -229,6 +239,9 @@ typedef struct
     int		defaultvalue;
     int		scantranslate;		/* PC scan code hack */
     int		untranslated;		/* lousy hack */
+    /* C89/64-bit clean string defaults (instead of int casts) */
+    char**	strlocation;
+    char*	defaultstring;
 } default_t;
 
 default_t	defaults[] =
@@ -252,17 +265,6 @@ default_t	defaults[] =
     {"key_strafe",&key_strafe, KEY_RALT},
     {"key_speed",&key_speed, KEY_RSHIFT},
 
-/* UNIX hack, to be removed. */
-#ifdef SNDSERV
-    {"sndserver", (int *) &sndserver_filename, (int) "sndserver"},
-    {"mb_used", &mb_used, 2},
-#endif
-    
-#endif
-
-#ifdef LINUX
-    {"mousedev", (int*)&mousedev, (int)"/dev/ttyS0"},
-    {"mousetype", (int*)&mousetype, (int)"microsoft"},
 #endif
 
     {"use_mouse",&usemouse, 1},
@@ -285,16 +287,16 @@ default_t	defaults[] =
 
     {"usegamma",&usegamma, 0},
 
-    {"chatmacro0", (int *) &chat_macros[0], (int) HUSTR_CHATMACRO0 },
-    {"chatmacro1", (int *) &chat_macros[1], (int) HUSTR_CHATMACRO1 },
-    {"chatmacro2", (int *) &chat_macros[2], (int) HUSTR_CHATMACRO2 },
-    {"chatmacro3", (int *) &chat_macros[3], (int) HUSTR_CHATMACRO3 },
-    {"chatmacro4", (int *) &chat_macros[4], (int) HUSTR_CHATMACRO4 },
-    {"chatmacro5", (int *) &chat_macros[5], (int) HUSTR_CHATMACRO5 },
-    {"chatmacro6", (int *) &chat_macros[6], (int) HUSTR_CHATMACRO6 },
-    {"chatmacro7", (int *) &chat_macros[7], (int) HUSTR_CHATMACRO7 },
-    {"chatmacro8", (int *) &chat_macros[8], (int) HUSTR_CHATMACRO8 },
-    {"chatmacro9", (int *) &chat_macros[9], (int) HUSTR_CHATMACRO9 }
+    {"chatmacro0", NULL, 0, 0, 0, &chat_macros[0], HUSTR_CHATMACRO0 },
+    {"chatmacro1", NULL, 0, 0, 0, &chat_macros[1], HUSTR_CHATMACRO1 },
+    {"chatmacro2", NULL, 0, 0, 0, &chat_macros[2], HUSTR_CHATMACRO2 },
+    {"chatmacro3", NULL, 0, 0, 0, &chat_macros[3], HUSTR_CHATMACRO3 },
+    {"chatmacro4", NULL, 0, 0, 0, &chat_macros[4], HUSTR_CHATMACRO4 },
+    {"chatmacro5", NULL, 0, 0, 0, &chat_macros[5], HUSTR_CHATMACRO5 },
+    {"chatmacro6", NULL, 0, 0, 0, &chat_macros[6], HUSTR_CHATMACRO6 },
+    {"chatmacro7", NULL, 0, 0, 0, &chat_macros[7], HUSTR_CHATMACRO7 },
+    {"chatmacro8", NULL, 0, 0, 0, &chat_macros[8], HUSTR_CHATMACRO8 },
+    {"chatmacro9", NULL, 0, 0, 0, &chat_macros[9], HUSTR_CHATMACRO9 }
 
 };
 
@@ -317,14 +319,13 @@ void M_SaveDefaults (void)
 		
     for (i=0 ; i<numdefaults ; i++)
     {
-	if (defaults[i].defaultvalue > -0xfff
-	    && defaults[i].defaultvalue < 0xfff)
+	if (defaults[i].strlocation == NULL)
 	{
 	    v = *defaults[i].location;
 	    fprintf (f,"%s\t\t%i\n",defaults[i].name,v);
 	} else {
 	    fprintf (f,"%s\t\t\"%s\"\n",defaults[i].name,
-		     * (char **) (defaults[i].location));
+		     *defaults[i].strlocation);
 	}
     }
 	
@@ -351,7 +352,12 @@ void M_LoadDefaults (void)
     /* set everything to base values */
     numdefaults = sizeof(defaults)/sizeof(defaults[0]);
     for (i=0 ; i<numdefaults ; i++)
-	*defaults[i].location = defaults[i].defaultvalue;
+    {
+	if (defaults[i].strlocation)
+	    *defaults[i].strlocation = defaults[i].defaultstring;
+	else
+	    *defaults[i].location = defaults[i].defaultvalue;
+    }
     
     /* check for a custom default file */
     i = M_CheckParm ("-config");
@@ -378,6 +384,8 @@ void M_LoadDefaults (void)
 		    isstring = true;
 		    len = strlen(strparm);
 		    newstring = (char *) malloc(len);
+		    if (!newstring)
+			I_Error ("M_LoadDefaults: out of memory");
 		    strparm[len-1] = 0;
 		    strcpy(newstring, strparm+1);
 		}
@@ -388,11 +396,13 @@ void M_LoadDefaults (void)
 		for (i=0 ; i<numdefaults ; i++)
 		    if (!strcmp(def, defaults[i].name))
 		    {
-			if (!isstring)
-			    *defaults[i].location = parm;
-			else
-			    *defaults[i].location =
-				(int) newstring;
+			if (defaults[i].strlocation == NULL)
+			{
+			    if (!isstring)
+				*defaults[i].location = parm;
+			}
+			else if (isstring)
+			    *defaults[i].strlocation = newstring;
 			break;
 		    }
 	    }
@@ -517,7 +527,7 @@ void M_ScreenShot (void)
     {
 	lbmname[4] = i/10 + '0';
 	lbmname[5] = i%10 + '0';
-	if (access(lbmname,0) == -1)
+	if (!M_FileExists(lbmname))
 	    break;	/* file doesn't exist */
     }
     if (i==100)

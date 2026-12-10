@@ -38,14 +38,64 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 
 
 
-/* Fixme. __USE_C_FIXED__ or something. */
+/*
+ * FixedMul, C89 version (no long long).
+ *
+ * Bit-exact equivalent of the original
+ *     return ((long long) a * (long long) b) >> FRACBITS;
+ * The 64-bit product is built from 16-bit halves in unsigned 32-bit
+ * arithmetic, then corrected to a signed product: for 32-bit two's
+ * complement values, the signed product equals the unsigned product of
+ * their bit patterns minus 2^32*(b if a<0) minus 2^32*(a if b<0).
+ * The result is bits 16..47 of that product.
+ *
+ * On the transputer this function is meant to be replaced by the native
+ * LMUL-based version (see TODO in the porting notes).
+ */
+#define FM_MASK32 0xFFFFFFFFUL
 
 fixed_t
 FixedMul
 ( fixed_t	a,
   fixed_t	b )
 {
-    return ((long long) a * (long long) b) >> FRACBITS;
+    unsigned long ua = ((unsigned long) a) & FM_MASK32;
+    unsigned long ub = ((unsigned long) b) & FM_MASK32;
+    unsigned long al = ua & 0xFFFFUL, ah = ua >> 16;
+    unsigned long bl = ub & 0xFFFFUL, bh = ub >> 16;
+    unsigned long ll, lh, hl, hh, mid, lo, hi, carry, res;
+
+    ll = al * bl;
+    lh = al * bh;
+    hl = ah * bl;
+    hh = ah * bh;
+
+    /* (ah*2^16 + al) * (bh*2^16 + bl) = hh*2^32 + (lh+hl)*2^16 + ll */
+    mid = (lh & FM_MASK32) + (hl & FM_MASK32);	/* may exceed 32 bits */
+    carry = 0;
+    if (mid > FM_MASK32 || mid < lh)		/* overflow on 32-bit longs */
+	carry = 1;
+    mid &= FM_MASK32;
+
+    lo = (ll + ((mid & 0xFFFFUL) << 16)) & FM_MASK32;
+    hi = hh + (mid >> 16) + (carry << 16);
+    if (lo < ll)
+	hi++;
+
+    /* signed correction of the high word */
+    if (a < 0)
+	hi -= ub;
+    if (b < 0)
+	hi -= ua;
+    hi &= FM_MASK32;
+
+    res = ((lo >> 16) | (hi << 16)) & FM_MASK32;
+
+    /* back to signed 32-bit without relying on implementation-defined
+       conversion of out-of-range unsigned values */
+    if (res & 0x80000000UL)
+	return -(fixed_t)(FM_MASK32 - res) - 1;
+    return (fixed_t) res;
 }
 
 

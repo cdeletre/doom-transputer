@@ -5,6 +5,8 @@
 #   make check-c89  compile the portable code (src/ gds/) in strict C89
 #                   with gcc and clang, as a stand-in for the Helios compiler
 #   make test       unit tests (FixedMul bit-exactness...)
+#   make check-uchar  demos with unsigned plain char (as on Helios) must be
+#                   frame-identical to the normal build
 #   make M32=1      32-bit build (ILP32, like the transputer); needs gcc-multilib
 #
 # src/      DOOM core, strict C89 (shared with the transputer build)
@@ -20,6 +22,8 @@ C89     := -std=c89 -pedantic
 # DOOM relies on two's complement wrap-around of signed overflow (as on the
 # transputer): tell gcc/clang not to optimise it away.
 FLAGS   := -fwrapv
+# rebuild objects when a header changes
+DEP     := -MMD -MP
 DEFS    := -DNORMALUNIX -DDOOM_PROFILE
 INC     := -Isrc -Igds
 B       := build$(if $(M32),32,)
@@ -35,13 +39,13 @@ PC_OBJ   := $(patsubst platform/pc/%.c,$(B)/pc/%.o,$(PC_SRC))
 all: $(B)/doom_pc $(B)/gds_sim
 
 $(B)/core/%.o: src/%.c | $(B)/core
-	$(CC) $(C89) $(FLAGS) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
+	$(CC) $(C89) $(FLAGS) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) $(DEP) -c $< -o $@
 
 $(B)/gds/%.o: gds/%.c | $(B)/gds
-	$(CC) $(C89) $(FLAGS) $(ARCH) $(OPT) $(WARN) $(INC) -c $< -o $@
+	$(CC) $(C89) $(FLAGS) $(ARCH) $(OPT) $(WARN) $(INC) $(DEP) -c $< -o $@
 
 $(B)/pc/%.o: platform/pc/%.c | $(B)/pc
-	$(CC) -std=gnu99 $(FLAGS) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
+	$(CC) -std=gnu99 $(FLAGS) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) $(DEP) -c $< -o $@
 
 $(B)/doom_pc: $(CORE_OBJ) $(GDS_OBJ) $(PC_OBJ)
 	$(CC) $(ARCH) $(OPT) $^ -o $@ -lm
@@ -68,7 +72,21 @@ $(B)/test/test_fixedmul: tests/test_fixedmul.c src/m_fixed.c | $(B)/test
 test: $(B)/test/test_fixedmul
 	$(B)/test/test_fixedmul
 
-clean:
-	rm -rf build build32
+# Helios' compiler has an unsigned plain char (limits.h: CHAR_MIN 0).
+# Plays the 3 demos with -funsigned-char and compares frame by frame with
+# the normal build. Needs the WAD in wad/ (doom1.wad).
+check-uchar: $(B)/doom_pc
+	@$(MAKE) --no-print-directory B=build_uc OPT="-O2 -funsigned-char" build_uc/doom_pc
+	@cd wad && for d in 1 2 3; do \
+	  ../$(B)/doom_pc -vtime -timedemo demo$$d -framelog ref_$$d.log >/dev/null 2>&1; \
+	  ../build_uc/doom_pc -vtime -timedemo demo$$d -framelog uc_$$d.log >/dev/null 2>&1; \
+	  cmp -s ref_$$d.log uc_$$d.log || { echo "demo$$d: DIFFERENT"; exit 1; }; \
+	  echo "demo$$d: identical ($$(wc -l < uc_$$d.log) frames)"; \
+	done
 
-.PHONY: all check-c89 test clean
+clean:
+	rm -rf build build32 build_uc
+
+-include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d)
+
+.PHONY: all check-c89 check-uchar test clean

@@ -499,8 +499,13 @@ W_CacheLumpNum
 	/* read the lump in */
 	
 	/*printf ("cache miss on lump %i\n",lump); */
-	ptr = Z_Malloc (W_LumpLength (lump), tag, &lumpcache[lump]);
+	/* W_CACHEPAD zero bytes after the lump: the column drawer reads up
+	   to 127 bytes past short wall columns ("tutti-frutti"). Without the
+	   pad it reads whatever block follows in the zone, which differs
+	   between render nodes and breaks bit-exact strip rendering. */
+	ptr = Z_Malloc (W_LumpLength (lump) + W_CACHEPAD, tag, &lumpcache[lump]);
 	W_ReadLump (lump, lumpcache[lump]);
+	memset (ptr + W_LumpLength (lump), 0, W_CACHEPAD);
     }
     else
     {

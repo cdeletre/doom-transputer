@@ -77,6 +77,9 @@ int	W_GetNumForName (char* name);
 int	W_LumpLength (int lump);
 void    W_ReadLump (int lump, void *dest);
 
+/* zero padding after cached lumps and composite textures, see W_CacheLumpNum */
+#define W_CACHEPAD	128
+
 void*	W_CacheLumpNum (int lump, int tag);
 void*	W_CacheLumpName (char* name, int tag);
 

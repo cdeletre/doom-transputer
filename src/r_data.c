@@ -274,9 +274,12 @@ void R_GenerateComposite (int texnum)
 	
     texture = textures[texnum];
 
-    block = Z_Malloc (texturecompositesize[texnum],
+    /* zero-filled and padded: holes not covered by any patch and the
+       column drawer's over-read must be the same on every render node */
+    block = Z_Malloc (texturecompositesize[texnum] + W_CACHEPAD,
 		      PU_STATIC, 
 		      &texturecomposite[texnum]);	
+    memset (block, 0, texturecompositesize[texnum] + W_CACHEPAD);
 
     collump = texturecolumnlump[texnum];
     colofs = texturecolumnofs[texnum];

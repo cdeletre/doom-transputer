@@ -342,6 +342,12 @@ void R_DrawFuzzColumn (void)
     /* Does not work with blocky mode. */
     dest = ylookup[dc_yl] + columnofs[dc_x];
 
+    /* Deterministic fuzz phase (instead of a global position that runs
+       across all drawn pixels): required so that every render node draws
+       exactly the same "spectre" pixels as a full-width render. */
+    fuzzpos = (int) (((unsigned) dc_x * 7u + (unsigned) framecount)
+		     % FUZZTABLE);
+
     /* Looks familiar. */
     fracstep = dc_iscale; 
     frac = dc_texturemid + (dc_yl-centery)*fracstep; 

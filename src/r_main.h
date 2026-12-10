@@ -92,6 +92,13 @@ extern lighttable_t*	fixedcolormap;
 /*  0 = high, 1 = low */
 extern	int		detailshift;	
 
+/* Strip rendering (distributed renderer): see r_main.c */
+extern	int		r_stripx0;
+extern	int		r_stripx1;
+extern	int		r_drawx0;
+extern	int		r_drawx1;
+extern	int		framecount;
+
 
 /* */
 /* Function pointers to switch refresh/drawing functions. */

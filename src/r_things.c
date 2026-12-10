@@ -429,6 +429,9 @@ R_DrawVisSprite
 	
     for (dc_x=vis->x1 ; dc_x<=vis->x2 ; dc_x++, frac += vis->xiscale)
     {
+	/* strip rendering: frac keeps stepping, only drawing is skipped */
+	if (dc_x < r_drawx0 || dc_x >= r_drawx1)
+	    continue;
 	texturecolumn = frac>>FRACBITS;
 #ifdef RANGECHECK
 	if (texturecolumn < 0 || texturecolumn >= SHORT(patch->width))

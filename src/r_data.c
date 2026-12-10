@@ -120,7 +120,7 @@ typedef struct
     boolean		masked;	
     short		width;
     short		height;
-    void		**columndirectory;	/* OBSOLETE */
+    int			columndirectory;	/* OBSOLETE: 4 bytes in the WAD, was a pointer (broke on 64-bit) */
     short		patchcount;
     mappatch_t	patches[1];
 } maptexture_t;

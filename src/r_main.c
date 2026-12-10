@@ -68,6 +68,40 @@ fixed_t			projection;
 /* just for profiling purposes */
 int			framecount;	
 
+/* */
+/* Strip rendering (distributed renderer, see porting notes). */
+/* r_stripx0/r_stripx1: this node's screen columns [x0, x1), set by the */
+/* platform (default: whole screen). r_drawx0/r_drawx1: the same range */
+/* in view coordinates, recomputed each frame. Only pixel drawing is */
+/* restricted; all geometry is computed full width. */
+/* */
+int			r_stripx0 = 0;
+int			r_stripx1 = SCREENWIDTH;
+int			r_drawx0 = 0;
+int			r_drawx1 = SCREENWIDTH;
+
+static void R_SetupStrip (void)
+{
+    int		x0, x1;
+
+    x0 = r_stripx0 - viewwindowx;
+    x1 = r_stripx1 - viewwindowx;
+    if (x0 < 0)
+	x0 = 0;
+    if (x1 < 0)
+	x1 = 0;
+    /* low detail: one view column covers 2 screen columns; a column
+       shared by two strips is drawn by both nodes */
+    x0 >>= detailshift;
+    x1 = (x1 + (1<<detailshift) - 1) >> detailshift;
+    if (x1 > viewwidth)
+	x1 = viewwidth;
+    if (x0 > x1)
+	x0 = x1;
+    r_drawx0 = x0;
+    r_drawx1 = x1;
+}
+
 int			sscount;
 int			linecount;
 int			loopcount;
@@ -870,6 +904,7 @@ void R_SetupFrame (player_t* player)
 void R_RenderPlayerView (player_t* player)
 {	
     R_SetupFrame (player);
+    R_SetupStrip ();
 
     /* Clear buffers. */
     R_ClearClipSegs ();

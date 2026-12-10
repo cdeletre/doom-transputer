@@ -81,7 +81,7 @@ typedef enum
 /*  and unfinished. Default is synchronous. */
 /* Experimental asynchronous timer based is */
 /*  handled by SNDINTR. */
-#define SNDSERV  1
+/* #define SNDSERV  1  -- external Linux sound server, not used in this port */
 /*#define SNDINTR  1 */
 
 

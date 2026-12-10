@@ -1,0 +1,71 @@
+# DOOM for transputer networks -- PC build (reference renderer + simulator)
+#
+#   make            build/doom_pc (headless reference / render node) and
+#                   build/gds_sim (GDS-II simulator, drives N render nodes)
+#   make check-c89  compile the portable code (src/ gds/) in strict C89
+#                   with gcc and clang, as a stand-in for the Helios compiler
+#   make test       unit tests (FixedMul bit-exactness...)
+#   make M32=1      32-bit build (ILP32, like the transputer); needs gcc-multilib
+#
+# src/      DOOM core, strict C89 (shared with the transputer build)
+# gds/      GDS-II side code (scaling, link message format), strict C89
+# platform/pc/  PC platform layer (POSIX allowed)
+# sim/      PC-only simulator
+
+CC      ?= gcc
+OPT     ?= -O2 -g
+ARCH    := $(if $(M32),-m32,)
+WARN    := -Wall -Wno-misleading-indentation -Wno-unused-but-set-variable
+C89     := -std=c89 -pedantic
+DEFS    := -DNORMALUNIX
+INC     := -Isrc -Igds
+B       := build$(if $(M32),32,)
+
+CORE_SRC := $(filter-out src/i_%.c,$(wildcard src/*.c))
+GDS_SRC  := gds/crc32.c gds/gds_scale.c gds/stripmsg.c
+PC_SRC   := $(wildcard platform/pc/*.c)
+
+CORE_OBJ := $(patsubst src/%.c,$(B)/core/%.o,$(CORE_SRC))
+GDS_OBJ  := $(patsubst gds/%.c,$(B)/gds/%.o,$(GDS_SRC))
+PC_OBJ   := $(patsubst platform/pc/%.c,$(B)/pc/%.o,$(PC_SRC))
+
+all: $(B)/doom_pc $(B)/gds_sim
+
+$(B)/core/%.o: src/%.c | $(B)/core
+	$(CC) $(C89) $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
+
+$(B)/gds/%.o: gds/%.c | $(B)/gds
+	$(CC) $(C89) $(ARCH) $(OPT) $(WARN) $(INC) -c $< -o $@
+
+$(B)/pc/%.o: platform/pc/%.c | $(B)/pc
+	$(CC) -std=gnu99 $(ARCH) $(OPT) $(WARN) $(DEFS) $(INC) -c $< -o $@
+
+$(B)/doom_pc: $(CORE_OBJ) $(GDS_OBJ) $(PC_OBJ)
+	$(CC) $(ARCH) $^ -o $@ -lm
+
+$(B)/gds_sim: sim/gds_sim.c $(GDS_OBJ)
+	$(CC) -std=gnu99 $(ARCH) $(OPT) $(WARN) $(INC) $^ -o $@
+
+$(B)/core $(B)/gds $(B)/pc $(B)/test:
+	mkdir -p $@
+
+# strict C89 syntax check of the portable code with two compilers
+check-c89:
+	@for cc in gcc clang; do \
+	  echo "== $$cc -std=c89 -pedantic"; \
+	  for f in $(CORE_SRC) $(GDS_SRC); do \
+	    $$cc $(C89) -Wall -Wno-misleading-indentation -Wno-unused-but-set-variable \
+	      $(DEFS) $(INC) -fsyntax-only $$f || exit 1; \
+	  done; \
+	done; echo "C89 check: OK (no errors)"
+
+$(B)/test/test_fixedmul: tests/test_fixedmul.c src/m_fixed.c | $(B)/test
+	$(CC) -std=gnu99 $(ARCH) -O2 $(INC) -Isrc $^ -o $@
+
+test: $(B)/test/test_fixedmul
+	$(B)/test/test_fixedmul
+
+clean:
+	rm -rf build build32
+
+.PHONY: all check-c89 test clean

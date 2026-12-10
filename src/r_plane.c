@@ -138,6 +138,12 @@ R_MapPlane
     }
 #endif
 
+    /* Strip rendering: nothing of this span is in our strip. The cached
+       values below are a pure function of (planeheight, y), so skipping
+       them does not change later results. */
+    if (x2 < r_drawx0 || x1 >= r_drawx1)
+	return;
+
     if (planeheight != cachedheight[y])
     {
 	cachedheight[y] = planeheight;
@@ -169,6 +175,19 @@ R_MapPlane
 	ds_colormap = planezlight[index];
     }
 	
+    /* Strip rendering: clip the span to our strip. The texture position
+       is advanced exactly as the span drawer would have stepped it, so
+       the pixels are bit-identical to a full-width render. */
+    if (x1 < r_drawx0)
+    {
+	unsigned long	k = (unsigned long) (r_drawx0 - x1);
+	ds_xfrac = (fixed_t) ((unsigned long) ds_xfrac + k * (unsigned long) ds_xstep);
+	ds_yfrac = (fixed_t) ((unsigned long) ds_yfrac + k * (unsigned long) ds_ystep);
+	x1 = r_drawx0;
+    }
+    if (x2 >= r_drawx1)
+	x2 = r_drawx1 - 1;
+
     ds_y = y;
     ds_x1 = x1;
     ds_x2 = x2;
@@ -408,7 +427,8 @@ void R_DrawPlanes (void)
 		dc_yl = pl->top[x];
 		dc_yh = pl->bottom[x];
 
-		if (dc_yl <= dc_yh)
+		if (dc_yl <= dc_yh
+		    && x >= r_drawx0 && x < r_drawx1)	/* strip rendering */
 		{
 		    angle = (viewangle + xtoviewangle[x])>>ANGLETOSKYSHIFT;
 		    dc_x = x;

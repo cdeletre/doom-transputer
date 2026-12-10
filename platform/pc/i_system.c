@@ -74,6 +74,16 @@ int I_GetTime (void)
     struct timeval	tp;
     static long		basetime = 0;
     long		newtics;
+    static int		vtime = -1;
+    static int		vclock = 0;
+
+    /* -vtime: virtual clock, one tic per call. Makes screen wipes
+       deterministic and removes their busy-wait (benchmarks, and the
+       model for the transputer, where time comes from the master). */
+    if (vtime < 0)
+	vtime = M_CheckParm ("-vtime") ? 1 : 0;
+    if (vtime)
+	return vclock++;
 
     gettimeofday (&tp, NULL);
     if (!basetime)

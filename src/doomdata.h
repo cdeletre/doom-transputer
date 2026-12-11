@@ -137,6 +137,20 @@ typedef struct
 
 
 
+/* Size in bytes of each map record in the WAD. The map loaders read the
+   records byte by byte at these sizes (see p_setup.c) instead of through
+   the structs in this file: a compiler may pad a struct of shorts to a
+   multiple of 4 bytes (some Norcroft compilers do), which would make
+   sizeof differ from the file layout. */
+#define MAPVERTEX_SIZE		4
+#define MAPSIDEDEF_SIZE		30
+#define MAPLINEDEF_SIZE		14
+#define MAPSECTOR_SIZE		26
+#define MAPSUBSECTOR_SIZE	4
+#define MAPSEG_SIZE		12
+#define MAPNODE_SIZE		28
+#define MAPTHING_SIZE		10
+
 /* Sector definition, from editing. */
 typedef	struct
 {

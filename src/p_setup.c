@@ -45,6 +45,9 @@ rcsid[] = "$Id: p_setup.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 
 #include "doomstat.h"
 
+/* signed 16-bit little-endian field at byte offset o of a map record */
+#define RS(rec,o)	M_ReadShortLE ((rec) + (o))
+
 
 void	P_SpawnMapThing (mapthing_t*	mthing);
 
@@ -123,12 +126,12 @@ void P_LoadVertexes (int lump)
 {
     byte*		data;
     int			i;
-    mapvertex_t*	ml;
+    byte*		ml;
     vertex_t*		li;
 
     /* Determine number of lumps: */
     /*  total lump length / vertex record length. */
-    numvertexes = W_LumpLength (lump) / sizeof(mapvertex_t);
+    numvertexes = W_LumpLength (lump) / MAPVERTEX_SIZE;
 
     /* Allocate zone memory for buffer. */
     vertexes = Z_Malloc (numvertexes*sizeof(vertex_t),PU_LEVEL,0);	
@@ -136,15 +139,15 @@ void P_LoadVertexes (int lump)
     /* Load data into cache. */
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    ml = (mapvertex_t *)data;
+    ml = data;
     li = vertexes;
 
     /* Copy and convert vertex coordinates, */
     /* internal representation as fixed. */
-    for (i=0 ; i<numvertexes ; i++, li++, ml++)
+    for (i=0 ; i<numvertexes ; i++, li++, ml += MAPVERTEX_SIZE)
     {
-	li->x = SHORT(ml->x)<<FRACBITS;
-	li->y = SHORT(ml->y)<<FRACBITS;
+	li->x = RS(ml,0)<<FRACBITS;
+	li->y = RS(ml,2)<<FRACBITS;
     }
 
     /* Free buffer memory. */
@@ -160,30 +163,29 @@ void P_LoadSegs (int lump)
 {
     byte*		data;
     int			i;
-    mapseg_t*		ml;
+    byte*		ml;
     seg_t*		li;
     line_t*		ldef;
     int			linedef;
     int			side;
 	
-    numsegs = W_LumpLength (lump) / sizeof(mapseg_t);
+    numsegs = W_LumpLength (lump) / MAPSEG_SIZE;
     segs = Z_Malloc (numsegs*sizeof(seg_t),PU_LEVEL,0);	
     memset (segs, 0, numsegs*sizeof(seg_t));
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    ml = (mapseg_t *)data;
+    ml = data;
     li = segs;
-    for (i=0 ; i<numsegs ; i++, li++, ml++)
+    for (i=0 ; i<numsegs ; i++, li++, ml += MAPSEG_SIZE)
     {
-	li->v1 = &vertexes[SHORT(ml->v1)];
-	li->v2 = &vertexes[SHORT(ml->v2)];
-					
-	li->angle = (SHORT(ml->angle))<<16;
-	li->offset = (SHORT(ml->offset))<<16;
-	linedef = SHORT(ml->linedef);
+	li->v1 = &vertexes[RS(ml,0)];
+	li->v2 = &vertexes[RS(ml,2)];
+	li->angle = (RS(ml,4))<<16;
+	li->offset = (RS(ml,10))<<16;
+	linedef = RS(ml,6);
 	ldef = &lines[linedef];
 	li->linedef = ldef;
-	side = SHORT(ml->side);
+	side = RS(ml,8);
 	li->sidedef = &sides[ldef->sidenum[side]];
 	li->frontsector = sides[ldef->sidenum[side]].sector;
 	if (ldef-> flags & ML_TWOSIDED)
@@ -203,21 +205,21 @@ void P_LoadSubsectors (int lump)
 {
     byte*		data;
     int			i;
-    mapsubsector_t*	ms;
+    byte*		ms;
     subsector_t*	ss;
 	
-    numsubsectors = W_LumpLength (lump) / sizeof(mapsubsector_t);
+    numsubsectors = W_LumpLength (lump) / MAPSUBSECTOR_SIZE;
     subsectors = Z_Malloc (numsubsectors*sizeof(subsector_t),PU_LEVEL,0);	
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    ms = (mapsubsector_t *)data;
+    ms = data;
     memset (subsectors,0, numsubsectors*sizeof(subsector_t));
     ss = subsectors;
     
-    for (i=0 ; i<numsubsectors ; i++, ss++, ms++)
+    for (i=0 ; i<numsubsectors ; i++, ss++, ms += MAPSUBSECTOR_SIZE)
     {
-	ss->numlines = SHORT(ms->numsegs);
-	ss->firstline = SHORT(ms->firstseg);
+	ss->numlines = RS(ms,0);
+	ss->firstline = RS(ms,2);
     }
 	
     Z_Free (data);
@@ -232,25 +234,25 @@ void P_LoadSectors (int lump)
 {
     byte*		data;
     int			i;
-    mapsector_t*	ms;
+    byte*		ms;
     sector_t*		ss;
 	
-    numsectors = W_LumpLength (lump) / sizeof(mapsector_t);
+    numsectors = W_LumpLength (lump) / MAPSECTOR_SIZE;
     sectors = Z_Malloc (numsectors*sizeof(sector_t),PU_LEVEL,0);	
     memset (sectors, 0, numsectors*sizeof(sector_t));
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    ms = (mapsector_t *)data;
+    ms = data;
     ss = sectors;
-    for (i=0 ; i<numsectors ; i++, ss++, ms++)
+    for (i=0 ; i<numsectors ; i++, ss++, ms += MAPSECTOR_SIZE)
     {
-	ss->floorheight = SHORT(ms->floorheight)<<FRACBITS;
-	ss->ceilingheight = SHORT(ms->ceilingheight)<<FRACBITS;
-	ss->floorpic = R_FlatNumForName(ms->floorpic);
-	ss->ceilingpic = R_FlatNumForName(ms->ceilingpic);
-	ss->lightlevel = SHORT(ms->lightlevel);
-	ss->special = SHORT(ms->special);
-	ss->tag = SHORT(ms->tag);
+	ss->floorheight = RS(ms,0)<<FRACBITS;
+	ss->ceilingheight = RS(ms,2)<<FRACBITS;
+	ss->floorpic = R_FlatNumForName((char *)ms + 4);
+	ss->ceilingpic = R_FlatNumForName((char *)ms + 12);
+	ss->lightlevel = RS(ms,20);
+	ss->special = RS(ms,22);
+	ss->tag = RS(ms,24);
 	ss->thinglist = NULL;
     }
 	
@@ -267,27 +269,28 @@ void P_LoadNodes (int lump)
     int		i;
     int		j;
     int		k;
-    mapnode_t*	mn;
+    byte*	mn;
     node_t*	no;
 	
-    numnodes = W_LumpLength (lump) / sizeof(mapnode_t);
+    numnodes = W_LumpLength (lump) / MAPNODE_SIZE;
     nodes = Z_Malloc (numnodes*sizeof(node_t),PU_LEVEL,0);	
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    mn = (mapnode_t *)data;
+    mn = data;
     no = nodes;
     
-    for (i=0 ; i<numnodes ; i++, no++, mn++)
+    for (i=0 ; i<numnodes ; i++, no++, mn += MAPNODE_SIZE)
     {
-	no->x = SHORT(mn->x)<<FRACBITS;
-	no->y = SHORT(mn->y)<<FRACBITS;
-	no->dx = SHORT(mn->dx)<<FRACBITS;
-	no->dy = SHORT(mn->dy)<<FRACBITS;
+	no->x = RS(mn,0)<<FRACBITS;
+	no->y = RS(mn,2)<<FRACBITS;
+	no->dx = RS(mn,4)<<FRACBITS;
+	no->dy = RS(mn,6)<<FRACBITS;
 	for (j=0 ; j<2 ; j++)
 	{
-	    no->children[j] = SHORT(mn->children[j]);
+	    /* unsigned: bit 15 is NF_SUBSECTOR */
+	    no->children[j] = (unsigned short) (RS(mn,24+2*j) & 0xffff);
 	    for (k=0 ; k<4 ; k++)
-		no->bbox[j][k] = SHORT(mn->bbox[j][k])<<FRACBITS;
+		no->bbox[j][k] = RS(mn,8+8*j+2*k)<<FRACBITS;
 	}
     }
 	
@@ -302,16 +305,26 @@ void P_LoadThings (int lump)
 {
     byte*		data;
     int			i;
-    mapthing_t*		mt;
+    byte*		mtp;
+    mapthing_t		mthing;
+    mapthing_t*		mt = &mthing;
     int			numthings;
     boolean		spawn;
 	
     data = W_CacheLumpNum (lump,PU_STATIC);
-    numthings = W_LumpLength (lump) / sizeof(mapthing_t);
+    numthings = W_LumpLength (lump) / MAPTHING_SIZE;
+    mtp = data;
 	
-    mt = (mapthing_t *)data;
-    for (i=0 ; i<numthings ; i++, mt++)
+    for (i=0 ; i<numthings ; i++, mtp += MAPTHING_SIZE)
     {
+	/* copy the record into an aligned struct (P_SpawnMapThing keeps
+	   copies of it: player starts, mobj spawnpoint) */
+	mt->x = RS(mtp,0);
+	mt->y = RS(mtp,2);
+	mt->angle = RS(mtp,4);
+	mt->type = RS(mtp,6);
+	mt->options = RS(mtp,8);
+
 	spawn = true;
 
 	/* Do not spawn cool, new monsters if !commercial */
@@ -337,12 +350,7 @@ void P_LoadThings (int lump)
 	    break;
 
 	/* Do spawn all other stuff. */
-	mt->x = SHORT(mt->x);
-	mt->y = SHORT(mt->y);
-	mt->angle = SHORT(mt->angle);
-	mt->type = SHORT(mt->type);
-	mt->options = SHORT(mt->options);
-	
+	/* (fields already converted above) */
 	P_SpawnMapThing (mt);
     }
 	
@@ -358,25 +366,25 @@ void P_LoadLineDefs (int lump)
 {
     byte*		data;
     int			i;
-    maplinedef_t*	mld;
+    byte*		mld;
     line_t*		ld;
     vertex_t*		v1;
     vertex_t*		v2;
 	
-    numlines = W_LumpLength (lump) / sizeof(maplinedef_t);
+    numlines = W_LumpLength (lump) / MAPLINEDEF_SIZE;
     lines = Z_Malloc (numlines*sizeof(line_t),PU_LEVEL,0);	
     memset (lines, 0, numlines*sizeof(line_t));
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    mld = (maplinedef_t *)data;
+    mld = data;
     ld = lines;
-    for (i=0 ; i<numlines ; i++, mld++, ld++)
+    for (i=0 ; i<numlines ; i++, mld += MAPLINEDEF_SIZE, ld++)
     {
-	ld->flags = SHORT(mld->flags);
-	ld->special = SHORT(mld->special);
-	ld->tag = SHORT(mld->tag);
-	v1 = ld->v1 = &vertexes[SHORT(mld->v1)];
-	v2 = ld->v2 = &vertexes[SHORT(mld->v2)];
+	ld->flags = RS(mld,4);
+	ld->special = RS(mld,6);
+	ld->tag = RS(mld,8);
+	v1 = ld->v1 = &vertexes[RS(mld,0)];
+	v2 = ld->v2 = &vertexes[RS(mld,2)];
 	ld->dx = v2->x - v1->x;
 	ld->dy = v2->y - v1->y;
 	
@@ -414,8 +422,8 @@ void P_LoadLineDefs (int lump)
 	    ld->bbox[BOXTOP] = v1->y;
 	}
 
-	ld->sidenum[0] = SHORT(mld->sidenum[0]);
-	ld->sidenum[1] = SHORT(mld->sidenum[1]);
+	ld->sidenum[0] = RS(mld,10);
+	ld->sidenum[1] = RS(mld,12);
 
 	if (ld->sidenum[0] != -1)
 	    ld->frontsector = sides[ld->sidenum[0]].sector;
@@ -439,24 +447,24 @@ void P_LoadSideDefs (int lump)
 {
     byte*		data;
     int			i;
-    mapsidedef_t*	msd;
+    byte*		msd;
     side_t*		sd;
 	
-    numsides = W_LumpLength (lump) / sizeof(mapsidedef_t);
+    numsides = W_LumpLength (lump) / MAPSIDEDEF_SIZE;
     sides = Z_Malloc (numsides*sizeof(side_t),PU_LEVEL,0);	
     memset (sides, 0, numsides*sizeof(side_t));
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
-    msd = (mapsidedef_t *)data;
+    msd = data;
     sd = sides;
-    for (i=0 ; i<numsides ; i++, msd++, sd++)
+    for (i=0 ; i<numsides ; i++, msd += MAPSIDEDEF_SIZE, sd++)
     {
-	sd->textureoffset = SHORT(msd->textureoffset)<<FRACBITS;
-	sd->rowoffset = SHORT(msd->rowoffset)<<FRACBITS;
-	sd->toptexture = R_TextureNumForName(msd->toptexture);
-	sd->bottomtexture = R_TextureNumForName(msd->bottomtexture);
-	sd->midtexture = R_TextureNumForName(msd->midtexture);
-	sd->sector = &sectors[SHORT(msd->sector)];
+	sd->textureoffset = RS(msd,0)<<FRACBITS;
+	sd->rowoffset = RS(msd,2)<<FRACBITS;
+	sd->toptexture = R_TextureNumForName((char *)msd + 4);
+	sd->bottomtexture = R_TextureNumForName((char *)msd + 12);
+	sd->midtexture = R_TextureNumForName((char *)msd + 20);
+	sd->sector = &sectors[RS(msd,28)];
     }
 	
     Z_Free (data);

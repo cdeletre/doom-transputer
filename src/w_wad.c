@@ -43,6 +43,18 @@ rcsid[] = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $";
 #pragma implementation "w_wad.h"
 #endif
 #include "w_wad.h"
+#include "r_defs.h"
+#include <stddef.h>
+
+/* Compile-time layout checks for the structs that are still overlaid on
+   WAD data (C89: a negative array size is a compile error). They fail if
+   the compiler pads them differently from the file format; the map
+   records are read byte by byte instead (see p_setup.c). */
+#define WAD_LAYOUT_CHECK(name, cond)	typedef char name[(cond) ? 1 : -1]
+WAD_LAYOUT_CHECK (check_wadinfo_size, sizeof(wadinfo_t) == 12);
+WAD_LAYOUT_CHECK (check_filelump_size, sizeof(filelump_t) == 16);
+WAD_LAYOUT_CHECK (check_patch_columnofs, offsetof(patch_t, columnofs) == 8);
+WAD_LAYOUT_CHECK (check_post_size, sizeof(post_t) == 2);
 
 
 

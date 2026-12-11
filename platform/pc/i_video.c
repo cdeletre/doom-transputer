@@ -40,6 +40,7 @@ static FILE*		framelog = NULL;
 static const char*	dumpdir = NULL;
 static int		dumpevery = 35;
 static int		stripfd = -1;
+static long		quitafter = 0;	/* -quitafter n: exit after n frames */
 
 static unsigned char	scaled[GDS_OUT_W * GDS_OUT_H];
 static unsigned char	stripbuf[2 * SCREENWIDTH * SCREENHEIGHT];
@@ -62,6 +63,10 @@ static void WriteAll (int fd, const void* buf, long len)
 void I_InitGraphics (void)
 {
     int		p;
+
+    p = M_CheckParm ("-quitafter");
+    if (p && p < myargc-1)
+	quitafter = atol (myargv[p+1]);
 
     p = M_CheckParm ("-framelog");
     if (p && p < myargc-1)
@@ -206,6 +211,8 @@ void I_FinishUpdate (void)
 
     palettechanged = 0;
     frameno++;
+    if (quitafter && frameno >= quitafter)
+	I_Quit ();
 }
 
 void I_ReadScreen (byte* scr)

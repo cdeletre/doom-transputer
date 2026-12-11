@@ -7,6 +7,8 @@
 #   make test       unit tests (FixedMul bit-exactness...)
 #   make check-uchar  demos with unsigned plain char (as on Helios) must be
 #                   frame-identical to the normal build
+#   make check-align  demos + all E1 maps under UBSan alignment checks:
+#                   no unaligned access (a T800 would read wrong data)
 #   make M32=1      32-bit build (ILP32, like the transputer); needs gcc-multilib
 #
 # src/      DOOM core, strict C89 (shared with the transputer build)
@@ -84,9 +86,25 @@ check-uchar: $(B)/doom_pc
 	  echo "demo$$d: identical ($$(wc -l < uc_$$d.log) frames)"; \
 	done
 
+# A T800 has no unaligned loads (a word read at an address that is not a
+# multiple of 4 silently returns the wrong word). UBSan's alignment check
+# flags every such access on the PC: play the 3 demos and the 9 maps of
+# episode 1 and fail on the first report. Needs the WAD in wad/.
+check-align:
+	@$(MAKE) --no-print-directory B=build_al \
+	  OPT="-O1 -g -fsanitize=alignment -fno-sanitize-recover=alignment" build_al/doom_pc
+	@cd wad && for run in "-timedemo demo1" "-timedemo demo2" "-timedemo demo3" \
+	    "-warp 1 1" "-warp 1 2" "-warp 1 3" "-warp 1 4" "-warp 1 5" \
+	    "-warp 1 6" "-warp 1 7" "-warp 1 8" "-warp 1 9"; do \
+	  ../build_al/doom_pc -vtime -quitafter 6000 $$run >/dev/null 2>align.log; \
+	  if grep -q "runtime error" align.log; then \
+	    echo "$$run: MISALIGNED ACCESS"; grep "runtime error" align.log; exit 1; fi; \
+	  echo "$$run: no misaligned access"; \
+	done
+
 clean:
-	rm -rf build build32 build_uc
+	rm -rf build build32 build_uc build_al
 
--include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d)
+-include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
-.PHONY: all check-c89 check-uchar test clean
+.PHONY: all check-c89 check-uchar check-align test clean

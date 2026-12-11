@@ -41,6 +41,14 @@ long	SwapLONG(long);
 #define LONG(x)         (x)
 #endif
 
+/* Little-endian reads from WAD data at any address, one byte at a time.
+   A T800 has no unaligned or 16-bit loads: a word read at an address
+   that is not a multiple of 4 silently returns the wrong word. Use these
+   for WAD structures that are not guaranteed to be aligned (TEXTURE1/2
+   entries) instead of dereferencing a struct pointer. */
+int	M_ReadShortLE (const void* p);	/* signed 16 bits */
+int	M_ReadLongLE (const void* p);	/* signed 32 bits */
+
 
 
 

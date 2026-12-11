@@ -31,6 +31,30 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
 #include "m_swap.h"
 
 
+int M_ReadShortLE (const void* p)
+{
+    const unsigned char*	b = (const unsigned char *) p;
+    int				v = b[0] | (b[1] << 8);
+
+    /* sign-extend without relying on an implementation-defined cast */
+    if (v & 0x8000)
+	v -= 0x10000;
+    return v;
+}
+
+int M_ReadLongLE (const void* p)
+{
+    const unsigned char*	b = (const unsigned char *) p;
+    unsigned long		v;
+
+    v = (unsigned long) b[0]
+	| ((unsigned long) b[1] << 8)
+	| ((unsigned long) b[2] << 16)
+	| ((unsigned long) b[3] << 24);
+    /* two's complement on every target we build for (int is 32 bits) */
+    return (int) v;
+}
+
 /* Not needed with big endian. */
 #ifndef __BIG_ENDIAN__
 

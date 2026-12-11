@@ -28,6 +28,7 @@ rcsid[] = "$Id: r_things.c,v 1.5 1997/02/03 16:47:56 b1 Exp $";
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 
 #include "doomdef.h"
@@ -210,7 +211,9 @@ void R_InitSpriteDefs (char** namelist)
 	memset (sprtemp,-1, sizeof(sprtemp));
 		
 	maxframe = -1;
-	intname = *(int *)namelist[i];
+	/* first 4 characters of the name, as stored in the lump names;
+	   built byte by byte: the string literal may not be word aligned */
+	memcpy (&intname, namelist[i], sizeof(intname));
 	
 	/* scan the lumps, */
 	/*  filling in the frames for whatever is found */

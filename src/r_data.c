@@ -125,6 +125,25 @@ typedef struct
     mappatch_t	patches[1];
 } maptexture_t;
 
+/* maptexture_t entries start at any even offset in TEXTURE1/2 (each one
+   is 22 + 10 * patchcount bytes), so on a transputer they cannot be read
+   through a struct pointer: their int fields would be loaded from an
+   address that is not a multiple of 4. The structs above document the
+   layout; the code reads the fields byte by byte at these offsets. */
+#define MAPTEX_NAME		0
+#define MAPTEX_MASKED		8
+#define MAPTEX_WIDTH		12
+#define MAPTEX_HEIGHT		14
+#define MAPTEX_COLUMNDIR	16
+#define MAPTEX_PATCHCOUNT	20
+#define MAPTEX_PATCHES		22
+#define MAPTEX_SIZE		22	/* without the patches */
+
+#define MAPPATCH_ORIGINX	0
+#define MAPPATCH_ORIGINY	2
+#define MAPPATCH_PATCH		4
+#define MAPPATCH_SIZE		10
+
 
 /* A single patch from a texture definition, */
 /*  basically a rectangular area within */
@@ -446,9 +465,9 @@ R_GetColumn
 /* */
 void R_InitTextures (void)
 {
-    maptexture_t*	mtexture;
+    byte*		mtexture;	/* maptexture_t, unaligned */
     texture_t*		texture;
-    mappatch_t*		mpatch;
+    byte*		mpatch;		/* mappatch_t, unaligned */
     texpatch_t*		patch;
 
     int			i;
@@ -555,26 +574,27 @@ void R_InitTextures (void)
 	if (offset > maxoff)
 	    I_Error ("R_InitTextures: bad texture directory");
 	
-	mtexture = (maptexture_t *) ( (byte *)maptex + offset);
+	mtexture = (byte *)maptex + offset;
 
 	texture = textures[i] =
 	    Z_Malloc (sizeof(texture_t)
-		      + sizeof(texpatch_t)*(SHORT(mtexture->patchcount)-1),
+		      + sizeof(texpatch_t)
+			*(M_ReadShortLE(mtexture + MAPTEX_PATCHCOUNT)-1),
 		      PU_STATIC, 0);
 	
-	texture->width = SHORT(mtexture->width);
-	texture->height = SHORT(mtexture->height);
-	texture->patchcount = SHORT(mtexture->patchcount);
+	texture->width = M_ReadShortLE (mtexture + MAPTEX_WIDTH);
+	texture->height = M_ReadShortLE (mtexture + MAPTEX_HEIGHT);
+	texture->patchcount = M_ReadShortLE (mtexture + MAPTEX_PATCHCOUNT);
 
-	memcpy (texture->name, mtexture->name, sizeof(texture->name));
-	mpatch = &mtexture->patches[0];
+	memcpy (texture->name, mtexture + MAPTEX_NAME, sizeof(texture->name));
+	mpatch = mtexture + MAPTEX_PATCHES;
 	patch = &texture->patches[0];
 
-	for (j=0 ; j<texture->patchcount ; j++, mpatch++, patch++)
+	for (j=0 ; j<texture->patchcount ; j++, mpatch += MAPPATCH_SIZE, patch++)
 	{
-	    patch->originx = SHORT(mpatch->originx);
-	    patch->originy = SHORT(mpatch->originy);
-	    patch->patch = patchlookup[SHORT(mpatch->patch)];
+	    patch->originx = M_ReadShortLE (mpatch + MAPPATCH_ORIGINX);
+	    patch->originy = M_ReadShortLE (mpatch + MAPPATCH_ORIGINY);
+	    patch->patch = patchlookup[M_ReadShortLE (mpatch + MAPPATCH_PATCH)];
 	    if (patch->patch == -1)
 	    {
 		I_Error ("R_InitTextures: Missing patch in texture %s",

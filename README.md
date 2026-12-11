@@ -71,3 +71,16 @@ Options ajoutées depuis :
 |---|---|
 | `-vtime` | Horloge virtuelle : fondus déterministes, pas d'attente active |
 | `DOOM_PROFILE` | Défini par défaut sur PC : compteurs de pixels et temps CPU, affichés à la fin sur stderr (ligne `PROF`) |
+
+## Portabilité vers le transputer (2026-12-11)
+
+| Commande | Ce qu'elle vérifie |
+|---|---|
+| `make check-c89` | Le code portable compile en C89 strict avec gcc et clang |
+| `make check-uchar` | Les 3 démos sont identiques image par image avec `char` non signé (comme sous Helios C 2.08) |
+| `make check-align` | Aucun accès mémoire non aligné (UBSan) sur les 3 démos et les 9 cartes de l'épisode 1. Un T800 lirait une valeur fausse sans erreur. |
+| `make test` | `FixedMul` est exact au bit près |
+
+Les lumps du WAD dont la disposition n'est pas garantie sont lus octet par octet (`M_ReadShortLE` / `M_ReadLongLE`) : TEXTURE1/2 et toutes les données de carte. Les structures encore plaquées sur le WAD sont vérifiées à la compilation (`w_wad.c`).
+
+Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-warp`).

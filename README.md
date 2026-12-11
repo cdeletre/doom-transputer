@@ -80,7 +80,12 @@ Options ajoutées depuis :
 | `make check-uchar` | Les 3 démos sont identiques image par image avec `char` non signé (comme sous Helios C 2.08) |
 | `make check-align` | Aucun accès mémoire non aligné (UBSan) sur les 3 démos et les 9 cartes de l'épisode 1. Un T800 lirait une valeur fausse sans erreur. |
 | `make test` | `FixedMul` est exact au bit près |
+| `make check-mire` | La mire G300 (`tools/g300mire`) respecte les contraintes du manuel GDS-II et écrit les registres dans le bon ordre (G300 simulé) |
 
 Les lumps du WAD dont la disposition n'est pas garantie sont lus octet par octet (`M_ReadShortLE` / `M_ReadLongLE`) : TEXTURE1/2 et toutes les données de carte. Les structures encore plaquées sur le WAD sont vérifiées à la compilation (`w_wad.c`).
 
 Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-warp`).
+
+## Mire G300
+
+[tools/g300mire](tools/g300mire/README.md) est le premier test d'affichage sur la vraie GDS-II. Le programme règle le G300 en 640×480 et dessine une mire, puis mesure la fréquence de VSYNC. Il se compile sous Helios avec `c -o g300mire g300mire.c`.

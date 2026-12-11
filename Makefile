@@ -102,9 +102,14 @@ check-align:
 	  echo "$$run: no misaligned access"; \
 	done
 
+# Mire G300 de la GDS-II : version simulee et verifications
+check-mire:
+	$(MAKE) -C tools/g300mire check
+
 clean:
 	rm -rf build build32 build_uc build_al
+	$(MAKE) -C tools/g300mire clean
 
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
-.PHONY: all check-c89 check-uchar check-align test clean
+.PHONY: all check-c89 check-uchar check-align check-mire test clean

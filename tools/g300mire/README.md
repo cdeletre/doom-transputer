@@ -122,3 +122,7 @@ Le simulateur refuse :
 - l'écriture des registres datapath quand le VTG tourne.
 
 Il écrit `build/mire.ppm` (l'image telle que le G300 la lirait en VRAM) et `build/g300_regs.log`.
+
+## Licence
+
+MIT (fichier [LICENSE](LICENSE)). Ce programme ne contient aucun code de DOOM.

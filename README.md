@@ -89,3 +89,12 @@ Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-w
 ## Mire G300
 
 [tools/g300mire](tools/g300mire/README.md) est le premier test d'affichage sur la vraie GDS-II. Le programme règle le G300 en 640×480 et dessine une mire, puis mesure la fréquence de VSYNC. Il se compile sous Helios avec `c -o g300mire g300mire.c`.
+
+## Licence
+
+Ce projet est distribué sous la **GNU General Public License version 2** (fichier [LICENSE](LICENSE)).
+- Le code de `src/` dérive de `linuxdoom-1.10` d'id Software, publié sous GPL v2 en 1999. Les en-têtes des fichiers citent encore l'ancienne « DOOM Source Code License » de 1997 : c'est la réédition sous GPL v2 qui s'applique.
+- Tout le dépôt suit donc la GPL v2, sauf la mire G300.
+- **Exception : [tools/g300mire](tools/g300mire)** ne contient aucun code de DOOM. Elle est sous licence **MIT** (fichier [tools/g300mire/LICENSE](tools/g300mire/LICENSE)).
+- Les fichiers WAD ne sont pas fournis. `DOOM1.WAD` (shareware) reste la propriété d'id Software.
+

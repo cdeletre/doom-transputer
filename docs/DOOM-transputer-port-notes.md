@@ -1,0 +1,1362 @@
+# Portage de DOOM sur réseau de Transputers : notes et analyse de faisabilité
+
+*Analyse du document « description portage doom v3.odt », complétée par les manuels Parsytec (GDS-II, MultiCluster-2, MTM-2) de transputer.net. Rédigée le 2026-12-09.*
+
+> **Mise à jour du 2026-12-10 :** l'ami a répondu aux questions de la section 8. Ses réponses et leurs conséquences sont dans la **section 10**, qui **prime** sur les sections précédentes quand elles divergent. Les changements principaux :
+> - 3 nœuds T805 seulement pour l'instant, au lieu de 4 ;
+> - pas de module DB-DMA (un coprocesseur maison est en fabrication) ;
+> - écran LCD imposant **640×480 à 60 Hz**, donc un agrandissement des pixels est obligatoire ;
+> - NCM non fonctionnel ;
+> - SCSI uniquement sur la B008 ;
+> - débit mesuré de **1,8 Mo/s** par lien.
+
+---
+
+## 0. Verdict en bref
+
+- **Faisable.** DOOM est un moteur logiciel 8 bits palettisé, déterministe, écrit en C, avec un cache de ressources purgeable. C'est un bon candidat pour un réseau de T800, et la GDS-II (T800 + G300 avec CLUT 256 couleurs) affiche nativement le format d'image de DOOM.
+- **320×200 à 25-35 fps est un objectif crédible** avec 4 à 8 nœuds de rendu. Ce chiffre reste une **estimation**, à confirmer par un benchmark sur un seul nœud (phase 1).
+- **Les résolutions 640×480 et au-delà à 25-30 fps ne sont pas réalistes** avec ce matériel. Les chiffres de l'Annexe 3 du document sont trop optimistes : ils ignorent le coût de calcul, qui croît avec le nombre de pixels, et ils surestiment ce que la compression RLE gagne sur des images de DOOM.
+- Le document contient **plusieurs incohérences matérielles** à corriger avant de coder (section 3) :
+  - la « Topologie A » suppose des T805 qui ne sont pas sur la B008 ;
+  - la table de topologie contient environ 20 erreurs de liens ;
+  - le format de fichier Helios cité n'existe pas (c'est CDL, pas `.cdf`) ;
+  - la carte fille DMA n'apparaît pas dans l'inventaire.
+- **Bonne nouvelle :** le MC2/32 « full reconfigurable » possède des unités de configuration réseau (crossbars IMS C004). La topologie peut donc être **choisie pour DOOM**, au lieu de subir celle de l'Annexe 2.
+
+---
+
+## 1. Synthèse du document source
+
+**Objectif :** porter DOOM en ANSI C89 sous Helios (compilateur C de Perihelion) sur T80x.
+
+**Matériel déclaré :**
+
+| Élément | Détail |
+|---|---|
+| Parsytec MultiCluster-2/32 full reconfigurable | 16× MTM-2-11 = 32× T800-25, 2 Mo chacun (T00-T31) |
+| | 4× nœuds « TIP-VPU » T805-30, 4 Mo (T32-T35, « concentrateurs ») |
+| | 1× T400-20, 1 Mo (T36) |
+| | Carte graphique Parsytec GDS-II : T800 à 30 MHz, 2 Mo DRAM + 2 Mo VRAM, contrôleur vidéo IMS G300 |
+| | Carte son en développement (T225 + 512 Ko) |
+| | Carte d'acquisition clavier, souris et joystick en développement |
+| Hôte PC, option 1 | IMS B004 (T800-20, 2 Mo) |
+| Hôte PC, option 2 | IMS B008 avec 2× B417 (T800-25, 4 Mo), 1× T800-20 2 Mo, 1× T800-20 1 Mo, B422 (SCSI), B407 (LAN) |
+
+**Fonctionnalités voulues :**
+- son activable ou désactivable ;
+- choix de l'entrée : clavier de l'hôte ou carte d'acquisition ;
+- résolution adaptée au nombre de nœuds, pour 25 à 35 fps ;
+- compression RLE entre les nœuds et la carte vidéo ;
+- WAD lu depuis le PC hôte ou depuis le SCSI local.
+
+**Annexe 2 :** table de câblage du MC2/32.
+
+**Annexe 3 :** tableau de performances attendues.
+
+**Dernière partie :** un *prompt* destiné à une IA. Il demande des squelettes de code pour 3 topologies (`TOPOLOGY_PIPELINE_4X`, `RUN_ON_B008_ONLY`, grille MC2), des macros de compilation (`ENABLE_DB_DMA`, `WAD_SOURCE_SCSI`, `ENABLE_AUDIO`, `INPUT_SOURCE_ACQUISITION_BOARD`) et un fichier de task force Helios.
+
+> Remarque : l'Annexe 3 et le prompt semblent issus d'une IA. Leurs chiffres et certaines affirmations techniques n'ont pas de source et doivent être traités comme des hypothèses, pas comme des données.
+
+---
+
+## 2. Faits matériels vérifiés dans les manuels Parsytec
+
+### GDS-II (manuel « GDS-II Graphic Display Subsystem », v1.1, juin 1990)
+
+- **Mémoire :** un T800 avec 2 Mo de DRAM et 2 Mo de VRAM double port.
+  - La VRAM commence à `0x80200000`, juste après la DRAM. Le T800 voit les deux comme **une seule mémoire continue** et écrit les pixels directement.
+- **Format des pixels :** mode 8 bits/pixel avec 4 pixels par mot de 32 bits (octet 0 = pixel 4n). Le G300 dispose d'une **CLUT de 256 entrées de 24 bits**, reprogrammable à chaud.
+  - → La palette de DOOM (PLAYPAL) correspond **directement** à la CLUT.
+  - → Les flashs rouge (dégâts) et jaune (bonus) peuvent se faire par simple changement de CLUT, sans retoucher les pixels.
+- **Double buffering :** matériel, par le registre « Top of Screen » du G300 (section 3.2.3). Échanger les tampons ne coûte rien.
+- **Contention VRAM :** pendant le rafraîchissement écran, le G300 coupe l'accès du T800 à la mémoire. Le nœud GDS-II est environ 8 % plus lent qu'un nœud standard (son code et sa pile doivent tenir dans la RAM interne pendant ces cycles).
+- **Liens :**
+  - 4 liens « UniLinks » du T800 sont sur le fond de panier.
+  - 4 liens supplémentaires vont vers l'emplacement de carte fille A, pour une **DB-DMA-Module** (un 2e transputer qui écrit aussi en VRAM) ou une carte DBT-x.
+  - Vitesse des liens : 10 ou 20 Mbit/s.
+- **Résolutions :** organisation VRAM en 512×1024 mots. Le manuel montre des exemples jusqu'à 1280×1024 et 1152×900, et le double buffering en 800×600.
+
+### MultiCluster-2 (manuel d'installation, rév. 1.1, mai 1990)
+
+- Les versions « full reconfigurable » de plus de 16 processeurs ont **deux unités de configuration réseau (NCU)** à base d'IMS C004 :
+  - une NCU gère les liens pairs, l'autre les liens impairs ;
+  - le gestionnaire logiciel s'appelle NCM (Network Configuration Manager).
+  - → **La topologie peut se reconfigurer par logiciel.** La table de l'Annexe 2 n'est qu'**une** configuration.
+  - Les C004 ajoutent un peu de latence mais ne limitent pas le débit d'un lien.
+- Les liens tournent à 20 Mbit/s par défaut, dans le MC2 comme vers l'extérieur.
+- Une interface SCSI existe en face arrière, reliée à un contrôleur de stockage dans la section d'extension.
+
+### MTM-2-11
+
+- 2 sections T800/T805 par module, horloge réglable de 17,5 à 30 MHz par cavalier.
+- 2 Mo par section (4 Mo sur la MTM-2-12, 8 Mo sur la MTM-2-13).
+- Liens à 5, 10 ou 20 Mbit/s.
+
+### Faits connus des transputers (fiches INMOS, à garder en tête)
+
+- **Débit d'un lien à 20 Mbit/s :** environ **1,7 Mo/s** dans un sens, environ 2,3 Mo/s en bidirectionnel. 4 liens donnent environ 6,9 Mo/s, ce qui est cohérent avec le « 6,96 Mo/s » de l'Annexe 3.
+- **Convention d'unités de ces notes :** sauf mention contraire, **1 Mo = 10⁶ octets et 1 Ko = 10³ octets** (décimal), comme les débits de liens, qui découlent de Mbit/s décimaux. En binaire (1 Mio = 2²⁰ octets), toutes les valeurs sont environ 4,6 % plus petites, **des deux côtés de la comparaison** : les conclusions ne changent pas.
+  - Un lien : environ 1,74×10⁶ o/s, soit **1,66 Mio/s**. 4 liens : environ 6,96×10⁶ o/s, soit **6,64 Mio/s**.
+- **Pas de routage matériel sur T800.** Relayer un message par un nœud intermédiaire consomme du CPU et de la bande passante mémoire sur ce nœud. Seul le C004 commute des liens, et de façon statique.
+- **Coût des instructions sur T800 :**
+  - les **décalages coûtent n+2 cycles** : `x >> 16` coûte environ 18 cycles ;
+  - la multiplication entière coûte environ 38 cycles.
+  - Or DOOM fait `frac >> FRACBITS` pour **chaque pixel**. C'est le point d'optimisation n°1 (section 4.1).
+- **Pas de chargement 16 bits sur T800** : seulement octet et mot. Les `short` des structures WAD sont plus lents à lire.
+- **Les accès mot non alignés ne lèvent pas d'erreur** : les bits bas de l'adresse sont ignorés. Un cast non aligné donne donc des **données fausses en silence**.
+- **4 Ko de RAM interne rapide.** Y placer la pile de travail et les données chaudes de la boucle de dessin de colonnes est un gain important.
+- **Little-endian, comme le PC.** Pas de conversion d'octets pour lire le WAD.
+
+---
+
+## 3. Incohérences et points à corriger dans le document
+
+1. **La Topologie A (`TOPOLOGY_PIPELINE_4X`) est impossible avec l'inventaire déclaré.**
+   - Elle suppose « 4× T805 @ 30 MHz / 4 Mo sur la B008 ». Or la B008 porte 2× B417 (T800-25, 4 Mo), un T800-20 de 2 Mo et un T800-20 de 1 Mo.
+   - Les seuls T805-30 de 4 Mo sont **T32 à T35, dans le MC2**.
+   - Elle suppose aussi que chaque nœud a un lien direct vers la GDS-II, qui est **dans le châssis MC2**.
+   - **Proposition :** la « Topologie A » réaliste, c'est **T32-T35** :
+     - chacun a déjà un lien direct vers la GDS-II (L2) et un lien vers le SCSI (L0) ;
+     - il reste 2 liens par nœud pour les relier entre eux (anneau) ou à des nœuds de calcul ;
+     - c'est la meilleure configuration de départ.
+2. **Le découpage de l'écran est contradictoire.** Le texte dit « 4 horizontal slices » puis « 80 vertical columns ». Pour DOOM, il faut des **bandes verticales** : le moteur dessine par colonnes, et l'occlusion (`solidsegs`) se gère par plage de colonnes.
+3. **La table de topologie de l'Annexe 2 contient des erreurs.** Une vérification automatique de la symétrie (si A.Lx → B.Ly, alors B.Ly doit → A.Lx) a trouvé **20 incohérences**. Ce sont des erreurs de copier-coller, concentrées dans les blocs 3 et 4 :
+
+   | Erreur constatée | Valeur probable |
+   |---|---|
+   | T19.L0 = T17:L3 | T18:L2 |
+   | T20.L0 = T17:L4 (le lien L4 n'existe pas) | T24:L0 (T24.L0 indique T20:L0) |
+   | T21.L0 = T17:L5 | T20:L2 |
+   | T22.L0 = T17:L6 | T21:L2 |
+   | T23.L0 = T17:L7 | T22:L2 |
+   | T27.L0 = T26:L3 | T26:L2 |
+   | T29.L0 = T28:L5 | T28:L2 |
+   | T30.L0 = T29:L6 | T29:L2 |
+   | T31.L0 = T30:L7 | T30:L2 |
+   | T34.L3 = T24:L2 | T23:L2 (T23.L2 indique T34:L3) |
+
+   Ces corrections suivent le motif régulier des blocs 1 et 2. Elles **doivent être confirmées physiquement** (ou avec le NCM).
+4. **Le chemin vers la GDS-II est long dans la topologie actuelle.**
+   - Les 32 nœuds forment une **chaîne de blocs** (T04↔T08, T12↔T16, T20↔T24, T28↔T36). L'hôte n'arrive que sur T00.
+   - Chaque bloc ne rejoint son concentrateur que par 2 liens (T03 et T07 vers T32, par exemple).
+   - Les données de 8 nœuds doivent donc traverser plusieurs sauts, relayés en logiciel.
+   - → **Avec le MC2 reconfigurable, mieux vaut définir une topologie dédiée** (arbre ou éventail vers T32-T35).
+5. **Les performances de l'Annexe 3 ne sont pas étayées.**
+   - **Le calcul est ignoré.** Le 640×480 a 4,8 fois plus de pixels que le 320×200, donc environ 4,8 fois plus de travail dans `R_DrawColumn` et `R_DrawSpan`, indépendamment des liens.
+   - **La RLE gagne peu sur DOOM.** Les images sont texturées et bruitées, avec des dégradés d'éclairage. Une RLE par octet compresse mal (souvent ×1,1 à ×1,5, et elle peut même **agrandir** certaines lignes). Le delta entre images est inutile : la vue change à chaque frame.
+   - **Le calcul de bande passante est exact pour le non compressé :**
+     - 320×200×35 fps = 2 240 000 o/s, soit 2,24 Mo/s ou **2,14 Mio/s**. Cela dépasse un lien (environ 1,7 Mo/s, soit 1,66 Mio/s) mais passe sur **2 à 4 liens**.
+     - 640×480×30 fps = 9 216 000 o/s, soit 9,2 Mo/s ou **8,79 Mio/s**. Cela dépasse les 4 liens de la GDS-II (environ 6,96 Mo/s, soit 6,64 Mio/s) d'environ 30 %, quelle que soit l'unité.
+   - **Le T800 de la GDS-II est aussi un goulot.** Il doit recevoir et recopier chaque octet en VRAM. Recevoir directement dans la VRAM (destination du `ChanIn` = adresse VRAM) évite la copie.
+   - **Alternative réaliste pour « plus grand » :** rendre en 320×200 (ou 320×240) et **doubler les pixels** sur la GDS-II pour un affichage 640×400 ou 640×480. Le lien ne transporte que 64 Ko par image, et le T800 de la GDS-II fait le doublement en écrivant des mots de 32 bits.
+6. **La carte fille DMA (`ENABLE_DB_DMA`) n'est pas dans l'inventaire.** La colonne « Avec carte fille DMA » de l'Annexe 3 suppose du matériel que l'ami ne possède peut-être pas. C'est à confirmer. Le manuel la décrit comme un 2e transputer qui écrit en VRAM.
+   - L'instruction `MOVE2D` existe bien sur T800 et sert justement à recopier des blocs 2D.
+7. **Helios utilise CDL, pas « `.cdf` ».**
+   - Les task forces Helios se décrivent en **CDL (Component Distribution Language)**, compilé par l'outil `cdl`.
+   - La topologie physique se décrit par une **carte de ressources réseau (`.rm`)**, compilée par `rmgen`.
+   - Il faut aussi vérifier la version de Helios installée (1.2.x ou 1.3).
+8. **Le SCSI est ambigu.** La table du MC2 montre un nœud « SCSI » relié à T32-T35, alors que l'inventaire place le SCSI (IMS B422) sur la B008. S'agit-il de deux contrôleurs, ou la B422 est-elle câblée vers le MC2 ?
+9. **Le chargement du WAD n'est pas un problème de « streaming ».**
+   - À environ 200 Ko/s par l'hôte, le WAD shareware de 4 Mo se charge en environ 20 s.
+   - Le WAD complet (11 Mo) prend environ 1 minute. Mais seules les données d'un niveau sont nécessaires, et elles peuvent rester en RAM (sections 4.2 et 5).
+   - Le SCSI est un **confort**, pas un prérequis. L'expression « thrashing/stuttering » n'est vraie que si les nœuds de 2 Mo rechargent sans cesse des textures depuis l'hôte.
+10. **« Registres mappés en mémoire » pour la carte d'acquisition.** Seul le transputer *de* cette carte voit ses registres. Les autres nœuds doivent recevoir les entrées **par un lien**, sous forme de messages d'événements.
+
+---
+
+## 4. Analyse de faisabilité détaillée
+
+### 4.1 Puissance de calcul
+
+Le T800-25 fait environ 12 à 15 MIPS en pointe. En pratique, sur du code C entier qui accède beaucoup à la DRAM externe (avec des cycles d'attente), il se situe à peu près au niveau d'un **386DX-33**, peut-être un peu en dessous. Sur cette classe de machine, DOOM tournait à environ 10-20 fps en plein écran.
+
+**Estimation du coût de `R_DrawColumn` par pixel sur T800 :**
+- calcul de l'index texture `(frac >> 16) & 127` : environ 18 cycles pour le décalage, si rien n'est fait ;
+- lecture de la texture, puis de la colormap, puis écriture du pixel : 3 accès DRAM ;
+- incrément et boucle.
+
+Total : **environ 30 à 40 cycles par pixel**, sans optimisation. Pour 64 000 pixels plus environ 30 % de surdessin, cela donne environ 3 M cycles, soit environ 0,12 s à 25 MHz. **Le dessin des pixels seul plafonnerait donc vers 8 fps sur 1 nœud.**
+
+**Optimisations ciblées :**
+- **Éviter le décalage de 16 bits.** Par exemple :
+  - lire l'octet de poids fort de `frac` avec `lb` (le transputer est little-endian, l'octet 2 contient les bits 16 à 23) ;
+  - ou utiliser un format 8.24 ou 24.8 adapté.
+  - Gain attendu : 30 à 40 %.
+- **Pile et variables de la boucle en RAM interne.** La colormap courante (256 octets) peut aussi y aller.
+- **Boucles internes en assembleur transputer.** Helios le permet (le C Norcroft accepte `__asm` ou des modules `.s` ; à vérifier sur la version disponible).
+- `FixedMul` et `FixedDiv` : utiliser `lmul` et `ldiv` (opérations 64 bits natives), ou le FPU du T800 pour certains calculs non critiques pour le déterminisme.
+
+**Estimation (à valider) en 320×200, plein écran :**
+
+| Configuration | fps estimés |
+|---|---|
+| 1× T800-25 | 5-10 fps |
+| 4 nœuds de rendu (T805-30 ou T800-25) | 15-30 fps |
+| 8 nœuds | 25-35 fps (plafond moteur : 35 tics/s) |
+| 16-32 nœuds | **gain faible** au-delà de 8-12 nœuds |
+
+Au-delà de 8-12 nœuds, chaque nœud ne dessine plus que 10 à 20 colonnes. La partie **répliquée** domine alors : parcours BSP, logique de jeu, réception des données, synchronisation. De plus, le déséquilibre de charge entre bandes augmente. Les 32 nœuds sont plus utiles pour du **pipelining** (image N+1 calculée pendant l'affichage de l'image N) ou pour des résolutions plus hautes **avec doublement**.
+
+### 4.2 Mémoire
+
+- **DOOM d'origine :** zone mémoire d'environ 6 Mo par défaut (4 Mo minimum sous DOS).
+- **Nœuds de 2 Mo :**
+  - noyau Helios et bibliothèques (à mesurer : probablement 150-400 Ko) ;
+  - code de DOOM (environ 300-400 Ko compilé) ;
+  - données d'un niveau (BSP, segs, secteurs, lignes : environ 100 à 500 Ko selon la carte) ;
+  - il reste environ **0,8 à 1,2 Mo** pour le cache de textures, sprites et flats.
+- **Le cache de DOOM est déjà purgeable** (zone PU_CACHE, `W_CacheLumpNum`). Il suffit de remplacer `W_ReadLump` par une requête « donne-moi le lump n » envoyée par lien à un **serveur de lumps** (nœud de 4 Mo ou SCSI). Le moteur gère le reste.
+- **Les nœuds de 4 Mo** (T32-T35, B417) peuvent tout garder en RAM pour le WAD shareware.
+- **À mesurer en phase 1 :** taille réelle du noyau Helios, et le taux de recharge de lumps sur un nœud de 2 Mo pendant une démo.
+
+### 4.3 Communication
+
+**Pour 320×200 à 35 fps :**
+- Vers la GDS-II, il faut 2,24 Mo/s. Cela tient sur **2 à 4 liens directs** (T32-T35 → GDS-II).
+- Chaque nœud de rendu envoie sa bande (par exemple 80×200 = 16 Ko par image avec 4 nœuds), soit environ 0,56 Mo/s par lien. **Pas besoin de compression.**
+- Des nœuds supplémentaires (au-delà de 4) doivent remonter par T32-T35. Cela fait au plus 2,24 Mo/s cumulés à répartir sur 4 concentrateurs : c'est faisable.
+
+**État de jeu vers les nœuds :**
+- **Option lockstep** : diffuser uniquement les `ticcmd` (environ 8 octets par tic et par joueur). Chaque nœud simule le jeu à l'identique, comme le multijoueur de DOOM. C'est très peu de bande passante, mais chaque nœud doit tenir la simulation complète (CPU et mémoire).
+- **Option instantané** : diffuser par tic la vue, les sprites visibles et les secteurs modifiés (environ 5 à 10 Ko). Les nœuds de rendu restent légers, mais il faut sérialiser l'état.
+
+### 4.4 Affichage
+
+- La GDS-II reçoit les bandes **directement dans le tampon arrière en VRAM**.
+  - En mode « Linear Addressing », une ligne fait un nombre fixe de mots, d'où un « pas » (pitch) entre lignes.
+  - Les bandes verticales imposent une écriture avec ce pas. Le plus simple est que les nœuds envoient leur bande déjà **transposée en lignes** (par exemple 80 octets × 200 lignes). La GDS-II fait alors 200 `ChanIn` de 80 octets, ou un `MOVE2D` depuis un tampon de réception.
+- Échange des tampons par « Top of Screen » pendant le VBLANK.
+- Palette : la CLUT du G300.
+
+### 4.5 Logiciel
+
+**Base de code recommandée : `linuxdoom-1.10`** (source officiel id Software, GPL v2). C'est le plus proche du C89 et il a peu de dépendances. Chocolate Doom et doomgeneric demandent du C99 et la SDL.
+
+**Adaptations C89 et Norcroft :**
+- commentaires `//` à convertir (outil à lancer sur PC) ;
+- `long long` dans `FixedMul` et `FixedDiv` à remplacer ;
+- `alloca` éventuel à remplacer ;
+- couche plateforme X11 (`i_video`, `i_system`, `i_sound`, `i_net`) à **réécrire entièrement** ;
+- casts non alignés et emballage des structures (*struct packing*) à auditer.
+
+**Données :** le WAD shareware `DOOM1.WAD` est redistribuable. Freedoom est une alternative entièrement libre.
+
+**Validation :** utiliser les **démos** intégrées (DEMO1-3) comme tests de non-régression. Rendu et logique doivent produire des images identiques au pixel près à une référence PC. C'est aussi le **benchmark** standard (`-timedemo`).
+
+---
+
+## 5. Architecture proposée
+
+```
+              ┌──────────────── Hôte PC (B008/B004) ────────────────┐
+              │  serveur de fichiers Helios, clavier, (son PC ?)     │
+              └──────────────┬───────────────────────────────────────┘
+                             │ lien hôte
+                    ┌────────▼────────┐
+                    │  MAÎTRE (4 Mo)  │  logique de jeu (G_Ticker), entrées,
+                    │  + serveur WAD  │  serveur de lumps, son -> T225
+                    └───┬───┬───┬───┬─┘
+         ticcmd / état  │   │   │   │   (diffusion en arbre)
+                    ┌───▼┐┌─▼─┐┌▼──┐┌▼──┐
+                    │R0  ││R1 ││R2 ││R3 │  nœuds de rendu : bande verticale k
+                    │T32 ││T33││T34││T35│  (+ sous-nœuds T00-T31 si besoin)
+                    └─┬──┘└─┬─┘└─┬─┘└─┬─┘
+                      └──┐  │    │ ┌──┘   1 lien direct chacun
+                       ┌─▼──▼────▼─▼─┐
+                       │   GDS-II    │  réception -> VRAM arrière,
+                       │ T800 + G300 │  échange de tampons au VBLANK, CLUT
+                       └─────────────┘
+```
+
+**Rôles :**
+- **Maître :**
+  - exécute la boucle de jeu à 35 tics/s ;
+  - lit les entrées (clavier hôte ou carte d'acquisition, reçues par lien) ;
+  - envoie les `ticcmd` (lockstep) ou l'état (instantané) ;
+  - sert les lumps du WAD ;
+  - pilote le son (messages vers le T225, ou rien si `ENABLE_AUDIO` n'est pas défini).
+- **Nœuds de rendu k :**
+  - `R_RenderPlayerView` limité aux colonnes [x0_k, x1_k] : `solidsegs` initialisé hors de la bande, découpe des sprites, plans et masqués ;
+  - envoi de la bande à la GDS-II.
+- **Équilibrage de charge :** les largeurs de bande se recalculent à chaque image selon le temps de rendu mesuré à l'image précédente. C'est une technique classique et peu coûteuse.
+- **GDS-II :**
+  - `ProcAlt` ou `Alt` sur les 4 canaux d'entrée ;
+  - assemblage de l'image, puis échange au VBLANK quand les N bandes sont arrivées ;
+  - messages de palette → CLUT.
+- **Sélection à la compilation**, en gardant les noms du document : `TOPOLOGY_*`, `WAD_SOURCE_SCSI`, `ENABLE_AUDIO`, `INPUT_SOURCE_ACQUISITION_BOARD`, `ENABLE_DB_DMA`. Le nombre de nœuds et la résolution de rendu sont des **paramètres d'exécution** (passés par la CDL ou en arguments) plutôt que des macros, pour éviter de recompiler.
+
+---
+
+## 6. Plan de projet par phases
+
+Chaque phase se termine par un critère de passage (« go / no-go ») mesurable.
+
+| Phase | Contenu | Critère de sortie | Qui |
+|---|---|---|---|
+| **0. Inventaire et outils** | Confirmer le matériel (T805 sur B008 ? carte DB-DMA ? SCSI ?), corriger la table de topologie, version de Helios et du compilateur, procédure NCM pour reconfigurer le MC2. Mettre en place la chaîne de compilation (sur le PC hôte ou en compilation croisée). | « Hello world » Helios sur T32 et sur la GDS-II. Fichier `.rm` valide. | L'ami, avec mon aide pour la documentation |
+| **1. Port mono-nœud** | linuxdoom-1.10 converti en C89, couche `i_*` Helios. Rendu dans un tampon, envoyé à la GDS-II par lien. Clavier de l'hôte. Pas de son. | DEMO1 tourne, images identiques à la référence PC. **`-timedemo` mesuré** sur 1 nœud T805-30 et 1 nœud T800-25. Taille mémoire mesurée. | Code : moi. Exécution et mesures : l'ami |
+| **2. Optimisation des boucles internes** | `R_DrawColumn` et `R_DrawSpan` optimisés (sans décalage de 16 bits, RAM interne, éventuellement assembleur), `FixedMul` en `lmul`. | Gain mesuré au `timedemo` ≥ 1,5×, images toujours identiques. | Moi (C et assembleur), l'ami (mesure) |
+| **3. Rendu parallèle sur 4 nœuds (T32-T35)** | Maître et 4 nœuds de rendu, bandes verticales, GDS-II à 4 entrées, double buffering. Lockstep par `ticcmd`. | 320×200 ≥ 25 fps sur DEMO1. Images identiques. | Moi (code, protocole, CDL), l'ami (intégration) |
+| **4. Mise à l'échelle et équilibrage** | Extension à 8, 16 ou 32 nœuds T800 via une topologie MC2 dédiée, équilibrage dynamique des bandes, serveur de lumps pour les nœuds de 2 Mo, pipelining. | Courbe fps / nombre de nœuds mesurée. Choix de la configuration « officielle ». | Les deux |
+| **5. Résolution supérieure** | Doublement de pixels sur la GDS-II (640×400) et, si le calcul suit, rendu natif 640×400 ou 640×480 sur 16-32 nœuds. RLE seulement si des mesures sur de vraies images montrent un gain. | fps mesurés par mode. | Les deux |
+| **6. Périphériques** | Carte d'acquisition (entrées par lien), carte son T225 (protocole d'effets sonores), SCSI (`WAD_SOURCE_SCSI`). | Chaque option activable ou désactivable à la compilation. | L'ami (matériel), moi (protocoles et pilotes côté DOOM) |
+| **7. Finitions** | Menus, sauvegarde, réglages, documentation. | Version jouable. | Les deux |
+
+**Risques principaux et parades :**
+- **Performances d'un nœud trop faibles** (phase 1) : on le saura tôt, puis optimisation en assembleur.
+- **Mémoire de 2 Mo trop juste** : réserver les nœuds de 2 Mo au rendu, avec un cache de lumps alimenté par lien.
+- **Bugs propres au compilateur Norcroft** (alignement, emballage des structures) : tests de démo identiques au pixel près.
+- **Itérations lentes sur le vrai matériel** : tout le code de partition et de protocole est d'abord testé **sur PC**, en simulation (voir ci-dessous).
+
+---
+
+## 7. Ce sur quoi je (Claude) peux travailler
+
+Je n'ai pas accès au matériel. Je peux en revanche produire l'essentiel du **logiciel** et le valider sur PC avant tout essai réel.
+
+1. **Base de code C89 prête pour Helios :**
+   - conversion de linuxdoom-1.10 (commentaires, `long long`, `alloca`, alignements) ;
+   - un script de vérification « strict C89 » (par exemple `gcc -std=c89 -pedantic`) pour attraper les écarts avant le compilateur Norcroft.
+2. **Couche plateforme abstraite** (`i_video`, `i_system`, `i_input`, `i_sound`, `w_lumpserver`) avec les macros du document, plus une implémentation **PC de référence** (SDL ou fichiers PPM) pour comparer les images.
+3. **Moteur de rendu partitionné en bandes verticales**, avec équilibrage dynamique, lockstep et protocole de messages (format des paquets, tailles, synchronisation d'image).
+4. **Simulateur sur PC du réseau** : N processus ou threads reliés par des « canaux » imitant les liens transputer (débit plafonné à environ 1,7 Mo/s, latence). Il sert à :
+   - vérifier que l'image assemblée est **identique au pixel près** au rendu mono-nœud ;
+   - **mesurer** les octets par lien et par image, pour chaque topologie ;
+   - tester la RLE sur de **vraies images** de DOOM (et confirmer ou infirmer l'Annexe 3).
+5. **Code transputer spécifique** :
+   - boucles internes optimisées (C et assembleur T800) ;
+   - code de réception GDS-II (`Alt` sur 4 liens, écriture VRAM avec pas, échange par Top of Screen, CLUT) ;
+   - squelettes des fichiers **CDL** et des **cartes de ressources `.rm`** pour les configurations « T32-T35 + GDS-II » et « grille MC2 ».
+   - ⚠️ Ces parties ne peuvent être testées que par l'ami sur le matériel.
+6. **Modèle de performance** (tableur ou script) alimenté par les mesures de la phase 1, pour prédire les fps selon le nombre de nœuds et la résolution.
+7. **Documentation** : topologie corrigée, guide de compilation et de déploiement, protocole entre nœuds.
+
+**Proposition de premier livrable :**
+- la base linuxdoom-1.10 convertie en C89 ;
+- la couche plateforme ;
+- le simulateur PC à 4 nœuds en bandes verticales, avec vérification au pixel près sur DEMO1 ;
+- les statistiques de trafic par lien.
+
+C'est entièrement testable ici et c'est directement réutilisable sur le matériel.
+
+---
+
+## 8. Questions ouvertes pour l'ami
+
+> **Statut au 2026-12-10 :** les questions 1 à 9 ont reçu une réponse (voir la section 10). Les nouvelles questions sont en section 10.10.
+
+1. Où sont physiquement les **T805-30 / 4 Mo** : seulement T32-T35 dans le MC2, ou aussi des TRAM sur la B008 ?
+2. A-t-il une **DB-DMA-Module** pour la GDS-II ? Quelle fréquence a le T800 de la GDS-II (le document dit 30 MHz) ?
+3. Quelle **version de Helios** (1.2.x ou 1.3) et quel compilateur C exact ? Peut-il compiler sur le PC hôte, et existe-t-il une chaîne croisée ?
+4. Le **NCM** (reconfiguration du MC2) est-il fonctionnel ? Peut-on choisir librement les liens T32-T35 ↔ nœuds de calcul ?
+5. Le **SCSI** : un seul contrôleur (B422 sur la B008) ou un contrôleur dans le MC2 relié à T32-T35 ? Quel disque, et Helios a-t-il un pilote de système de fichiers pour lui ?
+6. Quel **WAD** : shareware DOOM1.WAD (4 Mo), DOOM.WAD, DOOM2.WAD, ou Freedoom ?
+7. Quel **moniteur et quel mode vidéo** pour la GDS-II (fréquence de balayage) ? Le 320×200 natif nécessite soit un mode basse résolution sur le G300, soit un doublement de pixels.
+8. Pour la carte son T225 et la carte d'acquisition : quel **protocole sur lien** est prévu ? DOOM a besoin d'environ 8 voix d'effets sonores à 11 kHz ; la musique MUS est en option.
+9. Le PC hôte peut-il servir de **source sonore** (en attendant la carte T225) ?
+
+---
+
+## 9. Sources
+
+- Document « description portage doom v3.odt » (fourni par l'ami).
+- Parsytec, *GDS-II Graphic Display Subsystem – Hardware Description*, v1.1 (G300 B02), juin 1990 : <https://www.transputer.net/mg/parsytec/par-gds2.pdf>
+- Parsytec, *MultiCluster-2 Installation, Expansion and Maintenance*, rév. 1.1, mai 1990 : <https://www.transputer.net/mg/parsytec/par-mc2.pdf>
+- Parsytec, *MTM-2-11/12/13 Multi Transputer Module*, v1.4, déc. 1991 : <https://www.transputer.net/mg/parsytec/par-mtm2-1x.pdf>
+- Parsytec, *Helios MultiTool Server* v2.10, 1989 : <https://www.transputer.net/hbooks/parsytec/par-hel-mts.pdf> (concerne l'outil MultiTool, pas Helios en général).
+- Non encore lus : par-ncm.pdf (gestionnaire de configuration, **important pour la phase 0**), par-cable2.pdf, 1861.pdf (B008), hbk.pdf (manuel technique INMOS).
+- Faits généraux transputer (débit des liens, temps des instructions T800) : fiches techniques INMOS T800/T805. **À vérifier précisément** dans hbk.pdf pendant la phase 2.
+
+### Annexe : script de vérification de la topologie
+
+La vérification de symétrie des liens de l'Annexe 2 a été faite avec un petit script Python. Il code la table de l'Annexe 2 sous forme de dictionnaire et vérifie, pour chaque lien A.Lx → B.Ly, que B.Ly → A.Lx. Il est réutilisable pour valider une topologie corrigée.
+
+---
+
+## 10. Réponses de l'ami (2026-12-10) et conséquences
+
+*Source : fichier « réponse claude 1.txt ». Cette section remplace les hypothèses des sections précédentes quand elles divergent.*
+
+### 10.1 Nœuds T805 (30 MHz, 4 Mo)
+
+**Réponse :**
+- 3 nœuds T805 sont installés sur des cartes Parsytec TIP-VPU/T8-4, dans la section d'extension du MC2/32 (emplacements Lower 0, Lower 1, Upper 0).
+- Un 4e T805, sur une carte TIP-CFG, **n'est pas encore installé**. Un adaptateur est en fabrication pour qu'il remplace une des 2 extensions SCSI ou une des 16 MTM-2.
+
+**Conséquences :**
+- **La phase 3 se fait avec 3 nœuds de rendu T805**, au lieu de 4. Le 4e nœud viendra en phase 4.
+- Avec 3 nœuds, l'écran se découpe en 3 bandes verticales. La largeur de chaque bande doit être un **nombre pair de colonnes**, pour que la bande agrandie ×2 tombe sur des mots de 32 bits (voir 10.6). Par exemple : 106 + 108 + 106 colonnes source.
+- Estimation révisée pour 3 T805-30 en 320×200 (avant optimisation de la phase 2) : **environ 15 à 25 fps**. Les optimisations de la phase 2 sont donc nécessaires pour viser 30 fps.
+- Le **maître** (logique de jeu, entrées, serveur de WAD, mixage du son) ne doit pas prendre l'un de ces 3 nœuds. Le meilleur candidat est **une B417 (T800-25, 4 Mo) sur la B008** : elle est à côté du SCSI (liens entre TRAM à 1,8 Mo/s) et de l'hôte (clavier, son de secours sur le PC).
+  - En lockstep, le maître n'envoie que les `ticcmd` (environ 8 octets par tic). Le long chemin B008 → USER1 → T00 → … → T805 n'est donc pas un problème.
+  - Helios achemine lui-même les messages entre processeurs non voisins, ce qui évite d'écrire un routeur.
+
+### 10.2 GDS-II et coprocesseur
+
+**Réponse :**
+- Pas de module DB-DMA d'origine. Un **coprocesseur maison** est en fabrication : T800 à 25 ou 30 MHz, 2 ou 4 Mo de RAM.
+- La GDS-II tourne bien à 30 MHz et se trouve dans l'emplacement Upper 1.
+
+**Conséquences :**
+- On développe d'abord la version **avec le seul T800 de la GDS-II** (`ENABLE_DB_DMA` non défini).
+- Le coprocesseur sera une optimisation de la phase 5. Il pourrait :
+  - recevoir la moitié des bandes sur ses propres liens (les 4 liens de l'emplacement A) ;
+  - ou se charger de l'agrandissement vertical (10.6).
+- Il faudra connaître son **interface exacte** : comment il accède à la VRAM, et sur quels liens.
+
+### 10.3 Logiciel : Helios 1.31 et compilateur Perihelion
+
+**Réponse :** la cible est Helios 1.31 avec le compilateur C d'origine de Perihelion. Une chaîne de compilation croisée n'est pas confirmée.
+
+**Conséquences :**
+- Tout le code que j'écris sera en **C89 strict**, vérifié sur PC avec `gcc -std=c89 -pedantic -Wall -Wextra` et avec un 2e compilateur. Il n'utilisera ni `//`, ni `long long`, ni déclaration en milieu de bloc, ni `inline`.
+- La compilation finale se fera **en natif sous Helios**, ce qui est lent mais faisable pour environ 40 000 lignes.
+- **Piste à vérifier :** le projet open source « Helios-NG » contient peut-être les sources du compilateur, ce qui permettrait une compilation croisée.
+- **Demandes :**
+  - la bannière de version du compilateur ;
+  - les en-têtes de `/helios/include` (au minimum la liste des fichiers, puis le contenu de ceux qui concernent les liens, les processus et les sémaphores) ;
+  - si possible, le manuel de la bibliothèque C d'Helios.
+  - Cela me permettra d'écrire du code qui compile du premier coup.
+
+### 10.4 NCM et topologie
+
+**Réponse :**
+- Le NCM n'est pas pleinement fonctionnel, et les outils standards échouent.
+- Aujourd'hui, l'ami charge à la main 2 fichiers de boot par `boot_ncm` et l'entrée Config-In. Il configure ensuite les UniLinks un par un sous DOS avec Multitool, ce qui fait 96 liens à déclarer.
+- Il envisage un outil qui enverrait toute la topologie d'un coup (fichier `.map`).
+- **Anomalie :** l'envoi automatique de topologie par une entrée utilisateur échoue, car le système ne répond pas au signal d'appel (« Ringing »). Il soupçonne la ligne de Reset.
+
+**Conséquences :**
+- Reconfigurer coûte cher. **La phase 3 doit marcher avec la topologie actuelle, ou avec très peu de changements.**
+  - La topologie actuelle a déjà les liens T32-T35 ↔ GDS-II (L2) et un chemin depuis l'hôte (USER1 → T00 → bloc 1 → T03/T07 → T32).
+  - Il faut identifier **quels Txx sont les 3 T805 installés** et confirmer leurs liens. *(Mise à jour : les liens des nœuds spéciaux sont câblés en dur, voir 10.12.)* T34 est relié au bloc 3, la zone où la table contient le plus d'erreurs (section 3).
+- **Je peux écrire l'outil de topologie** :
+  - un fichier texte de description des liens ;
+  - un validateur (symétrie, liens existants, chemins hôte → nœuds → GDS-II) ;
+  - un générateur du flux de commandes C004 pour Config-In.
+  - Il me faut pour cela le manuel `par-ncm.pdf` (je peux le lire sur transputer.net) et la fiche technique de l'IMS C004.
+- Le défaut de « Ringing » et de Reset est **matériel**. Je ne peux pas le diagnostiquer à distance. Une piste : vérifier à l'oscilloscope les signaux Reset et Analyse sur la prise de l'entrée utilisateur, et comparer avec le chemin Config-In qui fonctionne.
+
+### 10.5 Stockage et WAD
+
+**Réponse :**
+- Un seul contrôleur SCSI : l'IMS B422 sur la B008, avec un émulateur BlueSCSI.
+- Helios le gère via son serveur de fichiers natif.
+- Le WAD utilisé est **DOOM1.WAD** (shareware, 4 Mo).
+
+**Conséquences :**
+- **Simplification :** le SCSI passe par le système de fichiers Helios. « WAD via l'hôte » et « WAD via le SCSI » deviennent le **même code** (`fopen`/`read` Helios) avec un **chemin différent**, choisi en paramètre d'exécution (`-iwad /chemin/DOOM1.WAD`). La macro `WAD_SOURCE_SCSI` et l'écriture d'un pilote SCSI sur lien brut deviennent inutiles.
+- Le nœud « SCSI » relié à T32-T35 (L0) dans la table de l'Annexe 2 n'est donc **pas** la B422. Il faut savoir ce qui est réellement branché sur ces liens (ce sont peut-être les 2 « extensions SCSI » du MC2 mentionnées en 10.1).
+- Temps de chargement du WAD complet (4,2 Mo) :
+  - par l'hôte (307 Ko/s) : environ **14 s** ;
+  - par le SCSI de la B008 : quelques secondes.
+  - Les deux sont acceptables : le WAD n'est lu qu'au chargement.
+
+### 10.6 Affichage : LCD en 640×480 à 60 Hz (VESA)
+
+**Réponse :** l'écran est un LCD. Le G300 doit produire un 640×480 à 60 Hz stable, au standard VESA.
+
+**Conséquences :**
+- **Le 320×200 natif est exclu à l'écran.** Il faut **agrandir** l'image de DOOM. Le bon choix est **×2 en horizontal et ×2,4 en vertical** :
+  - 320×200 → 640×480 remplit tout l'écran ;
+  - cela reproduit **exactement** les proportions 4:3 de DOOM sur un écran cathodique, dont les pixels étaient plus hauts que larges ;
+  - en vertical, chaque groupe de 5 lignes source donne 12 lignes affichées, en répétant les lignes selon le motif 2-2-3-2-3.
+  - Variante : ×2 dans les deux sens → 640×400 avec bandes noires, image écrasée d'environ 17 %.
+- **Horloge pixel :** le manuel de la GDS-II (section 3.4.1) indique que l'horloge se programme **par pas de 5 MHz** (PLL du G300, oscillateur de 5 MHz). On peut obtenir 25 MHz, contre 25,175 MHz pour le standard VESA, soit −0,7 %.
+  - Avec la trame VESA de 800×525 points, cela donne 59,5 Hz et 31,25 kHz. La plupart des LCD l'acceptent.
+  - Sinon, un oscillateur de 5,035 MHz donnerait exactement 25,175 MHz (×5).
+  - Je peux calculer les valeurs des registres de timing du G300 à partir du manuel.
+- **Mémoire vidéo :** le manuel montre que **3 images de 640×480** tiennent dans les 2 Mo de VRAM. Le **triple buffering** est donc possible.
+- **35 fps sur un écran à 60 Hz :** à 35 images par seconde, les images restent affichées tantôt 1 tantôt 2 balayages, ce qui donne des saccades. Le plus fluide est de **viser 30 fps fixes** (1 image tous les 2 balayages). La logique du jeu reste à 35 tics/s.
+- **Répartition du travail d'agrandissement (proposition, à mesurer) :**
+  - **Les nœuds de rendu font l'agrandissement horizontal ×2.** Ils écrivent chaque pixel 2 fois, comme le mode « basse définition » de DOOM le fait déjà. Le surcoût est faible et réparti sur 3 nœuds.
+    - Débit de liens : 640×200 = 128 000 octets par image.
+    - À 30 fps : 3,84 Mo/s, soit environ 1,28 Mo/s par lien avec 3 liens (71 % de 1,8 Mo/s).
+    - À 35 fps : 1,49 Mo/s par lien (83 %).
+  - **La GDS-II fait l'agrandissement vertical ×2,4.**
+    - Chaque ligne reçue arrive **directement en VRAM** : le DMA de lien du transputer écrit en mémoire sans le processeur.
+    - La GDS-II la recopie ensuite 1 ou 2 fois avec l'instruction de copie de bloc : 280 lignes recopiées de 640 octets, soit environ 180 Ko par image, de l'ordre de 10 % du CPU du T800-30 à 30 fps (à mesurer).
+  - Faire tout l'agrandissement sur la GDS-II seule (×2 et ×2,4) diviserait le trafic de liens par 2, mais saturerait probablement son T800. À garder pour le futur coprocesseur.
+
+### 10.7 Carte son et carte d'acquisition (en développement)
+
+**Réponse :**
+- Un T225 sur un bus multiplexé AD0-AD15.
+- 512 Ko de SRAM, en 8 banques de 64 Ko sélectionnées par un verrou 74HCT574 (A16-A18).
+- Un DAC 16 bits PCM54, annoncé en stéréo de 11 à 44 kHz.
+- Un port joystick sur ADC0804 (axes X/Y et 2 boutons, prise DB-15).
+- En attendant, le PC hôte peut servir de sortie son.
+
+**Conséquences :**
+- **Son de DOOM :** les effets sonores de DOOM1.WAD sont en 8 bits non signés, mono, à 11 025 Hz, avec 8 voix mixées.
+- **Recommandation : un nœud mixe, et le T225 ne fait que jouer un flux.**
+  - Le maître, ou un T800 libre, mixe les voix en 16 bits stéréo à 11 025 Hz, soit 44,1 Ko/s. C'est négligeable pour un lien.
+  - Le T225 lit ce flux avec un tampon double et le cadence sur son timer haute priorité (période d'environ 90,7 µs).
+  - C'est plus simple et plus robuste que de précharger les échantillons dans la SRAM découpée en banques.
+- **Point à vérifier :** le PCM54 est un DAC **mono**. La stéréo demande 2 DAC, ou un multiplexage avec échantillonneur-bloqueur.
+- **Joystick :** l'ADC0804 est 8 bits sur une seule voie, donc X et Y doivent être multiplexés. Le T225 enverra des **messages d'événements** (axes et boutons) par lien au maître. Cela confirme le point 10 de la section 3 : pas de registres lus à distance.
+- **Son par le PC hôte :** cela demande un programme côté PC qui reçoit le flux et le joue. Le serveur d'E/S Helios standard ne le fait pas a priori. À clarifier : par quel moyen l'ami envisage-t-il ce mode ? Le lien hôte (307 Ko/s) supporte sans problème 44 Ko/s.
+
+### 10.8 Mesures de débit
+
+**Réponse :**
+- lien hôte (B008 ↔ PC) : **307 Ko/s** ;
+- liens entre TRAM sur la B008 : **1,8 Mo/s**.
+
+**Conséquences :**
+- 1,8 Mo/s correspond au maximum théorique d'un lien T800 à 20 Mbit/s dans un sens : 11 bits par octet avec acquittement anticipé, soit 20×10⁶ / 11 ≈ **1,82×10⁶ o/s**. Les liens sont donc en bon état et réglés à 20 Mbit/s.
+- **On remplace l'hypothèse de 1,7-1,74 Mo/s par 1,8 Mo/s** (4 liens : 7,2 Mo/s). Les conclusions de la section 3 restent valables :
+  - 320×200 non compressé : OK ;
+  - 640×200 (agrandi horizontalement, 10.6) : OK sur 3 liens ;
+  - 640×480 complet non compressé à 30 fps : 9,2 Mo/s, toujours au-dessus des 7,2 Mo/s.
+- **À préciser :** l'unité utilisée par l'outil de mesure (10⁶ ou 2²⁰). Si c'est 1,8 Mio/s, la mesure dépasse légèrement le maximum théorique, donc c'est sûrement du décimal.
+
+### 10.9 Plan révisé (phases 0 à 3)
+
+| Phase | Contenu révisé |
+|---|---|
+| 0 | Identifier les 3 T805 dans la table (quels Txx ?), vérifier leurs liens jusqu'à la GDS-II et jusqu'à l'hôte, corriger la table. Envoyer les en-têtes Helios et la version du compilateur. *En parallèle, si l'ami le souhaite : outil de topologie → C004 (10.4).* |
+| 1 | DOOM sur 1 nœud (une B417 ou un T805), WAD lu par Helios (hôte ou SCSI selon le chemin), sortie vers la GDS-II en **640×480 à 60 Hz avec agrandissement ×2 / ×2,4**, clavier de l'hôte, sans son. Mesure `-timedemo`. |
+| 2 | Optimisation des boucles internes (inchangée). |
+| 3 | **Maître sur une B417 + 3 T805 de rendu + GDS-II**, lockstep, 3 bandes verticales, objectif **30 fps fixes**. |
+| 4+ | 4e T805, T800 d'appoint, coprocesseur de la GDS-II, son (T225 ou PC), joystick. |
+
+### 10.10 Nouvelles questions pour l'ami
+
+1. **Correspondance physique :** quels identifiants de la table (T32 à T35) correspondent aux T805 installés en Lower 0, Lower 1 et Upper 0 ? T35 est-il réservé au futur 4e T805 ?
+2. Que sont les nœuds « SCSI » reliés à T32-T35 (L0) dans la table, puisque le seul SCSI est sur la B008 ? S'agit-il des 2 extensions SCSI du MC2 ? Sont-elles utilisées ?
+3. Pour cette première version, la **table de topologie actuelle** (avec ses corrections) est-elle celle chargée aujourd'hui ? Peux-tu vérifier les liens du bloc 3 (T19-T23) et de T34 ?
+4. **Clavier de l'hôte :** Helios transmet-il des événements bruts « touche enfoncée / relâchée » ? DOOM en a besoin pour avancer tant qu'une touche est maintenue. Un terminal ne transmet souvent que des caractères. Sinon, quelles options ?
+   - simuler le relâchement après un délai ;
+   - un petit programme côté PC qui envoie les codes clavier ;
+   - le joystick.
+5. **Carte son :** comment la stéréo est-elle faite avec le PCM54, qui est mono ? À quel nœud la carte T225 sera-t-elle reliée ? Le clavier passera-t-il aussi par cette carte (le schéma ne montre que le joystick) ?
+6. **Son via le PC hôte :** avec quel programme côté PC ?
+7. **Coprocesseur de la GDS-II :** accède-t-il directement à la VRAM ? Par quels liens est-il relié ?
+8. L'unité de la mesure de 1,8 Mo/s (10⁶ ou 2²⁰ octets) et l'outil utilisé.
+9. Est-il possible de m'envoyer les en-têtes Helios 1.31 (`/helios/include`) et la sortie de version du compilateur C ?
+
+*(Réponses reçues le 2026-12-10 : voir section 12.)*
+
+### 10.11 Ce que je peux faire dès maintenant (mis à jour)
+
+1. **Base de code C89 et simulateur PC** (inchangé, section 7) :
+   - avec 3 bandes de rendu et l'agrandissement ×2 / ×2,4 ;
+   - vérification au pixel près sur DEMO1 ;
+   - mesure du trafic par lien.
+   - C'est faisable **sans attendre** les réponses de la section 10.10.
+2. **Code d'initialisation du G300 pour le 640×480 à 60 Hz** : valeurs des registres calculées d'après le manuel, triple buffering, CLUT.
+3. **Outil de topologie** (description → validation → commandes C004 pour Config-In), pour remplacer la saisie manuelle de 96 liens sous Multitool.
+4. **Mixeur audio et protocole de flux** vers le T225, ou vers un programme PC.
+
+---
+
+### 10.12 Précision : les « nœuds spéciaux » sont câblés en dur (2026-12-10)
+
+> ⚠️ **Section en partie dépassée, voir la section 12.** D'après la v4 du document, les liens « SCSI » étaient des liens de test et ne comptent pas. L'« option A » (maître dans l'emplacement SCSI) n'a donc plus de base. Les concentrateurs sont en réalité chaînés entre eux et reliés directement à la B008.
+
+**Information de l'ami :** la partie « Concentrateurs et nœuds spéciaux » de la table (T32-T35, T36, GDS2, SCSI) est **câblée en dur à l'arrière du fond de panier**. Elle ne passe **pas** par la matrice de routage C004.
+
+**Liens fixes qui en découlent** (d'après la table de l'Annexe 2) :
+
+| Liaison | Nature |
+|---|---|
+| T32-T35 L2 ↔ GDS-II L0-L3 | Un lien direct par concentrateur |
+| T32-T35 L0 ↔ emplacement « SCSI » L0-L3 | Un lien par concentrateur |
+| T32 L1/L3 ↔ T03 L2 / T07 L2 | Fixe |
+| T33 L1/L3 ↔ T11 L2 / T15 L2 | Fixe |
+| T34 L1/L3 ↔ T19 L2 / T23 L2 | Fixe (voir l'erreur de table plus bas) |
+| T35 L1/L3 ↔ T27 L2 / T31 L2 | Fixe |
+| T36 L0 ↔ T28 L0 | Fixe |
+
+**Conséquences :**
+1. **Bonne nouvelle pour la phase 3 :** les liens directs T805 → GDS-II **ne dépendent pas du NCM**, qui est en panne. La partie « bandes vers la carte graphique » marchera sans aucune reconfiguration.
+2. **Les T805 n'ont pas de lien libre.** Chaque concentrateur utilise ses 4 liens : GDS-II, emplacement SCSI et 2 nœuds de la grille. Le maître (et l'hôte) ne peut joindre un T805 qu'**en passant par la grille** (T03/T07…), ou par l'emplacement « SCSI ». C'est sans gêne pour le lockstep : environ 8 octets par tic, relayés par Helios. Pour le chargement du WAD, cela prend quelques secondes.
+3. **L'emplacement « SCSI » est relié aux 4 concentrateurs, ce qui en fait une position idéale pour le maître.** Un nœud placé là aurait **un lien direct vers chacun des T805**, soit une étoile parfaite pour diffuser les tics. Or ton ami a justement prévu un adaptateur pour mettre le 4e T805 (TIP-CFG) à la place d'une extension SCSI. Deux options :
+   - **Option A : maître = 4e T805 dans l'emplacement SCSI**, avec 3 T805 de rendu (T32-T34) en étoile autour de lui.
+     - Avantages : diffusion directe sans relais, latence minimale, maître avec 4 Mo et à 30 MHz.
+     - Inconvénients : seulement 3 nœuds de rendu. L'hôte (clavier, WAD) reste à plusieurs sauts : B008 → T00 → grille → T03 → T32 → maître.
+   - **Option B : maître = B417 sur la B008**, avec 4 T805 de rendu (le 4e en T35, s'il y a de la place).
+     - Avantages : un nœud de rendu de plus, maître à côté de l'hôte et du SCSI de la B008.
+     - Inconvénients : diffusion relayée par la grille (T00 → … → T03/T07, etc.) jusqu'à chaque concentrateur.
+   - **Mon avis :** l'**option A** pour démarrer. C'est la plus simple et elle ne demande aucune reconfiguration de la grille. Les 8 octets par tic venant de l'hôte supportent sans problème quelques sauts. L'option B se justifiera si les mesures de la phase 3 montrent qu'un 4e nœud de rendu est nécessaire.
+4. **La grille (T00-T31) reste la seule partie reconfigurable,** et seulement par Multitool à la main tant que le NCM ne marche pas. Les liens L2 de T03, T07, T11, T15, T19, T23, T27 et T31 ne passent pas par la matrice : ils sont réservés aux concentrateurs.
+5. **Erreur de table à confirmer, car c'est du câblage physique :** la table indique `T34 L3 → T24 : L2`, mais aussi `T23 L2 → T34 : L3` et `T24 L2 → T25 : L0`. Selon la régularité des autres blocs, le bon câblage est **T34 L3 ↔ T23 L2**. Il faut le vérifier sur le fond de panier.
+
+**Nouvelles questions :**
+- Qu'y a-t-il **actuellement** dans l'emplacement « SCSI » relié aux L0 de T32-T35 : une carte, ou rien ? Si c'est vide, ces 4 liens sont aujourd'hui inutilisés.
+- L'adaptateur prévu pour la TIP-CFG permet-il de la mettre **dans cet emplacement**, donc avec un lien vers chacun des 4 concentrateurs ?
+- Où se situent physiquement les 3 T805 installés (Lower 0, Lower 1, Upper 0) par rapport à T32-T35 ? Autrement dit, lequel de T32-T35 est **vide** aujourd'hui ?
+
+## 11. Journal de développement
+
+### 2026-12-10 : premier livrable, partie code (en attente du WAD pour les tests)
+
+**Où se trouve le code :**
+- dépôt git `~/doom-transputer` sur le serveur de dev (`claude@192.168.1.177`, Debian 13) ;
+- clone local dans `doom-transputer/`, synchronisé par `git push` (configuration `updateInstead` côté serveur) ;
+- organisation et usage : voir `doom-transputer/README.md`.
+
+**Fait :**
+1. **Import** de linuxdoom-1.10, avec une copie intacte dans `upstream/`.
+2. **Conversion en C89 strict :**
+   - les 124 fichiers ont leurs commentaires `//` convertis (outil `tools/c89comments.py`) ;
+   - `FixedMul` est réécrit sans `long long`. Il est **identique au bit près** à l'original : 0 différence sur 20 millions de cas (`make test`) ;
+   - `FixedDiv2` utilise déjà un `double`, ce qui est valide en C89 ;
+   - les fichiers passent par `stdio` (`fopen`/`fread`/`fseek`) au lieu de `open`/`read`/`lseek`/`fstat`/`access`. Lire le WAD depuis l'hôte ou depuis le SCSI sous Helios devient le même code ;
+   - plus de `alloca`, `strcasecmp`, `<values.h>`, `mkdir` ni virgule finale dans les `enum` ;
+   - les réglages de type chaîne n'utilisent plus de casts pointeur → `int` ;
+   - correction de `maptexture_t` (champ obsolète qui était un pointeur) ;
+   - correction de comportements indéfinis (`x = (++x) & mask`) ;
+   - `offsetof` remplace un calcul d'adresse manuel ;
+   - le serveur de son Linux (`SNDSERV`) est désactivé.
+   - **`make check-c89` : 0 erreur avec gcc 14 et clang 19** en `-std=c89 -pedantic`. Il reste des avertissements bénins (variables inutilisées, etc.).
+   - **Reste à faire pour la sauvegarde :** `p_saveg.c` stocke encore des pointeurs dans des `int`. C'est correct sur transputer (32 bits), pas en 64 bits.
+3. **Couche plateforme PC sans affichage** (`platform/pc/`) :
+   - empreinte (CRC) de chaque image, en 320×200 et en 640×480 ;
+   - export d'images PPM en 640×480 ;
+   - son muet ;
+   - réseau mono-poste ;
+   - zone mémoire réglable (`-mb`, `-zonekb`) pour émuler des nœuds de 2 ou 4 Mo.
+4. **Rendu en bandes** (`r_main.c`, `r_segs.c`, `r_plane.c`, `r_things.c`, `r_draw.c`) :
+   - variables `r_stripx0` et `r_stripx1` ;
+   - **choix important :** chaque nœud calcule toute la géométrie, mais ne dessine que les pixels de sa bande. Les spans de sol sont découpés en avançant le pas de texture exactement (k × pas). Le résultat est **identique au bit près** par construction ;
+   - seule exception : l'effet « fuzz » (spectres) est rendu déterministe par colonne et par image. C'est un léger écart visuel avec le DOOM d'origine ;
+   - **conséquence pour les performances :** la géométrie est dupliquée sur chaque nœud. Seul le dessin des pixels est réparti. Il faudra mesurer la part de chacun, puis éventuellement découper aussi la géométrie (au prix de l'exactitude au bit près).
+5. **Code côté GDS-II** (`gds/`, en C89) :
+   - agrandissement vertical ×2,4 (motif de répétition des lignes 2-2-3-2-3) ;
+   - doublement horizontal, fait par les nœuds de rendu ;
+   - format des messages de bande sur lien (en-tête de 20 octets, palette en option, puis 200 lignes de 2×largeur octets) ;
+   - CRC-32.
+6. **Simulateur `gds_sim`** :
+   - lance N nœuds (des processus) qui jouent la même démo ;
+   - reçoit les bandes par des tubes Unix (à la place des liens transputer) ;
+   - vérifie que les nœuds restent synchronisés (lockstep) et que leurs palettes sont identiques ;
+   - assemble et agrandit l'image en 640×480, écrit le même journal d'empreintes que la référence ;
+   - affiche le trafic par lien (octets par image, Mo/s à 30 et 35 fps, charge par rapport à 1,8 Mo/s) et le temps CPU de chaque nœud.
+
+**Mise à jour du même jour :** DOOM1.WAD a été fourni. Les résultats sont ci-dessous.
+
+### 2026-12-10 : premiers résultats avec DOOM1.WAD v1.9 shareware
+
+Fichier utilisé : 4 196 020 octets, SHA-1 `5b2e249b9c5133ec987b3ea77596381dc0d6bc1d` (fourni dans `DOOM-V1.9-shareware/`). Il est copié sur le serveur dans `~/doom-transputer/wad/`, avec un lien `doom1.wad`, car linuxdoom cherche ce nom en minuscules.
+
+**Bugs de linuxdoom-1.10 corrigés** (trouvés avec AddressSanitizer et UBSan) :
+
+| Bug | Cause | Correction |
+|---|---|---|
+| Débordement de tampon | Chemins des WAD alloués trop courts (`doomu.wad`) | Tampons agrandis |
+| Lecture hors tableau | `sprnames[]` sans `NULL` final | `NULL` ajouté |
+| Tailles de pointeurs fausses en 64 bits | `numtextures*4` et autres tailles codées en dur | Remplacé par `sizeof(*x)` ; correct aussi sur transputer |
+| Démos refusées | Les démos v1.9 (octet de version 109) étaient rejetées par le code 1.10 | Version 109 acceptée (même format) |
+| Débordements d'entiers signés | DOOM suppose que les entiers « rebouclent » | Compilation avec `-fwrapv`, comme sur transputer |
+
+**Lecture de démos (référence sur 1 nœud) :**
+- les 3 démos jouent jusqu'au bout : DEMO1 dure 5026 tics, DEMO2 3836, DEMO3 2134 ;
+- le rendu en 640×480 a été vérifié à l'œil sur des images extraites : carte E1M5, interface, proportions 4:3.
+- **Non vérifié :** l'absence de désynchronisation par rapport au vrai DOOM.EXE (comparaison image par image avec une autre implémentation).
+
+**Rendu réparti identique au bit près, résultat principal :**
+
+| Configuration | DEMO1 | DEMO2 | DEMO3 |
+|---|---|---|---|
+| 3 nœuds (106/108/106) | 0 / 5067 | 0 / 3877 | 0 / 2175 |
+| 2, 4, 8, 16 nœuds, bandes égales | 0 | 0 | 0 |
+| Bandes inégales (2/316/2, 200/40/80) | 0 | 0 | 0 |
+| 3 nœuds avec une zone de seulement 768 Ko | 0 / 5066 | — | — |
+
+*(images différentes / images comparées, par empreinte CRC de l'image 320×200 et de l'image 640×480 agrandie, palette incluse)*
+
+**Comment la dernière différence a disparu :** le premier essai donnait 3 images différentes sur 11 119, soit 8 pixels chacune. C'était le bug « tutti-frutti » de DOOM : le dessin des colonnes lit jusqu'à 127 octets **au-delà** des colonnes de texture courtes. Le contenu lu dépendait de la mémoire de chaque nœud. La correction ajoute 128 octets à zéro après chaque lump en cache et après chaque texture composite, ces dernières étant aussi remises à zéro.
+
+> ⚠️ **Point important pour le matériel :** DOOM attend le temps réel pendant les fondus de transition (« melt »). Le nombre d'images d'un fondu dépend donc de l'horloge et de la vitesse de chaque nœud, ce qui casserait le lockstep sur transputer. **Les nœuds de rendu devront recevoir le temps (les tics) du maître**, pas lire leur propre horloge. Sur PC, l'option `-vtime` (horloge virtuelle) reproduit ce fonctionnement.
+
+**Trafic par lien (3 nœuds, DEMO1) :**
+- environ 42-43 Ko par nœud et par image ;
+- 1,27 Mo/s à 30 fps, soit **71 %** d'un lien à 1,8 Mo/s ;
+- 1,49 Mo/s à 35 fps, soit **83 %** ;
+- au total, 128 Ko par image (bande doublée en largeur, plus la palette quand elle change).
+- C'est conforme à l'estimation de la section 10.6.
+
+**Travail par nœud (compteurs `DOOM_PROFILE`, DEMO1, 5026 images, vue réduite par défaut) :**
+- **Référence (1 nœud) :** 31 200 pixels de colonnes et 15 200 pixels de sols et plafonds par image, soit environ **46 000 pixels par image**.
+- **3 nœuds** (pixels de colonnes + pixels de sols, en millions sur toute la démo) :
+
+  | Bande | Colonnes | Sols | Total |
+  |---|---|---|---|
+  | 0-106 | 53,1 M | 19,7 M | 72,8 M |
+  | 106-214 | 55,7 M | 37,2 M | **92,8 M** |
+  | 214-320 | 48,1 M | 19,3 M | 67,4 M |
+
+  La bande du milieu fait **27 % de plus que la moyenne**. Il faut donc un **équilibrage dynamique** des largeurs de bande (pas de 2 colonnes).
+- **Limite constatée sur PC :** le temps de rendu par nœud baisse peu, de 0,30 s à environ 0,22-0,35 s avec 3 nœuds, et autour de 0,17-0,24 s avec 8 nœuds. **Sur un x86 moderne, la géométrie dupliquée (BSP, murs, plans) coûte à peu près autant que le dessin des pixels.**
+  - Sur T800, le dessin d'un pixel est relativement bien plus cher (de l'ordre de 30-40 cycles avant optimisation), donc la part répartie sera plus grande. **Ce ratio reste à mesurer sur le vrai matériel** (phase 1).
+  - Estimation brute pour un T805-30, pixels seulement, sans optimisation :
+    - 1 nœud : 46 000 px × 35 cycles ≈ 54 ms par image, soit environ 18 fps maximum ;
+    - bande la plus chargée sur 3 nœuds : environ 18 500 px, soit environ 22 ms ;
+    - auxquels s'ajoute la géométrie dupliquée, pour l'instant inconnue sur T800.
+- **Conséquence :** si la géométrie s'avère chère sur T800, il faudra **aussi la répartir**, en découpant le parcours BSP et les murs par bande. Il faudra alors calculer les pas des murs à partir de l'extrémité complète du segment, pour rester identique au bit près. C'est le prochain chantier proposé.
+
+**Mémoire (zone de DOOM, build PC 64 bits) :**
+- les 3 démos passent avec une zone de **896 Ko** ;
+- avec 768 Ko, DEMO2 échoue ;
+- en 32 bits (transputer), les pointeurs sont plus petits, donc le besoin sera un peu inférieur.
+- À ajouter hors zone : 4 écrans de 64 Ko (256 Ko), le répertoire du WAD (environ 30 Ko), le code (environ 400 Ko, à mesurer avec le compilateur Helios) et le noyau Helios.
+- **Conclusion provisoire :** un T805 de 4 Mo convient largement. Un T800 de 2 Mo est jouable si Helios et le code restent sous environ 700 Ko ; c'est à vérifier.
+
+**Nouveau risque spécifique au T800 :** les définitions de textures (lump TEXTURE1) sont lues à des adresses non alignées sur 4 octets. UBSan le signale. Le x86 le tolère, **mais un T800 lit un mot faux sans erreur** si l'adresse n'est pas alignée. Il faut vérifier comment le compilateur Helios traduit l'accès à un `short` ou un `int` dans une structure non alignée. Sinon, il faudra lire ces structures octet par octet (correction simple et sûre). C'est **à faire avant le premier essai sur matériel**.
+
+## 12. Nouveaux éléments de l'ami (v4 du document, helios.txt, réponse 2) — 2026-12-10
+
+Fichiers dans `input/` : `description portage doom v4.odt`, `helios.txt` (arborescence de `/helios` sur sa machine) et `réponse claude 2.txt`.
+
+### 12.1 Ce qui change dans la v4 du document
+
+| Sujet | v3 | v4 |
+|---|---|---|
+| Objectif | Porter DOOM | En plus : **utiliser le moins de nœuds possible** pour la résolution choisie ; viser 25-35 fps |
+| T805 | 4 × TIP-VPU | **3 × TIP-VPU** (chacun avec en plus un **T400 à 20 MHz / 1 Mo**) + **1 × TIP-CFG** (T805, 4 Mo) |
+| GDS-II | T800 à 30 MHz | Marqué **T801** à 30 MHz / 4 Mo dans la table |
+| Cartes hôtes | Sans détail | Nombre de cycles d'attente mémoire par carte (B417 : 3, B004 : 4, nœud 2 Mo : 2, nœud 1 Mo : 5) ; carte réseau **IMS B407** (10 Mbit/s) en plus |
+| Son | Activable | Peut passer par un **nœud dédié**, au choix vers le PC hôte ou vers une carte son transputer |
+| Source du WAD | PC ou SCSI | PC, SCSI **ou réseau (B407)** |
+| Compression RLE | Prévue | Seulement « si besoin » |
+| Nouveau | — | Lien vers le portage **ansi-doom** ; **Annexe 2 bis** (câblage de test) ; **Annexe 3** (tableau de performances attendues) ; le prompt pour IA a été retiré |
+
+**L'objectif « le moins de nœuds possible » rejoint notre conception.** Le rendu en bandes sur 3 T805 est validé au bit près dans le simulateur. Nos mesures (section 11) montrent que le gain diminue au-delà de quelques nœuds, car chaque nœud refait toute la géométrie.
+
+### 12.2 Nouvelle topologie : la bonne nouvelle
+
+**Câblage en dur des concentrateurs** (en gras dans la v4, par connecteurs à 10 broches, sans passer par la matrice) :
+
+```
+ B008 ── USER1 ── T32 ── T33 ── T34 ── T35 ── USER2 ── B008
+                   │      │      │      │
+                 GDS L0 GDS L1 GDS L2 GDS L3       (lien L2 de chaque T805)
+                   │      │      │      │
+                  T03    T11    T19    T27         (lien L3 vers la grille)
+```
+
+- Les T805 sont **chaînés entre eux** par L0/L1, et les **deux bouts de la chaîne vont directement à la B008** (USER1 et USER2).
+- Chaque T805 a son **propre lien vers la GDS-II**, distinct des liens de la chaîne. Les pixels et les tics ne se partagent donc jamais un lien.
+- **Annexe 2 bis**, câblage de test avec 3 T805 : USER1 – T32 – T33 – T34 – USER2, GDS L0-L2, et L3 libre (pas de lien vers la grille).
+- Correspondance physique : **T32 = Upper 0, T33 = Lower 0, T34 = Lower 1**, et T35 est réservé à la TIP-CFG. La GDS-II est en Upper 1.
+
+**Conséquences :**
+1. **La version 1 de DOOM n'a besoin d'AUCUNE configuration de la matrice.** Tout ce qu'elle utilise est câblé en dur : la chaîne de T805, les liens vers la GDS-II et les liens vers la B008. C'est essentiel, car la table de topologie est **remise à zéro à chaque extinction** du MC2 (réponse 3) et le NCM ne marche pas. La grille T00-T31 n'est pas nécessaire pour commencer.
+2. **Le maître va naturellement sur la B008** (une B417, à 25 MHz avec 4 Mo). Il a un lien direct vers T32 (USER1) et vers le dernier T805 (USER2). Les tics (environ 8 octets) descendent la chaîne : au plus 2 sauts depuis un des bouts, soit une latence négligeable.
+   - **L'« option A » de la section 10.12 est abandonnée,** car les liens « SCSI » n'étaient que des liens de test.
+   - Le maître a aussi accès directement au disque (B422 + BlueSCSI) et au PC (clavier, son).
+3. **Le chargement du WAD** (4 Mo) se fait depuis le disque de la B008 vers chaque T805 par la chaîne. Au pire, il est relayé 2 fois (environ 1,8 Mo/s par lien), soit quelques secondes. Autre solution : chaque T805 lit le fichier via le serveur de fichiers Helios.
+4. **Reste à savoir :** quels emplacements TRAM de la B008 sont reliés à USER1 et USER2 ? Quels transputers de la B008 (B417 ou autre) sont au bout ?
+
+**Erreurs restantes dans la table v4** (script de symétrie de l'annexe, 40 nœuds analysés ; il y en avait 20 dans la v3) :
+
+| Ligne de la table | Indique | Devrait indiquer (déduit de la régularité et de la ligne d'en face) |
+|---|---|---|
+| T03 L2 | T32 : L1 | **T32 : L3** (la ligne T32 dit L3 → T03 L2) |
+| T11 L2 | T33 : L1 | **T33 : L3** |
+| T19 L2 | T34 : L1 | **T34 : L3** |
+| T27 L2 | T35 : L1 | **T35 : L3** |
+| T19 L0 | T18 : L3 | **T18 : L2** |
+| T23 L0 | T12 : L2 | **T22 : L2** (T12 L2 va vers T13) |
+| T31 L0 | T23 : L3 | **T30 : L2** (T23 L3 va vers T18) |
+| T28 L0 | T36 : L0 | T36 (T400) est **non câblé** : le lien est en fait libre |
+
+Les 4 premières lignes sont probablement des restes de l'ancien câblage, côté grille. Les 3 suivantes ressemblent à des fautes de frappe dans le bloc 3 et le bloc 4. **Aucune n'a d'impact sur la version 1,** qui n'utilise pas la grille.
+
+### 12.3 Réponses aux questions de la section 10.10
+
+| N° | Réponse de l'ami | Conséquence |
+|---|---|---|
+| 1 | Table corrigée dans la v4 ; les liens libres peuvent être reliés à la matrice si besoin | Voir 12.2 |
+| 2 | Les liens « SCSI » étaient des liens de test, reliés directement à la B008 à l'époque | Section 10.12 corrigée |
+| 3 | **Aucune table chargée** : elle est remise à zéro à chaque extinction | La version 1 se limite aux liens câblés en dur (12.2) |
+| 4 | Ne sait pas comment le clavier passe de l'hôte à Helios ; renvoie aux manuels HN10/11/13 | **Bonne piste trouvée** : voir 12.4 |
+| 5 | Stéréo impossible avec un seul PCM54, il cherche un autre convertisseur ; le lien de la carte son n'est pas prioritaire ; il faudra sans doute une carte clavier/souris | D'accord : le son n'est pas prioritaire. Le clavier peut passer par l'hôte (12.4) |
+| 6 | La B008 gère le DMA ; un pilote côté PC pourrait rediriger le son vers une Sound Blaster | Faisable, et Helios a déjà un modèle de programme côté PC (12.4) |
+| 7 | Le coprocesseur de la GDS-II passera par son **port DMA, relié directement au bus de la VRAM** | Bien : la copie vers la VRAM ne prendra plus le bus du T801 |
+| 8 | Outil **ISPY** ; arrondi possible ; d'autres versions seront essayées | Voir la remarque ci-dessous |
+| 9 | Arborescence de Helios fournie ; les en-têtes sont dans les sources Helios-NG ; la version du compilateur suivra | Voir 12.4 |
+
+**Remarque sur le 1,8 Mo/s (question 8) :** le maximum théorique d'un lien à 20 Mbit/s en sens unique est de 20×10⁶ / 11 bits ≈ **1,82×10⁶ octets/s**. Une valeur de 1,8 Mio/s (1,89×10⁶ octets/s) serait **au-dessus** de ce maximum. La mesure ISPY est donc forcément en **10⁶ octets** : un lien est saturé à 99 %. Nos calculs (en 10⁶) restent valables.
+
+### 12.4 Ce qu'apporte l'arborescence de Helios (`helios.txt`)
+
+**Compilateur et bibliothèques :**
+- Commandes `bin/c`, `bin/cc` et `bin/clink`, assembleur `asm`, préprocesseur de macros `ampp`.
+- Bibliothèques `lib/c.lib`, `Clib`, `Posix`, `FpLib.t8` / `flib.t8` (calcul flottant T800), `bsd.lib`, `vect.lib`, `farm.lib` (fermes de processeurs), `RmLib` (gestionnaire de ressources).
+- Fichiers de démarrage `c0.o`, `cstart.o`, `s0.o`.
+- `samath.t8`, `salib`, `sa0.o` et `bin/sarun` : un mode **« standalone »** qui fait tourner un programme sans le noyau Helios complet. **C'est intéressant pour les nœuds de rendu et la GDS-II :** plus de mémoire libre et pas d'ordonnanceur à partager.
+- `local/lib/alloca.c` existe, mais notre code n'en dépend déjà plus.
+
+**En-têtes utiles** (dans `include/`) :
+- `link.h` et `linkio.h` : accès direct aux liens, pour les messages de bandes et de tics ;
+- `posix.h`, `nonansi.h`, `thread.h`, `sem.h`, `process.h` ;
+- `ioevents.h` (clavier) ; `graph.h` et `gsp.h` (graphisme).
+
+**Clavier de l'hôte (question 4), réponse probable :** `include/ioevents.h` (vérifié dans les sources Helios-NG) définit :
+- `Event_Keyboard` ;
+- une structure `Keyboard_Event { WORD Key; WORD What; }` ;
+- les valeurs `Keys_KeyUp` / `Keys_KeyDown`.
+
+Le serveur clavier de Helios transmet donc des **appuis et relâchements séparés**, exactement ce dont DOOM a besoin. Il y a aussi les pilotes `lib/keyboard.d` et `b020_kbd.d`. Reste à vérifier sur la machine :
+- si le serveur d'E/S du PC fournit ces événements (avec `keyboard.yes` / `keyboard.no` et `host.con`) ;
+- si `Key` contient un code de touche brut.
+
+**Graphisme et GDS-II :**
+- Pilotes `lib/newgds2.d`, `newgds.d`, `newg300.d` et `newg332.d` : **Helios a déjà un pilote pour la GDS-II et le G300**.
+- Et surtout, la **source C** `local/xsrc/devices/newg300.c` (avec `screen.c`, `screen.h`, `hardware.h`) du serveur X pour le G300. Elle contient presque certainement **l'initialisation du G300 et ses réglages vidéo**. C'est la meilleure référence pour programmer le 640×480 à 60 Hz et le CLUT : cela évite de tout tirer du manuel.
+
+**Programme côté PC :** `pc_graph/` contient `msgserv`, `msgtsr` (des TSR DOS) et `msgbind.c` : un mécanisme où un programme Helios envoie des messages à un programme qui tourne sur le PC. **C'est le modèle à suivre pour le son via la Sound Blaster (question 6),** voire pour le clavier si `ioevents` ne suffit pas.
+
+**Configuration réseau :** `etc/default.map`, `4x8.map`, `default.rm` et `4x8.rm` (cartes de ressources), `bin/startns`, `network`, `rboot`, `pa_rboot`, `pa_reset` et `lib/tfm`. Ce sont les outils Helios pour démarrer des programmes sur des nœuds précis : un fichier `.rm` décrivant juste B008 + T32-T35 + GDS-II suffira pour la version 1.
+
+**Sources Helios-NG** (github.com/axelmuhr/Helios-NG, GPL v3) :
+- le compilateur est dans `cmds/cc`, avec un générateur de code transputer dans `cmds/cc/TRAN` ;
+- la compilation documentée de Helios-NG vise un hôte Sun4 ; **aucune chaîne croisée Linux** n'est documentée.
+- **Pour plus tard :** lire `cmds/cc/TRAN` pour savoir comment sont compilés les accès aux `short` et aux champs non alignés, le risque signalé en section 11. Ce sera peut-être un jour la base d'un compilateur croisé sur le serveur Debian.
+
+### 12.5 Le portage ansi-doom (lien de la v4)
+
+github.com/GroundUpCoder/ansi-doom : « DOOM en un seul fichier C », en **C99** (pas C89), basé sur **doomgeneric / Chocolate Doom**. Il n'utilise ni flottants ni entiers 64 bits, a 7 fonctions à fournir par la plateforme et est sous licence GPL-2.0. C'est un banc d'essai pour petits compilateurs, avec 5 commits.
+
+**Mon avis : on garde notre base linuxdoom-1.10 en C89 strict.**
+- Le C99 ne passera pas avec le compilateur Perihelion (déclarations au milieu du code, commentaires `//`, etc.).
+- Notre version est déjà vérifiée au bit près sur les 3 démos, avec le rendu en bandes intégré.
+- Chocolate Doom a aussi un comportement de démos différent sur certains points.
+- **Une idée à reprendre :** son `FixedDiv` sans flottant. Il serait utile si un T400 ou un T2xx, sans unité flottante, devait un jour exécuter la logique de jeu. Les T805 et le T801 ont une unité flottante, donc ce n'est pas urgent.
+
+### 12.6 L'Annexe 3 (performances attendues) : mon analyse
+
+Le tableau suppose que les nœuds envoient une image **déjà en 640×480** (307 200 octets), compressée ou non. Notre conception est différente, et ses chiffres sont trop pessimistes pour le 640×480 :
+- les nœuds envoient **la moitié de l'image** : le 320×200 doublé en largeur, soit 128 000 octets par image. C'est 3,84 Mo/s à 30 fps, **71 % de chaque lien avec 3 T805**, mesuré dans le simulateur ;
+- la GDS-II ne fait que **répéter des lignes** (×2,4) en VRAM : environ 9,2 Mo/s de copies de mots à 30 fps, sans aucune décompression ;
+- **à confirmer** par un essai de débit mémoire sur la GDS-II (phase 1).
+
+**La compression RLE est déconseillée** pour DOOM : l'image texturée a très peu de suites de pixels identiques. On ne gagnerait que sur le ciel et des sols unis, au prix de temps de calcul sur les nœuds *et* sur la GDS-II. Notre débit sans compression suffit déjà. Je la garde en option « si besoin », comme dans la v4.
+
+**800×600 et 1024×768 :** l'écran LCD exige du 640×480 à 60 Hz (section 10.6), donc ces modes ne servent pas pour l'instant. Avec la même méthode, il suffirait d'agrandir l'image source et d'ajouter des nœuds. Le débit des 4 liens de la GDS-II deviendrait alors la limite, comme l'indique le tableau.
+
+### 12.7 Plan mis à jour
+
+- **Phase 1 (matériel) :**
+  - « hello » en mode standalone (`sarun`) sur un T805 ;
+  - mesurer le coût d'un pixel et de la géométrie ;
+  - mesurer le débit de copie de la GDS-II ;
+  - initialiser le G300 à partir de `newg300.c`.
+- **Phase 2 :** le maître sur la B008 diffuse les tics par USER1 et USER2 vers la chaîne T32-T34 ; les T805 rendent leur bande et l'envoient à la GDS-II par L2. **Aucune configuration de la matrice.**
+- **Phase 3 :** clavier par `ioevents` (appuis et relâchements) ; son plus tard par un programme côté PC, sur le modèle de `msgserv`, ou par la carte T225.
+
+### 12.8 Nouvelles questions pour l'ami
+
+1. **B008 :** quels emplacements TRAM et quels transputers sont reliés à **USER1** et **USER2** ? Peut-on y mettre une B417 comme maître ?
+2. **Le câblage actuel est-il celui de l'Annexe 2 bis** (3 T805, L3 libres, USER2 sur T34) ?
+3. **GDS-II : T800 ou T801 ?** La table v4 indique T801, ce qui changerait l'accès mémoire (bus non multiplexé, plus rapide). Pour le coprocesseur, quel lien de la GDS-II reste libre (`*` dans l'Annexe 2 bis) ?
+4. **Envoyer quelques fichiers de sa machine Helios** pour que je les lise :
+   - `local/xsrc/devices/newg300.c`, `screen.c`, `screen.h`, `local/xsrc/hardware.h` ;
+   - `include/ioevents.h`, `link.h`, `linkio.h`, `graph.h`, `gsp.h` ;
+   - `host.con` ;
+   - `etc/default.rm` et `etc/default.map` ;
+   - `pc_graph/pc/msgserv.c` et `pc_graph/xp/msgbind.c` ;
+   - `examples/makefile` (options de compilation).
+5. La version du compilateur (`c -v` ou équivalent), comme prévu.
+6. **Clavier :** que contiennent `lib/keyboard.yes` et `keyboard.no` ? Le serveur d'E/S du PC est-il lancé avec le clavier « brut » ?
+
+## 13. Pilotes GDS-II et en-têtes Helios 1.31 (reçus le 2026-12-10)
+
+Fichiers fournis :
+- `input/drivers gds2 /newg300.d` et `newgds2.d` (le nom du dossier se termine par une espace) ;
+- `input/include.tar.gz` (477 fichiers d'en-tête).
+
+Les pilotes sont des **modules Helios compilés** (code transputer), pas du code source. Je les ai lus avec un petit désassembleur transputer écrit pour l'occasion.
+
+### 13.1 Les pilotes vidéo
+
+| Pilote | Date | Rôle |
+|---|---|---|
+| `newg300.d` | 1990 | Pilote G300 générique. Prend **tous les registres du G300 tels quels** dans la configuration. |
+| `newgds2.d` | 1991 | Pilote propre à la GDS-II. Calcule une partie des registres et affiche ses réglages. |
+
+**Ce qu'ils révèlent :**
+- **Les réglages vidéo ne sont pas codés en dur : ils sont lus dans une configuration de périphérique.** Il s'agit vraisemblablement de `etc/devinfo.net`, compilé avec `bin/gdi`, à vérifier.
+- Mots-clés lus par `newg300.d` :
+  - taille et horloge : `SCREEN_WIDTH`, `SCREEN_HEIGHT`, `VIDEO_CLOCK`, `REV_B`, `BOOT_VALUE`, `VRAM_START` ;
+  - timings horizontaux : `LINE_TIME`, `HALF_SYNC`, `BACK_PORCH`, `DISPLAY`, `SHORT_DISPLAY`, `BROAD_PULSE` ;
+  - timings verticaux : `V_SYNC`, `V_BLANK`, `V_DISPLAY` ;
+  - mémoire et contrôle : `LINE_START`, `TRANSFER_DELAY`, `MEM_INIT`, `CONTROL_REGISTER`, `MONOCHROME`.
+- Mots-clés lus par `newgds2.d` :
+  - mode et démarrage : `SELECT_MODE`, `GDS2_MODE`, `BOOT_LOC`, `C_REG` ;
+  - timings : `HALF_S`, `BACK_P`, `WIDTH_2`, `VSY`, `VBL`, `HEIGHT_2`, `L_TIME` ;
+  - mémoire et registres : `MEM_INI`, `TR_DEL`, `M_REG`, `REV`, `RES0`, `RES1`, `VRAM_BASE` ;
+  - clavier : `KBD_TYPE` (`UK` par défaut).
+  - Il **calcule lui-même** le front porch, le short display et le broad pulse, et affiche chaque registre sous la forme « nouvelle valeur <-- ancienne ».
+  - Il choisit l'adresse de début d'image (« top of screen ») selon deux formules, ou la fixe au début de la RAM.
+- **Valeurs par défaut** trouvées dans `newgds2.d` : 1024 × 768, **60 Hz**, 8 bits par pixel. Avec `newg300.d`, la constante 25000 correspond probablement à l'horloge vidéo par défaut, en kHz (**25 MHz**).
+- Le pilote GDS-II vérifie un « registre de configuration mémoire » et quitte avec une erreur si la valeur est inattendue.
+
+**Conséquences pour le projet :**
+1. **Le 640×480 à 60 Hz se règle probablement par configuration, sans écrire de pilote.** Il suffit de donner les bonnes valeurs dans la configuration lue par le pilote GDS-II. Ton ami peut l'essayer **dès maintenant**, sans DOOM : si le bureau X ou un programme de test s'affiche correctement sur l'écran LCD, la question de la vidéo est réglée.
+2. Pour DOOM, la GDS-II tournera probablement sans Helios (mode standalone), donc sans ce pilote. **On reprendra alors les mêmes valeurs de registres,** relevées sur une configuration qui marche.
+3. Il faut la **configuration actuelle** : le fichier `etc/devinfo.net` et, si elle existe, sa source texte. On y verra les valeurs utilisées aujourd'hui pour la GDS-II et l'adresse des registres.
+
+### 13.2 Les en-têtes : ce qui compte pour le portage
+
+**Types de base** (`helios.h`, `limits.h`) :
+- `int`, `long` et les pointeurs font 32 bits ; `short` fait 16 bits ;
+- **`char` est NON SIGNÉ** (`CHAR_MIN 0`). C'est un risque majeur pour DOOM (voir 13.3).
+
+**Accès direct aux liens** (pour les messages de bandes et de tics) :
+
+| Niveau | Fonctions |
+|---|---|
+| Sous Helios (`link.h`) | `AllocLink`, `LinkIn(size, link, buf, timeout)`, `LinkOut(...)`, `FreeLink`, `Configure(LinkConf)`. Un lien passé en mode `Link_Mode_Dumb` peut être piloté directement. |
+| Sans Helios (`chanio.h`) | `link_out_data(l,d,s)`, `link_in_data(l,d,s)`, `alt(timeout, n, chans)`. Ce sont des instructions `in` / `out` directes sur les canaux matériels, **sans aucun surcoût**. |
+
+**Instructions transputer accessibles en C** (`asm.h`, `bytblt.h`) : `_operate(code, ...)` produit n'importe quelle instruction, par exemple `ldtimer_()`, `move_()` ou `tin_()`. Pour les copies, `bytblt.h` fournit :
+- `bytbltall_(src, dst, srcstride, dststride, height, width)` (`move2dinit` + `move2dall`) : **copie 2D matérielle**. C'est exactement ce qu'il faut sur la GDS-II pour placer une bande de 200 lignes en VRAM et répéter les lignes pour l'agrandissement ×2,4 ;
+- `bytbltnonzero_` et `bytbltzero_` : copies avec transparence.
+
+**Temps :**
+- `gettimeofday()` existe (`sys/time.h`) ;
+- `clock()` compte en centièmes de seconde ;
+- `ldtimer_()` donne le timer matériel (1 µs en priorité haute, 64 µs en priorité basse).
+- Notre `I_GetTime` se porte donc tel quel.
+
+**Clavier** (`ioevents.h`, `syslib.h`) :
+- confirmé : `Keyboard_Event { WORD Key; WORD What; }` avec `Keys_KeyUp` / `Keys_KeyDown` ;
+- activation par `EnableEvents(Stream *stream, word mask)` avec le masque `Event_Keyboard`.
+- **Il reste à savoir sur quel flux** (probablement `/keyboard` ou la console du serveur d'E/S) et si `Key` est un code de touche brut.
+
+**POSIX :** `posix.h`, `unistd.h`, `fcntl.h`, `dirent.h` et `sys/stat.h` sont présents. Nos E/S en `stdio` pur sont donc largement couvertes.
+
+### 13.3 Bug trouvé grâce aux en-têtes : `char` non signé (corrigé et vérifié)
+
+**Le problème :** sous Helios, `char` est **non signé** (comme sur ARM). Or linuxdoom range les déplacements du joueur dans des `char` signés : les champs `forwardmove` et `sidemove` de `ticcmd_t`.
+- Sur transputer, reculer ou se déplacer vers la gauche serait devenu « +200 » au lieu de « −56 ».
+- Les démos se seraient **désynchronisées dès la première seconde**.
+
+**Le test :** on recompile avec `-funsigned-char` sur le PC, ce qui reproduit le comportement du compilateur Helios. Résultat avant correction : **5020 images différentes sur 5066** dans DEMO1, 3816 sur 3876 dans DEMO2 et 2073 sur 2174 dans DEMO3.
+
+**La correction :** `signed char` explicite dans `d_ticcmd.h`.
+- La version compilée avec `-funsigned-char` donne alors **0 image différente** sur les 3 démos, sur 1 nœud comme sur 3 nœuds.
+- La recherche fichier par fichier ne trouve aucune autre dépendance au signe de `char`.
+
+**Outillage ajouté :**
+- `make check-uchar` rejoue les 3 démos avec `char` non signé et les compare image par image.
+- Le Makefile suit désormais les dépendances aux en-têtes (`-MMD`). Sans ce suivi, un premier test avait utilisé des fichiers compilés périmés.
+- `make check-c89` et `make test` restent sans erreur.
+
+### 13.4 Nouvelles questions pour l'ami
+
+1. **Configuration des périphériques :** peut-il envoyer `etc/devinfo.net` et sa source texte, si elle existe (chercher les fichiers contenant `GDS2_MODE` ou `HALF_S`) ? On y verra les valeurs actuelles de la GDS-II.
+2. **Essai rapide sans DOOM :** l'écran LCD affiche-t-il quelque chose avec le pilote `newgds2` tel qu'il est configuré aujourd'hui ? Sinon, je peux calculer les valeurs pour le 640×480 à 60 Hz (horloge de 25 MHz) dans le format de ce fichier, dès que je connais ses valeurs actuelles.
+3. **Clavier :** quel nom de flux faut-il ouvrir pour recevoir `Event_Keyboard` (`/keyboard`, `/console`, `/window/console`) ? Le fichier `host.con` suffira à le savoir.
+4. La version du compilateur C (`c -v` ou équivalent), toujours en attente.
+
+## 14. Nouveaux éléments du 2026-12-11 (réponses 3 et 4, ISPY, archive helios-ncm, demande NCM, avis de Gemini)
+
+Fichiers dans `input/` :
+- `réponse claude 3.txt` et `réponse claude 4.txt` ;
+- `B008scsi.txt` (sortie d'ISPY) ;
+- `helios-ncm.tar.gz` : l'arborescence Helios 1.31 complète de la machine hôte et le pack NCM/Multitool (`Ncm_mc2/`) ;
+- `cahier des charges claude boot MC32 1.txt` et `… 2.txt` : demande d'outil pour le NCM ;
+- `réponse gemini.txt`.
+
+### 14.1 Réponses de l'ami
+
+| Question | Réponse | Conséquence |
+|---|---|---|
+| Configuration GDS-II (13.4-1) | L'ancienne configuration qui marchait est **perdue** (disque dur mort). Le `devinfo.net` fourni n'est pas configuré. | On repart des formules : voir 14.3, **valeurs prêtes à essayer**. |
+| Essai d'affichage (13.4-2) | Rien n'est affiché actuellement. | L'essai de 14.3 est la prochaine étape matérielle. |
+| `host.con` (13.4-3) | Fourni dans l'archive | Voir 14.5 |
+| Version du compilateur | **« Helios C version 2.08 » du « 32/07/1992 »** (date telle quelle, sans doute juillet 1992) | C'est le compilateur des en-têtes reçus, `char` non signé (13.3). |
+| Unité ISPY (Q8) | ISPY 3.23 sans arrondi : voir 14.2 | — |
+
+### 14.2 Sortie d'ISPY (`B008scsi.txt`) : la B008 réelle
+
+```
+ # Part     rate Link# [ Link0 Link1 Link2 Link3 ] RAM,cycle
+ 0 T805d-24 297k 0     [ HOST  ...   1:1   ...  ] 4K,1 4096K,3
+ 1 T800d-25 1.8M 1     [ ...   0:2   2:1   ...  ] 4K,1 4096K,3
+ 2 T801b-24 1.8M 1     [ ...   1:2   3:1   ...  ] 4K,1 2048K,2
+ 3 T800d-20 1.8M 1     [ ...   2:2   ...   ...  ] 4K,1 1024K,3
+```
+
+- **La B008 forme une chaîne** de 4 TRAM, chacun relié au suivant par son lien L2 vers le lien L1 du suivant :
+  - n° 0 (lien vers le PC) : **T805, 4 Mo, 3 cycles d'attente mémoire** ;
+  - n° 1 : T800-25 à 4 Mo (B417) ;
+  - n° 2 : **T801** à 2 Mo, 2 cycles (la mémoire la plus rapide) ;
+  - n° 3 : T800-20 à 1 Mo.
+- ISPY n'affiche que les transputers « classiques » : il manque les deux T222 (SCSI B422 et Ethernet B407) qui figurent dans `etc/B008SCSI.RM`.
+- La valeur « 1.8M » reste la même sans arrondi. Elle ne peut pas être en Mio/s : 1,8 Mio/s (1,89×10⁶ octets/s) dépasserait le maximum physique d'un lien (environ 1,82×10⁶ octets/s). **Elle est donc en millions d'octets par seconde, et les liens sont saturés, conformément à 12.3.**
+- **Pour le maître de DOOM :** le n° 0 (T805, 4 Mo, relié au PC) est le candidat naturel. Il reste à savoir quels liens de quels TRAM vont vers USER1 et USER2 (question 12.8-1, toujours ouverte).
+
+### 14.3 Affichage 640×480 à 60 Hz : valeurs calculées pour le G300
+
+**Sources retrouvées dans l'archive** (`helios13/local/xsrc/devices/`) :
+- `newg300.c` : le code **source** du pilote G300 du serveur X Perihelion ;
+- `newxrc` : son fichier de réglages, avec des profils d'écran et les formules de calcul.
+
+**Ce qu'on y apprend :**
+
+| Élément | Valeur dans `newg300.c` | Remarque |
+|---|---|---|
+| Base des registres du G300 | `0x40000000` | **Faux pour la GDS-II** : le manuel donne `0x00400000` (voir section 16). |
+| Base de la VRAM | `0xC0000000` | **Faux pour la GDS-II** : le manuel donne `0x80200000`. |
+| Ordre d'initialisation | `BOOT_LOCATION`, `CONTROL_REGISTER` = 0, top of screen, timings, `MASK_REGISTER` = 255, puis `CONTROL_REGISTER` | — |
+| Horloge vidéo (PLL du G300) | `BOOT_LOCATION` = horloge / 5 (`| 0x20` pour un G300 révision B) | **25 MHz donne la valeur 5.** C'est cohérent avec les pas de 5 MHz notés en section 10.6. |
+| Registres calculés automatiquement | `DISPLAY` = largeur / 4, `SHORT_DISPLAY` = display − line_time / 2, `BROAD_PULSE` = 2 × half_sync + back_porch + short_display, `V_DISPLAY` = 2 × hauteur, `MEM_INIT` = 512 − transfer_delay | — |
+| `TRANSFER_DELAY` | (7 × horloge + 39) / 40 + 12, limité à back_porch − 1 | — |
+
+**Valeurs proposées pour le VESA 640×480** (25 MHz au lieu de 25,175 MHz, soit 59,5 Hz au lieu de 59,94 Hz), vérifiées par calcul :
+
+```
+screen_width   = 640
+screen_height  = 480
+video_clock    = 25      # MHz  -> BOOT_LOCATION = 5
+line_time      = 200     # 800 pixels par ligne -> 31,25 kHz
+half_sync      = 12      # synchro H = 96 px
+back_porch     = 12      # 48 px   (front porch = 200-24-12-160 = 4 unités = 16 px)
+v_sync         = 4       # 2 lignes
+v_blank        = 78      # 45 lignes de blanking -> 525 lignes -> 59,52 Hz
+transfer_delay = 11      # doit rester < back_porch (le calcul automatique donne 11)
+# calculés : display 160, short_display 60, broad_pulse 96, v_display 960, mem_init 501
+```
+
+**Autre profil, déjà fourni par Perihelion** (« 640 x 480 (eg a VGA) » dans `newxrc`) : `line_time 202`, `half_sync 8`, `back_porch 15`, `v_sync 15`, `v_blank 26`.
+- Il donne 60,0 Hz, mais avec des timings non VESA : synchro horizontale de 64 px, 515,5 lignes, et une synchro verticale de 7,5 lignes.
+- **Je recommande d'essayer d'abord les valeurs VESA ci-dessus,** puis celui-ci si l'écran LCD refuse.
+
+**Points non vérifiés :**
+1. **Polarité des synchros.** Le VESA 640×480 attend des synchros négatives. *Résolu en section 16 :* un G300B sort des synchros toujours actives basses, et on ne peut pas changer la polarité.
+2. **Révision du G300** (A ou B) : elle change `BOOT_LOCATION` et la valeur de démarrage du `CONTROL_REGISTER` (0x870001 en révision B).
+3. **Où le pilote `newgds2.d` lit ses réglages.** Ses mots-clés (`HALF_S`, `BACK_P`, `L_TIME`, `VSY`, `VBL`…) ne sont pas ceux de `newxrc`. C'est probablement le fichier de ressources du serveur X (`xhelios`). Il faudra donc **traduire les mêmes valeurs** dans ses mots-clés : `L_TIME` = 200, `HALF_S` = 12, `BACK_P` = 12, `VSY` = 4, `VBL` = 78, `TR_DEL` = 11, `WIDTH_2` / `HEIGHT_2` = 640 / 480 (à confirmer en lançant `xhelios` sur la GDS-II, qui affiche ses registres).
+
+**Essai proposé à ton ami :**
+- lancer le serveur X sur la GDS-II (`remote -d gds2 run xhelios`, cf. `startx`) avec ces valeurs, avec l'Ethernet ou le X de la B008 ;
+- ou, plus simplement, utiliser un petit programme standalone qui programme le G300 et dessine une mire. *Fait : voir section 16.*
+
+### 14.4 Le problème du NCM : une piste sans rien développer
+
+Contenu de `Ncm_mc2/` :
+- NCM version 3.0 (901204), modifié en 2010 pour le MC 2/32 ;
+- binaires NCM (`NCMIM32.BIN`, `NCM8M32.BIN`, tirés de Parix 1.2 d'après `boot_mc32.BAT`, et `NCM4M32.BIN` dans `config2/`) ;
+- outils DOS `boot_ncm`, `saconfig`, `iserver` ; outils Helios `boot_ncm`, `hconfig` ;
+- Multitool (occam : `.TSR`, `.CEX`) ;
+- exemples de fichiers `.DSC` / `.MAP` et cartes Helios `.RM`.
+
+**Ce que révèle `saconfig` (version 1.2 du 20/05/1992, chaînes de `SACONFIG.BTL`) :**
+
+```
+-l <number> link number of the root transputer to the NCM
+-u <UserID> configure nets via ConfigIn (needs NCM 4.0 or later)
+```
+
+avec les messages d'erreur « The Network Configuration Manager is not responding … Have you got a link connected to the machine's user entry ? » et « This NCM-version does not support user-function via ConfigIn. »
+
+**Conclusion :**
+- **`saconfig` sait déjà envoyer une configuration entière par ConfigIn,** sans passer par l'entrée « user » (celle dont le « Ringing » échoue), à condition que le NCM chargé soit en version **4.0 ou plus**.
+- Les binaires `NCMIM32.BIN` / `NCM8M32.BIN` viennent de Parix 1.2 (1992), donc sont probablement en version 4.x. **C'est à essayer avant d'écrire quoi que ce soit :**
+
+```
+boot_ncm -yes -l 3 -i ncmim32.bin -b ncm8m32.bin      (déjà fonctionnel chez lui)
+saconfig -l 3 -u 1 -s -m mypipe32.dsc                  (même lien que ConfigIn, UserID 1 ou 2)
+saconfig -l 3 -u 1 -a                                  (état du système)
+```
+
+- Si le message « does not support user-function via ConfigIn » apparaît, le NCM est trop ancien : il faudra chercher un NCM 4.x (Parix) ou passer au développement.
+- **`hconfig` (Helios) n'a pas d'option `-u`.** Sous Helios, il faudrait donc soit lancer `saconfig` sous DOS, soit écrire l'outil demandé.
+- **À vérifier aussi :** `NCM8M32` ou `NCM4M32` ? Le README du Multitool dit « Ensure that you have the NCM system software for the right NCU processor type (T414 or T800) ». Les noms en `4` et `8` désignent probablement un NCU à T414 ou à T800. **La demande mentionne `NCM4M32.bin`, alors que le script `boot_mc32.BAT` charge `ncm8m32.bin`** : quel processeur porte le NCU de son MC2 ?
+
+**Sur la demande de nouvel outil (cahier des charges 1 et 2) :**
+- **Faisable,** mais c'est un projet à part entière, séparé du portage de DOOM.
+- Le protocole du NCM n'est **pas documenté** dans ces fichiers. Les sources occam (`.TSR`) sont au format « fold » du TDS, en partie binaire, et le moniteur interactif du NCM est piloté par des commandes d'une lettre (S, L, A, B, U, V, Q d'après `TOPLEVEL.TKT`). Il faudrait **désassembler** `NCMCTRLM.CEX` (le programme côté hôte), `SACONFIG.BTL` et éventuellement `NCM8M32.BIN`, avec le désassembleur transputer écrit pour les pilotes GDS-II.
+- **Ordre proposé :**
+  1. essayer `saconfig -u` (aucun développement) ;
+  2. si cela marche, un simple script ou un utilitaire qui convertit le `.RM` Helios en `.DSC` suffit ;
+  3. sinon, rétro-ingénierie du protocole ConfigIn, puis outil en C (DOS et Helios).
+- Les manuels Parsytec cités (par-ncm.pdf, par-hel-*.pdf) décrivent peut-être les formats `.DSC` / `.MAP`. Ils restent à lire.
+
+### 14.5 Autres trouvailles dans l'archive
+
+- **`host.con`** : `box = b008`, `link_base = 0x150`, `Xsupport` activé (nécessaire pour que le serveur d'E/S transmette clavier et souris), `processor_memory = 0x400000`.
+  - **Clavier pour DOOM :** avec `Xsupport`, le serveur d'E/S du PC envoie des événements clavier bruts. C'est le chemin à utiliser, via `EnableEvents` et `Event_Keyboard`.
+- **Cartes réseau Helios existantes** dans `etc/` :
+  - `B008-GDS.RM` (1998) : la GDS-II déclarée en `terminal gds2`, mémoire 2 Mo, type T800, reliée par 2 MTM ;
+  - `B004-GDS.RM` ; `B008SCSI.RM` : B008 en chaîne 00-01-02-03, avec Ethernet sur 02 et SCSI sur 03.
+- **`users/root/doom-transputer/`** : un projet daté du 18 octobre, généré par une autre IA, avec `network.rm`, `i_video_gds2.c`, `d_net_parsytec.c`, etc.
+  - Il décrit une ancienne architecture (B004 comme hôte, maître sur un T800 de la grille, T225 avec 64 Ko, GDS-II sur T03).
+  - Son `network.rm` utilise une syntaxe inventée (commentaires `//`, `subnet`, `CONTROL`…) qui ne correspond pas aux vraies cartes `.RM` de `etc/`.
+  - **À ne pas reprendre tel quel.** Notre code (dépôt `doom-transputer`) le remplace.
+
+### 14.6 L'avis de Gemini (`réponse gemini.txt`) : mon analyse
+
+Gemini dit que mon diagnostic sur le 640×480 était « pessimiste » parce que j'aurais prévu d'envoyer l'image 640×480 complète. **C'est inexact :** depuis la section 10.6, la conception envoie le 320×200 doublé en largeur, environ 43 Ko par nœud et par image, et la GDS-II répète les lignes. Le calcul de Gemini (1,28 Mo/s par lien, 71 %) **est d'ailleurs le nôtre**, mesuré dans le simulateur (section 11). Le « 9,2 Mo/s » ne vient que du calcul théorique de départ, sans agrandissement par la GDS-II.
+
+Sur ses deux propositions de code :
+1. **Le « RLE géométrique » par colonnes, avec 0 comme couleur transparente, ne convient pas :**
+   - l'index 0 de la palette est une **vraie couleur** (noir), présente partout dans DOOM ;
+   - ne pas envoyer des pixels suppose que la GDS-II conserve ceux de l'image précédente, ce qui est faux avec un double tampon ;
+   - le ciel dépend de l'angle de vue, donc la GDS-II ne peut pas le dessiner sans connaître la géométrie ;
+   - `PutMsg` par segment (en-tête Helios de plusieurs mots pour quelques pixels) coûterait bien plus cher que d'envoyer la bande brute ;
+   - surtout, le débit brut tient déjà dans les liens (71 %).
+   - **Je ne retiens pas cette proposition.**
+2. **Lecture octet par octet des structures du WAD :** c'est la même correction que j'avais signalée (section 11), à faire. Une réserve : sa structure d'exemple (`vpu_maptexture_t`) ne correspond pas à la vraie `maptexture_t` de DOOM, qui a un champ `masked` de 4 octets et un `columndirectory`. Je ferai la correction dans notre code, testée comme le reste au bit près.
+
+### 14.7 Prochaines étapes
+
+**Pour ton ami (essais sur la machine) :**
+1. Essayer `saconfig -l 3 -u 1 -a` puis `-s -m <fichier>.dsc` (14.4), et me dire quel message il obtient.
+2. Me dire si son NCU porte un T414 ou un T800 (`NCM4M32` ou `NCM8M32`).
+3. Afficher sur la GDS-II avec les valeurs VESA de 14.3, ou me demander le programme de mire standalone.
+
+**De mon côté :**
+- lectures non alignées du WAD (`maptexture_t`, `mappatch_t`, etc.), testées au bit près ;
+- le programme de mire G300 en C89 si ton ami le souhaite ;
+- l'outil NCM, seulement si `saconfig -u` ne suffit pas.
+
+## 15. Lectures du WAD sûres pour le T800 (2026-12-11) — fait et vérifié
+
+**Le risque :** un T800 n'a ni lecture 16 bits, ni lecture non alignée. Un mot lu à une adresse qui n'est pas multiple de 4 renvoie **une autre valeur, sans erreur**. Le code d'origine plaque des structures C sur les données du WAD : cela marche sur x86, mais pas forcément sur transputer.
+
+**Le recensement** a été fait avec UBSan (`-fsanitize=alignment`), qui signale sur PC chaque accès qu'un T800 lirait de travers. Les lumps eux-mêmes sont toujours chargés à une adresse alignée par `Z_Malloc`, donc seuls les accès **à l'intérieur** des lumps posaient problème.
+
+| Endroit | Problème | Correction |
+|---|---|---|
+| `r_data.c`, lecture de TEXTURE1/2 | Les entrées `maptexture_t` (22 + 10 × n octets) commencent à des positions quelconques ; leurs champs `int` sont donc non alignés | Lecture octet par octet aux positions du format (`MAPTEX_*`, `MAPPATCH_*`) |
+| `r_things.c`, noms des sprites | `*(int *)` sur une chaîne littérale, dont l'alignement n'est pas garanti | `memcpy` |
+| `p_setup.c`, tous les chargeurs de cartes (sommets, segments, sous-secteurs, secteurs, nœuds BSP, objets, lignes, côtés) | Pas de problème d'alignement, mais un risque proche : ces lectures supposent que le compilateur ne rembourre pas les structures de `short`. Certains compilateurs Norcroft arrondissent la taille des structures à 4 octets (`mapthing_t` passerait de 10 à 12), ce qui décalerait toutes les cartes | Lecture des enregistrements octet par octet, avec leur taille réelle dans le fichier (`MAP*_SIZE` dans `doomdata.h`) |
+| `w_wad.c` | Les structures encore plaquées sur le WAD (`wadinfo_t`, `filelump_t`, en-tête de `patch_t`, `post_t`) ont une disposition naturelle | **Vérification à la compilation** : si le compilateur Helios les dispose autrement, la compilation échoue avec un message clair au lieu de produire des données fausses |
+
+Les fonctions `M_ReadShortLE` et `M_ReadLongLE` (`m_swap.c`) lisent les octets un à un, en petit-boutiste. Elles sont en C89 strict et ne dépendent d'aucun comportement propre au compilateur (extension de signe faite à la main).
+
+**Vérifications** (sur le serveur) :
+- **0 accès non aligné** avec UBSan sur les 3 démos et sur les 9 cartes de l'épisode 1 (`make check-align`, nouvelle cible).
+- **Images identiques au bit près** à la version précédente : 3 démos (11 116 images) et 9 cartes (1500 images chacune, comparées avec une copie de l'ancienne version).
+- Toujours sans erreur : `make check-c89`, `make check-uchar` (démos identiques avec `char` non signé) et `make test`.
+- Nouvelle option PC `-quitafter n` : quitte après n images, utile pour les tests automatiques.
+
+**Hypothèse restante** (raisonnable, à confirmer avec le compilateur) : un `short` situé à une adresse **paire** est lu correctement par Helios C. C'est le cas de tout tableau de `short` en C, donc c'est forcément géré. Seuls les accès de ce type subsistent : la table BLOCKMAP et les en-têtes des patches.
+
+**Hors de la portée des tests :** l'écran de fin d'épisode, les menus et l'intermission ne sont pas joués automatiquement. Ils n'utilisent que des patches, alignés par construction.
+
+**Bug d'origine repéré au passage, non corrigé :** dans `g_game.c:495`, `memset (mousebuttons, 0, sizeof(mousebuttons))` n'efface que 4 ou 8 octets, car `mousebuttons` est un pointeur. C'est sans effet sur les démos.
+
+## 16. Mire G300 et carte mémoire de la GDS-II (2026-12-11) — écrite, testée en simulation
+
+### 16.1 Ce que dit le manuel de la GDS-II
+
+Le PDF du manuel (*GDS-II Graphic Display Subsystem V1.1 (G300 B02)*, 125 pages scannées, transputer.net) a été lu page par page.
+
+**Carte mémoire (chapitres 3.3 et 9.7)**, en adresses octet :
+
+| Élément | Adresse | Remarque |
+|---|---|---|
+| DRAM | `0x80000000`–`0x801FFFFF` | 2 Mo |
+| VRAM | `0x80200000`–`0x803FFFFF` | 2 Mo, contiguë à la DRAM |
+| Ident | `0x00000000` | Lecture seule. Bit 0 = 0 ; bit 8 = 1 pendant le VSYNC |
+| Reset | `0x000000C0` | Écriture seule. Bits 0-3 = reset des liens, bit 4 = reset du G300 |
+| G300 | `0x00400000` | Registre n à `0x00400000 + 4·n`. Mêmes index que `newg300.c` |
+
+**Points importants :**
+- **Boot Location** : bits 0-4 = multiplicateur de la PLL. La PLL part de 5 MHz (cavalier J5) et donne une horloge pixel de 5 à 110 MHz par pas de 5 MHz.
+  - Le bit 5 active la PLL sur un G300B.
+  - Le registre est en écriture seule et **ne s'écrit qu'une fois** après un reset. Pour le reprogrammer, il faut d'abord un reset par le bit 4 du registre Reset.
+  - Avec l'horloge externe de 32 MHz (cavaliers J5 et J10), il vaut 0.
+- **Sous 32 MHz d'horloge pixel**, les 4 premiers pixels de la VRAM peuvent ne pas s'afficher (3.4.1). C'est le cas du profil VESA à 25 MHz, d'où un profil de secours à 35 MHz.
+- **Registre Control** (3.4.2) :
+  - bit 0 : marche du VTG ;
+  - bits 1 et 19 : entrelacé ;
+  - bit 4 : HSYNC et VSYNC séparés ;
+  - bit 5 : pas de sync composite sur les signaux RGB ;
+  - bit 8 : mode 2 (24 bits par pixel) ;
+  - bits 17-18 = 11 : 8 bits par pixel (G300B seulement).
+  - Tous les autres bits restent à zéro. Plusieurs sont marqués « write zero for GDS-II », dont 16 (Blank I/O) et 23 (Blank function switch).
+  - Conséquence : la valeur `0x870001` de `newg300.c` (bits 16 et 23 à 1) ne convient pas à la GDS-II. La mire utilise `0x00060031`.
+- **Synchros** : actives basses sur un G300B, sans possibilité de changement. C'est la bonne polarité pour le VGA 640×480. Elles sont actives hautes sur un G300A.
+- **Unités des registres** (chapitre 6) :
+  - horizontal en mots de 4 pixels ; HalfSync = la moitié de la largeur HSYNC ;
+  - vertical en **demi-lignes**. Le blanking vertical vaut 3 × VSync + VBlank.
+  - Les valeurs VESA de la section 14.3 sont donc justes : 525 lignes, 59,52 Hz.
+- **Contraintes** (p. 71) : ShortDisplay > TransferDelay, BackPorch > TransferDelay, 2·HalfSync + BackPorch + Display > LineTime/2.
+- **TransferDelay** : un TransferDelay trop petit provoque des conflits de bus « qui peuvent endommager le matériel ». La table du manuel donne 9 au minimum pour 25-30 MHz avec un transputer à 17,5 MHz. La mire prend 11 ou 12.
+- **Adressage linéaire** (3.2.2) : MemInit + TransferDelay = 512 en 8 bpp. Les lignes sont alors contiguës (pas de 640 octets pour du 640×480), ce qui convient à DOOM.
+  - L'adressage par lignes impose un pas de 2048 octets, avec MemInit + TransferDelay = largeur / 4.
+- **Top of Screen** :
+  - en adressage linéaire, c'est le numéro de ligne VRAM (2048 octets) << 2 (équation 3.9) ;
+  - pour un double buffer 640×480, la page 2 commence à la ligne 150, avec Top of Screen = 600 ;
+  - un exemple de la page 32 utilise une autre unité. L'option `-d` de la mire tranchera.
+- **Synchronisation** : le VBLANK arrive sur l'entrée Event du T800 (7.8). On peut aussi le lire, sans canal, au bit 8 d'Ident.
+- **Branchement sur le MultiCluster** (9.4.1) : la sortie vidéo de la GDS-II est le « lien 6 » du fond de panier. Avec un fond de panier arrière passif, les étiquettes HSYNC et VSYNC des BNC sont inversées.
+- **Mémoire** : sous MultiTool, il faut `MTOOL -s #200000` pour que l'outil ne prenne pas la VRAM (7.2). Sous Helios, il faut la même précaution : un nœud GDS-II limité à 2 Mo.
+
+### 16.2 Le programme `tools/g300mire`
+
+Dans le dépôt `doom-transputer` (commit d112125) : `tools/g300mire/g300mire.c`, avec son README, son Makefile et `make check-mire`.
+- Il écrit les registres dans l'ordre du manuel (7.6) et de `newg300.c` :
+  1. Boot Location, puis 50 ms d'attente ;
+  2. Control avec le VTG arrêté ;
+  3. Top of Screen et les registres datapath ;
+  4. Mask à 0, puis la CLUT ;
+  5. le dessin ;
+  6. Control avec le VTG en marche ;
+  7. 500 ms d'attente, puis Mask à 255.
+- La mire contient :
+  - une bordure de 1 pixel et quatre coins de couleur ;
+  - 8 barres de couleur et des rampes gris, rouge, vert et bleu ;
+  - un test d'ordre des octets ;
+  - une grille avec un cercle ;
+  - des motifs de 1 et 2 pixels et un damier ;
+  - le profil et les registres écrits en texte.
+- Il mesure ensuite la fréquence VSYNC par le bit 8 d'Ident. Sous Helios, il utilise le timer du transputer (`ldtimer_`, et `ldpri_` pour l'unité), pas `clock()`.
+- **Profils :**
+  - `vesa` : 25 MHz, 31,25 kHz, 59,5 Hz (défaut) ;
+  - `vga35` : 35 MHz, même balayage ;
+  - `eizo30`, `eizo35` et `ext32` : tables du manuel, 640×480 à 68,5, 80 et 70 Hz.
+- **Options :** G300A, sync sur le vert, reset du G300, adressage par lignes, double buffering, clignotement de la CLUT au VBLANK.
+- **Simulation sur PC :**
+  - elle refuse l'écriture d'un registre avant Boot Location, et l'écriture des registres datapath quand le VTG tourne ;
+  - elle vérifie la séquence des registres VESA par rapport à un fichier de référence ;
+  - elle produit l'image `mire.ppm`, que j'ai contrôlée visuellement ;
+  - les fréquences calculées retombent sur celles des tables du manuel (35,7 kHz / 68,5 Hz ; 41,2 kHz / 80 Hz ; 36,4 kHz / 70 Hz).
+- **Pas encore vérifié** : la compilation par le vrai compilateur Helios C 2.08, et tout comportement sur la vraie carte.
+
+### 16.3 À demander à l'ami
+
+1. **Compiler et lancer :** `c -o g300mire g300mire.c`, puis `remote <processeur GDS-II> g300mire`, et noter la fréquence VSYNC affichée. Vérifier d'abord que Helios ne gère que 2 Mo sur ce nœud.
+2. **Décrire l'écran :**
+   - la bordure gauche est-elle visible ?
+   - les coins sont-ils rouge en haut à gauche, vert en haut à droite, bleu en bas à gauche, jaune en bas à droite ?
+   - la petite bande sous les rampes est-elle rouge, vert, bleu, blanc dans cet ordre ?
+3. **Si la bordure gauche manque :** relancer avec `-r vga35`.
+4. **Tester le double buffering :** lancer `g300mire -r -d 4`. La page 2, avec ses barres inversées et un carré rouge, doit apparaître entière et calée.
+5. **Indiquer le G300 de la carte :** révision A ou B (inscription sur la puce, ou cavalier J8).
+
+
+## 17. Retour de l'ami sur la mire et le NCM (2026-12-11)
+
+- **`saconfig -u` / ConfigIn** : déjà essayé à l'époque, « ça ne donnait rien ». La piste de la section 14.4 est donc à considérer comme épuisée, sauf si l'on retrouve la commande exacte et la sortie obtenue.
+- **Binaire NCM** : il confirme que `NCM4M32.BIN` (IM4M32) est le bon, et non `NCM8M32.BIN`. Il avait déjà changé les transputers des NCU pour voir si le problème venait de là.
+- **Port DOOM de Gemini** : il pensait l'avoir retiré. On l'ignore.
+- **« Pourquoi partir du pilote G300 et pas de newgds2 ? »**
+  - Les adresses de la mire viennent du **manuel GDS-II** (section 16), pas de `newg300.c`.
+  - `newg300.c` n'a servi qu'à l'ordre d'écriture des registres et au format de la CLUT : c'est le seul pilote dont on ait le **source**.
+  - `newgds2.d` n'existe qu'en binaire. Le désassemblage montre :
+    - aucune adresse matérielle en constante : elles viennent de sa configuration (mot-clé `VRAM_BASE`) ;
+    - ses valeurs par défaut (1024×768, `MEM_INI` 494 + `TR_DEL` 18 = 512) sont en adressage linéaire, comme la mire.
+  - Pour l'ordre des registres et la CLUT, il est donc cohérent avec la mire. Il ne contredit rien.
+
+### 17.1 Suite (2026-12-12) : NCM 3.0 confirmé, 2 NCU de 96 canaux
+
+- **`saconfig -l 3 -u 1 -f mypipe.dsc`** : déjà testé. Le NCM de l'ami est en **version 3.0** et répond que l'option n'est pas supportée (ConfigIn utilisateur = NCM ≥ 4.0). **Piste `saconfig -u` close.**
+- Les binaires de l'archive ne permettent pas d'en trouver un plus récent :
+  - tous portent « Copyright (C) 1990, Parsytec » ;
+  - leur numéro de version est affiché à l'exécution, et n'apparaît donc pas dans les chaînes du binaire.
+  - Il faudrait un NCM 4.x (Parix ≥ 1.2 d'origine ?) pour un NCU à T414 (`NCM4M32`).
+- **MTOOL fonctionne et propose 2 × 96 UniLinks**, une série par NCU. C'est cohérent avec la section 2 : sur les machines de plus de 16 processeurs, une NCU gère les liens pairs et l'autre les liens impairs. Une configuration complète à la main, c'est donc jusqu'à **192 canaux** à saisir.
+- **Nouvelle piste trouvée dans `NCM4M32.BIN`** : le moniteur interactif du NCM 3.0 a un menu
+  - « Connect channels / Disconnect channels / Show NCU status / Reset all NCUs / Display channel usage … » (touches `CDSPRNUVXAFZYBGOQ`) ;
+  - en connexion manuelle, il demande « Enter NCU number (-1 terminates) » puis les numéros de canaux ;
+  - il signale ses erreurs : « Some channels are used », « Timeout at C004 hardware », « NCU pipe communication error », « Channel number invalid ».
+  - **Conséquence :** au lieu de rétro-ingénierer le protocole ConfigIn, on peut **piloter ce menu automatiquement**. L'outil enverrait les frappes `C`, le numéro de NCU, puis les paires de canaux, depuis une description de topologie. C'est exactement ce que fait l'opérateur dans Multitool, mais scripté.
+  - **Reste à établir :** comment Multitool (`NCMCTRLM.CEX`) parle au NCM sur le lien 3, en terminal brut ou en protocole iserver. Une capture ou un désassemblage de `NCMCTRLM.CEX` le dira.
+- **À demander à l'ami :**
+  1. Une copie d'écran, ou une description précise, de la saisie d'une connexion dans MTOOL : ce qu'on tape exactement pour un canal.
+  2. Ce qu'affichent « Show NCU status » (`S`) et « Display channel usage » (`U`) après une configuration faite à la main.
+  3. La correspondance entre les 2 × 96 numéros de MTOOL et les liens réels : quel numéro pour le lien 2 de T32, par exemple. Elle est peut-être dans les fichiers `.MAP`.
+
+### 17.2 Désassemblage de `NCMCTRLM.CEX` (2026-12-12)
+
+Fichiers : `~/ref/analyse/ncmctrlm/NCMCTRLM.dis` sur le serveur (désassemblage depuis 0x50, avec `tools/tdis/tdis.py`) et `NCMCTRLM.strings`. Le `.CEX` est un programme occam 2 compilé par le compilateur INMOS du 10 mars 1988 : un en-tête TDS de 0x50 octets, puis le code. Les copies MC16, MC32 et NCMMTOOL sont identiques.
+
+**Ce qu'est le programme.** Ses chaînes le disent : « NCM.control (vers. 3.0) : Loader for the Network Configuration Manager » et « NCM.init : System Interface to the Network Configuration Manager ». Son menu :
+- `<L>` Load Network Configuration Manager (via link …) ;
+- `<M>` Start NCM monitor ;
+- `<S>` Setup load link ;
+- `<Q>` Quit.
+
+**`L` : le chargement.** Il lit le code du NCM dans un *fold* TDS (« fold type is not CODE PROGRAM »…) et l'envoie par le lien choisi. Il fait ensuite un « startup handshake » et interroge le type de processeur des NCU (T414/T425/T800/T805, refus du code T4 sur T800). Il propose enfin un « processor check ». `boot_ncm` fait déjà ce travail chez l'ami : inutile de le refaire.
+
+**`M` : le moniteur. C'est la partie utile.** Le moniteur interactif du NCM (menu `CDSPRNUVXAFZYBGOQ`) tourne **sur le NCU**. `NCMCTRLM` ne fait que relayer un terminal sur un lien physique : canal de sortie `mint + 4·n`, d'entrée `mint + 4·(n+4)`.
+- **Contact** : il envoie une touche avec 1 s de délai (timer en basse priorité, 15625 ticks). En cas d'échec : « Cannot come into contact with the NCM via link ».
+- **Clavier → NCM** : chaque touche part en **entier de 32 bits** (`outword`, petit-boutiste) sur le lien. Pour quitter, il envoie 15.
+- **NCM → écran** : un **flux terminal INMOS** (protocole « screen stream » `tt.*` de TDS), décodé octet de tag par octet de tag :
+
+| Tag | Suite | Sens probable (protocole tt.* INMOS) |
+|---|---|---|
+| 0-4, 7, 9-13, 16, 20-22 | rien | reset, curseur haut/bas/gauche/droite, effacements, bip… |
+| 5 | 2 entiers (32 bits) | goto x, y |
+| 8 | 1 entier n, puis n octets (n ≤ 1025) | chaîne de caractères |
+| 18 | 1 octet | un caractère |
+| 19 | 1 entier | un entier |
+| 15 | rien | fin du flux (renvoyé sur un autre canal) |
+
+**Dialogue de connexion dans le NCM** (chaînes de `NCM4M32.BIN`) :
+- « Manual connection: Enter NCU number (-1 terminates) » ;
+- puis, au choix, « Enter channel number » ou « Slot number / Processor number / Link number » ;
+- réponses : « Connection at NCU n : completed. » ou « failed : Some channels are used / Timeout at C004 hardware / NCU pipe communication error / Channel number invalid » ;
+- l'affichage des connexions physiques est de la forme « 1 <> 95 : Channel 1 is connected bidirectional to 95 », `->` pour un sens unique.
+
+**Conséquence pour l'outil de configuration.** Pas besoin de ConfigIn ni de NCM 4.0. Un petit programme sur la B008 peut faire tout le travail :
+1. ouvrir le lien 3 vers le NCU, comme `NCMCTRLM` ;
+2. envoyer les touches en entiers de 32 bits : `C`, numéro de NCU, numéros de canaux…, `-1` ;
+3. lire le flux `tt.*` et repérer « completed. » ou « failed : … » dans les chaînes (tag 8).
+
+Ce programme peut être un outil Helios en C (`LinkIn`/`LinkOut` de `link.h`) ou un exécutable DOS sous iserver. Il génère les connexions depuis une description de la topologie, pour les 2 NCU × 96 canaux.
+
+**Reste à confirmer avec l'ami ou par essai :**
+- la séquence exacte de touches d'une connexion (validation par Entrée = 13 ? un ou deux numéros de canal ?) ;
+- la correspondance canal ↔ (slot, processeur, lien) ;
+- le délai de réponse.
+
+Une capture de MTOOL pendant une connexion (question 1 de 17.1) suffit pour la séquence.
+
+### 17.3 Correspondance canaux NCU ↔ nœuds (manuel MultiCluster-2, p. 44-54) (2026-12-12)
+
+L'ami précise :
+- `NCM4M32.BIN` (dans `config2`) a été récupéré de Parix, car il manquait dans ce MultiTool prévu pour un SuperCluster 64.
+- La correspondance est dans les pages 44-54 du manuel « MultiCluster-2 Installation, expansion and maintenance » (Rev 1.1, mai 1990).
+
+Ce `NCM4M32.BIN` porte les mêmes chaînes que `NCM8M32.BIN` et `NCM4S64.BIN`, dont le menu `CDSPRNUVXAFZYBGOQ` et le dialogue de connexion. Ce que 17.2 en a tiré reste donc valable.
+
+**Deux modules de configuration = les 2 NCU** (§4.2, fig. 4.2) :
+- Le **module pair** (*even level*) reçoit les liens **0 et 2** de chaque nœud.
+- Le **module impair** (*odd level*) reçoit les liens **1 et 3**.
+- Chaque module a 96 canaux : 0-63 pour les 32 nœuds (2 liens chacun), 64-95 pour l'extérieur.
+
+**Canaux internes** (fig. 4.2). La figure donne :
+
+| Nœud | N0 | N1 | N2 | N3 | … | N28 | N29 | N30 | N31 |
+|---|---|---|---|---|---|---|---|---|---|
+| canaux (pair : liens 0/2 ; impair : liens 1/3) | 0, 2 | 16, 18 | 32, 34 | 48, 50 | … | 13, 15 | 29, 31 | 45, 47 | 61, 63 |
+
+Les mêmes numéros servent sur les deux modules ; le lien 0 ou 1 donne le premier canal, le lien 2 ou 3 le second (+2). Hypothèse cohérente avec ces dix valeurs, avec N = 4·slot + processeur (une carte de 4 T800 par slot, 8 slots) :
+
+  canal = 16·processeur + g(slot) + 2·(lien div 2), avec g = 0, 1, 4, 5, 8, 9, 12, 13 pour les slots 0-7.
+
+Seuls g(0) = 0 et g(7) = 13 sont lus sur la figure ; l'ordre des slots 1-6 est déduit, à vérifier. Le NCM accepte aussi « Slot number / Processor number / Link number » : il fait alors ce calcul lui-même, et on n'a pas besoin de la formule.
+
+**Canaux externes** (table 4.1, modèle 32 entièrement reconfigurable) :
+
+| Prise | Module pair | Prise | Module impair |
+|---|---|---|---|
+| StExE1 | 64-71 → panneau arrière, prises utilisateur (LNK-10, fig. 4.5) | StExO1 | 64-71 |
+| StExE3 | 72-79 → carte basse, usages spéciaux | StExO3 | 72-79 |
+| StExE2 | 80-87 | StExO2 | 80-87 → section d'extension haute |
+| StExE4 | 88-95 | StExO4 | 88-95 → section d'extension basse |
+
+Sur un modèle à reconfiguration partielle, StExE2/E4 et StExO2-O4 sont libres. Les 2 NCU de l'ami indiquent le modèle entièrement reconfigurable.
+
+**Section d'extension** (fig. 4.6), via le module impair. Pour chaque section : L0-L3 → MSC L0-L3, L4-L7 → **GDS/TFG L0-L3**. Avec la table 4.1 :
+- section haute : MSC = impair 80-83, **GDS-II = impair 84-87** ;
+- section basse : MSC = impair 88-91, GDS/TFG = impair 92-95.
+
+L'étiquette de la prise haute est corrigée à la main sur le scan (« StExE? → 2 ») et la basse porte « StExE4 », sans doute une coquille pour StExO4. **À confirmer** dans quelle section est la GDS-II de l'ami, avec l'écran « Display channel usage » (U).
+
+**Conséquences pour DOOM :**
+- Le lien hôte (B008 → racine) arrive par une prise utilisateur, donc **module pair, canaux 64-71**, sur un lien 0 ou 2 d'un nœud.
+- La GDS-II est sur le **module impair** : un nœud ne peut lui être relié que par son **lien 1 ou 3**. Exemple : nœud N0, lien 1 (canal impair 0) ↔ GDS L0 (canal impair 84), connexion bidirectionnelle sur le NCU impair.
+- Le pipeline « hôte → nœud de jeu → … → GDS » doit donc entrer par un lien pair et sortir vers la GDS par un lien impair. C'est compatible avec la topologie à 3 nœuds du port.
+- Les connexions nœud ↔ nœud ne se font qu'à l'intérieur d'un même module : un lien pair avec un lien pair, un lien impair avec un lien impair. Un lien 0 ne peut pas joindre un lien 1. C'est une contrainte pour le générateur de configuration.

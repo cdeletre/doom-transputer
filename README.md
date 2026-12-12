@@ -63,7 +63,7 @@ Options de `doom_pc` :
 - Les 3 démos jouent jusqu'au bout. Le rendu réparti est **identique au bit près** à la référence : 0 image différente sur 11 119, avec 2, 3, 4, 8 et 16 nœuds et des bandes inégales.
 - Avec 3 nœuds, chaque lien transporte environ 43 Ko par image, soit 1,27 Mo/s à 30 fps (71 % d'un lien à 1,8 Mo/s).
 - La zone mémoire minimale qui fait passer les 3 démos est de 896 Ko (build PC 64 bits).
-- Mesures détaillées, limites et risques : `DOOM-transputer-port-notes.md`, section 11.
+- Mesures détaillées, limites et risques : `docs/DOOM-transputer-port-notes.md`, section 11.
 
 Options ajoutées depuis :
 

@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(make:*)",
+      "Bash(gcc:*)",
+      "Bash(clang:*)",
+      "Bash(python3 tools/tdis/tdis.py:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(diff:*)",
+      "Bash(pdftoppm:*)",
+      "Bash(pdftotext:*)",
+      "Read(~/ref/**)"
+    ],
+    "deny": [
+      "Bash(git push:*)",
+      "Read(~/.ssh/**)"
+    ]
+  }
+}

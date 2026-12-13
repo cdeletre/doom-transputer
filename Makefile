@@ -106,10 +106,15 @@ check-align:
 check-mire:
 	$(MAKE) -C tools/g300mire check
 
+# ncmcfg : lecture .dsc et protocole NCM (tests du coeur portable)
+check-ncmcfg:
+	$(MAKE) -C tools/ncmcfg check
+
 clean:
 	rm -rf build build32 build_uc build_al
 	$(MAKE) -C tools/g300mire clean
+	$(MAKE) -C tools/ncmcfg clean
 
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
-.PHONY: all check-c89 check-uchar check-align check-mire test clean
+.PHONY: all check-c89 check-uchar check-align check-mire check-ncmcfg test clean

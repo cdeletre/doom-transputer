@@ -25,6 +25,11 @@ void t_route_exact_refus(void);
 void t_route_triangle_double(void);
 void t_route_special(void);
 void t_route_aleatoire(void);
+void t_proto_open(void);
+void t_proto_sequence(void);
+void t_proto_octets(void);
+void t_proto_nack(void);
+void t_proto_timeout(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -51,6 +56,11 @@ int main(void)
     RUN(t_route_triangle_double);
     RUN(t_route_special);
     RUN(t_route_aleatoire);
+    RUN(t_proto_open);
+    RUN(t_proto_sequence);
+    RUN(t_proto_octets);
+    RUN(t_proto_nack);
+    RUN(t_proto_timeout);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

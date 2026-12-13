@@ -1645,3 +1645,27 @@ Fichiers hors dépôt : `~/ref/analyse/helios13/pa_c/` (index des désassemblage
   - le sens exact des valeurs écrites (1 = reset actif ?) et l'unité des attentes ;
   - si le reset du sous-système de la B008 atteint effectivement le T212 du NCU ;
   - le rôle du « pin » : un attribut `pin=` sinon le nom numérique du processeur (« processor %s has pin %d »), à lire dans la fonction en 0xe30.
+
+#### 18.11.2 Carte de test `tools/helios-rm/b008mc2.rm` (2026-12-13)
+
+Sert à tester `pa_c.d` depuis la B008, avec l'option `inmos`. Copie envoyée à l'ami dans `~/sharing`.
+
+**Ce qui fixe le contenu de la carte** (lu dans le désassemblage) :
+- **Options :** `pa_c.d` sépare ses options par espace, tabulation, `,` ou `:`. L'option `debug` met le champ 16 à 1, `inmos` met le champ 13 à 0.
+- **Numéro NCM (« pin ») de chaque processeur** (fonction en 0xe30) :
+  - processeurs d'E/S exclus ;
+  - racine = -1 ;
+  - nom de 4 caractères finissant par `00` (`1100` …) → ce nombre (processeur spécial) ;
+  - sinon, attribut `pin=` s'il existe ;
+  - sinon, **compteur 1, 2, 3… dans l'ordre d'écriture**.
+
+**Contenu de la carte :**
+- La partie B008 reprend `B008SCSI.RM`. Les TRAM y sont renommés `b01`-`b03`, pour ne pas entrer en conflit avec les noms des processeurs du MC2.
+- Un sous-bloc `Reset pa_ra.d` + `Configure { driver; debug inmos MC2/32-2; pa_c.d }` contient 4 nœuds `01`-`04`, en graphe complet comme dans `etc/temp.rm`.
+
+**Hypothèses non vérifiées :**
+- le lien 3 du T805 racine va à l'entrée utilisateur du MC2 ;
+- `rmgen` accepte les espaces dans le champ d'options ;
+- `pa_ra.d` sait démarrer `01` depuis une racine INMOS.
+
+Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pour `01`, ce sera le prochain point de blocage.

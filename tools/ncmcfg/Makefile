@@ -5,14 +5,14 @@ CC     ?= cc
 CFLAGS ?= -std=c89 -pedantic -Wall -Wextra -Werror -O2
 OUT    := build
 
-CORE   := dsc.c chan.c
-TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c
+CORE   := dsc.c chan.c route.c
+TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c
 
 .PHONY: all check clean
 
 all: $(OUT)/test_ncmcfg
 
-$(OUT)/test_ncmcfg: $(CORE) $(TESTS) dsc.h chan.h tests/test_main.h
+$(OUT)/test_ncmcfg: $(CORE) $(TESTS) dsc.h chan.h route.h tests/test_main.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(TESTS)
 

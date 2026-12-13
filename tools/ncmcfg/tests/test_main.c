@@ -17,6 +17,13 @@ void t_chan_special(void);
 void t_chan_user(void);
 void t_chan_hors_mc32(void);
 void t_chan_injectif(void);
+void t_route_pipe_inchange(void);
+void t_route_pair_impair(void);
+void t_route_anneau4(void);
+void t_route_hote_pair(void);
+void t_route_exact_refus(void);
+void t_route_triangle_double(void);
+void t_route_special(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -35,6 +42,13 @@ int main(void)
     RUN(t_chan_user);
     RUN(t_chan_hors_mc32);
     RUN(t_chan_injectif);
+    RUN(t_route_pipe_inchange);
+    RUN(t_route_pair_impair);
+    RUN(t_route_anneau4);
+    RUN(t_route_hote_pair);
+    RUN(t_route_exact_refus);
+    RUN(t_route_triangle_double);
+    RUN(t_route_special);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

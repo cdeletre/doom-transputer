@@ -17,6 +17,7 @@ static void push_word(fakencm *f, long v)
 {
     unsigned long u = (unsigned long)v;
     int i;
+    if (f->qlen + 4 > (int)sizeof f->q) { f->violations++; return; }
     for (i = 0; i < 4; i++)
         f->q[f->qlen++] = (unsigned char)((u >> (8 * i)) & 0xFFUL);
 }
@@ -37,10 +38,15 @@ static void word(fakencm *f, long v)
             push_word(f, f->version_major);
             push_word(f, f->version_minor);
             f->state = S_CMD;
-        }
+        } else f->violations++;
         break;
     case S_CMD:
         if (f->nack_code != 0 && v == f->nack_code) {
+            push_word(f, -1L);
+            break;
+        }
+        if (v != 11L && v != 14L && v != 17L && v != 99L) {
+            f->violations++;
             push_word(f, -1L);
             break;
         }
@@ -64,12 +70,13 @@ static void word(fakencm *f, long v)
             f->conn[f->nconn].a = f->cur_a;
             f->conn[f->nconn].b = (int)v;
             f->nconn++;
-        }
+        } else f->violations++;
         f->state = S_C_NCU;
         break;
     case S_ALLOC:
         if (v < 0) f->state = S_CMD;
         else if (f->nalloc < 64) f->alloc[f->nalloc++] = (int)v;
+        else f->violations++;
         break;
     }
 }
@@ -99,4 +106,10 @@ int fakencm_take(fakencm *f, unsigned char *b, int n)
     for (i = 0; i < n; i++) b[i] = f->q[f->qpos++];
     if (f->qpos == f->qlen) f->qpos = f->qlen = 0;
     return 0;
+}
+
+int fakencm_clean(const fakencm *f)
+{
+    return f->violations == 0 && f->state == S_CMD && f->wlen == 0
+        && f->qpos == f->qlen;
 }

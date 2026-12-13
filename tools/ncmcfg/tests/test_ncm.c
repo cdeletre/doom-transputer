@@ -10,6 +10,7 @@ void t_proto_open(void)
     link_sim_init(&l, &f);
     CHECK(ncm_open(&l, 1000L, &x, &y) == NCM_OK);
     CHECK(x == 3 && y == 0);
+    CHECK(fakencm_clean(&f));
 }
 
 void t_proto_sequence(void)
@@ -37,6 +38,7 @@ void t_proto_sequence(void)
     CHECK(f.nalloc == 3 && f.alloc[0] == 0 && f.alloc[1] == 1
           && f.alloc[2] == 2);
     CHECK(f.closed == 1);
+    CHECK(fakencm_clean(&f));
 }
 
 /* lien qui enregistre le flux brut */
@@ -83,6 +85,7 @@ void t_proto_nack(void)
     /* retour a "attente de commande" : la fermeture passe */
     CHECK(ncm_close(&l) == NCM_OK);
     CHECK(f.closed == 1);
+    CHECK(fakencm_clean(&f));  /* rien envoye apres le refus */
 }
 
 void t_proto_timeout(void)
@@ -92,5 +95,101 @@ void t_proto_timeout(void)
     f.mute_after = 4;
     link_sim_init(&l, &f);
     CHECK(ncm_open(&l, 1000L, &x, &y) == NCM_ETIMEOUT);
-    CHECK(strlen(ncm_strerror(NCM_ETIMEOUT)) > 0);
+    CHECK(strcmp(ncm_strerror(NCM_ETIMEOUT), "pas de reponse du NCM") == 0);
+}
+
+/* silence au milieu d'une commande, apres un open reussi */
+static int muet(int cmd, int mute)
+{
+    fakencm f; ncm_link l; long x, y; ncm_conn c; int p = 7;
+    c.ncu = 0; c.a = 1; c.b = 2;
+    fakencm_init(&f);
+    f.mute_after = mute;
+    link_sim_init(&l, &f);
+    if (ncm_open(&l, 1000L, &x, &y) != NCM_OK) return -100;
+    switch (cmd) {
+    case 0: return ncm_reset_all(&l);
+    case 1: return ncm_connect(&l, &c, 1);
+    case 2: return ncm_alloc(&l, &p, 1);
+    }
+    return ncm_close(&l);
+}
+
+void t_proto_timeout_milieu(void)
+{
+    CHECK(muet(0, 8) == NCM_ETIMEOUT);   /* code 14 recu, pas d'ack */
+    CHECK(muet(1, 8) == NCM_ETIMEOUT);
+    CHECK(muet(2, 8) == NCM_ETIMEOUT);
+    CHECK(muet(3, 8) == NCM_ETIMEOUT);
+}
+
+void t_proto_close_ack(void)
+{
+    fakencm f; ncm_link l; long x, y;
+    fakencm_init(&f);
+    f.nack_code = 99;
+    link_sim_init(&l, &f);
+    CHECK(ncm_open(&l, 1000L, &x, &y) == NCM_OK);
+    CHECK(ncm_close(&l) == NCM_ENACK);
+}
+
+/* lien a acks scriptes : flux brut independant du decodage du faux NCM */
+typedef struct { unsigned char buf[128]; int n; unsigned char ans[32]; int na, pa; long t; } srec;
+static int srec_out(ncm_link *l, const unsigned char *b, int n)
+{
+    srec *r = (srec *)l->priv;
+    if (r->n + n > (int)sizeof r->buf) return -1;
+    memcpy(r->buf + r->n, b, (size_t)n);
+    r->n += n;
+    return 0;
+}
+static int srec_in(ncm_link *l, unsigned char *b, int n, long t)
+{
+    srec *r = (srec *)l->priv;
+    r->t = t;
+    if (r->na - r->pa < n) return -2;
+    memcpy(b, r->ans + r->pa, (size_t)n);
+    r->pa += n;
+    return 0;
+}
+
+void t_proto_flux_brut(void)
+{
+    static const unsigned char att_conn[] = {
+        0x0B,0,0,0,  1,0,0,0,
+        0x2C,0x01,0,0,  0x2D,0x01,0,0,  2,0,0,0,
+        0x90,0x01,0,0,  0x91,0x01,0,0,  0xFF,0xFF,0xFF,0xFF };
+    static const unsigned char att_alloc[] = {
+        0x11,0,0,0,  0x2C,0x01,0,0,  0xE8,0x03,0,0,  0xFF,0xFF,0xFF,0xFF };
+    srec r; ncm_link l; ncm_conn c[2]; int p[2]; long x, y;
+    memset(&r, 0, sizeof r);
+    l.out = srec_out; l.in = srec_in; l.priv = &r;
+    /* reponse d'open : 3, 0 ; puis acks 0 */
+    r.ans[0] = 3; r.na = 8;
+    CHECK(ncm_open(&l, 777L, &x, &y) == NCM_OK);
+    CHECK(x == 3 && y == 0);
+    r.n = 0; r.na += 4;
+    c[0].ncu = 1; c[0].a = 300; c[0].b = 301; 
+    c[1].ncu = 2; c[1].a = 400; c[1].b = 401;
+    CHECK(ncm_connect(&l, c, 2) == NCM_OK);
+    CHECK(r.t == 777L);
+    CHECK(r.n == (int)sizeof att_conn);
+    CHECK(memcmp(r.buf, att_conn, sizeof att_conn) == 0);
+    r.n = 0; r.na += 4;
+    p[0] = 300; p[1] = 1000;
+    CHECK(ncm_alloc(&l, p, 2) == NCM_OK);
+    CHECK(r.n == (int)sizeof att_alloc);
+    CHECK(memcmp(r.buf, att_alloc, sizeof att_alloc) == 0);
+}
+
+void t_proto_ack_negatif(void)
+{
+    srec r; ncm_link l;
+    memset(&r, 0, sizeof r);
+    l.out = srec_out; l.in = srec_in; l.priv = &r;
+    r.ans[0] = r.ans[1] = r.ans[2] = r.ans[3] = 0xFF; r.na = 4;
+    CHECK(ncm_reset_all(&l) == NCM_ENACK);
+    r.pa = 0;
+    r.ans[0] = 1; r.ans[1] = r.ans[2] = r.ans[3] = 0; r.na = 4;
+    CHECK(ncm_close(&l) == NCM_ENACK);
 }

@@ -30,6 +30,10 @@ void t_proto_sequence(void);
 void t_proto_octets(void);
 void t_proto_nack(void);
 void t_proto_timeout(void);
+void t_proto_timeout_milieu(void);
+void t_proto_close_ack(void);
+void t_proto_flux_brut(void);
+void t_proto_ack_negatif(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -61,6 +65,10 @@ int main(void)
     RUN(t_proto_octets);
     RUN(t_proto_nack);
     RUN(t_proto_timeout);
+    RUN(t_proto_timeout_milieu);
+    RUN(t_proto_close_ack);
+    RUN(t_proto_flux_brut);
+    RUN(t_proto_ack_negatif);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

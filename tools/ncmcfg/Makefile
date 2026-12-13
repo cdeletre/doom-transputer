@@ -18,11 +18,11 @@ DOSSRC := main.c $(CORE) link_dos.c
 
 all: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 
-$(OUT)/ncmcfg_sim: main.c $(CORE) $(SIM) dsc.h chan.h route.h link.h ncm.h fakencm.h plan.h
+$(OUT)/ncmcfg_sim: main.c $(CORE) $(SIM) dsc.h chan.h route.h ncmlink.h ncm.h fakencm.h plan.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -DNCMCFG_SIM -o $@ main.c $(CORE) $(SIM)
 
-$(OUT)/test_ncmcfg: $(CORE) $(SIM) $(TESTS) dsc.h chan.h route.h link.h ncm.h fakencm.h plan.h tests/test_main.h
+$(OUT)/test_ncmcfg: $(CORE) $(SIM) $(TESTS) dsc.h chan.h route.h ncmlink.h ncm.h fakencm.h plan.h tests/test_main.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(SIM) $(TESTS)
 
@@ -45,7 +45,7 @@ check: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 # bloquants (-we). Sortie : build/ncmcfg/ncmcfg.exe a la racine du depot.
 dos: $(DOSEXE)
 
-$(DOSEXE): $(DOSSRC) dsc.h chan.h route.h link.h ncm.h plan.h link_dos.h
+$(DOSEXE): $(DOSSRC) dsc.h chan.h route.h ncmlink.h ncm.h plan.h link_dos.h
 	@mkdir -p $(OUT)/dos $(dir $(DOSEXE))
 	WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h PATH=$(WATCOM)/binl64:$$PATH \
 	  wcl -q -bt=dos -ml -za -w4 -we -ox -fo=$(OUT)/dos/ -fe=$(DOSEXE) $(DOSSRC)

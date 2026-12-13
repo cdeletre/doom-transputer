@@ -14,7 +14,7 @@
 #include <helios.h>
 #include <link.h>
 #include <config.h>
-#include "link.h"
+#include "ncmlink.h"
 #include "link_hel.h"
 
 static word g_link;

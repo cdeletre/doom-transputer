@@ -4,7 +4,7 @@
 #ifndef NCMCFG_NCM_H
 #define NCMCFG_NCM_H
 
-#include "link.h"
+#include "ncmlink.h"
 
 #define NCM_OK       0
 #define NCM_ETIMEOUT (-1)   /* pas de reponse */

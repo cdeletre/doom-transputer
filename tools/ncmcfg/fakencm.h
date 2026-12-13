@@ -2,7 +2,7 @@
 #ifndef NCMCFG_FAKENCM_H
 #define NCMCFG_FAKENCM_H
 
-#include "link.h"
+#include "ncmlink.h"
 #include "ncm.h"
 
 typedef struct {

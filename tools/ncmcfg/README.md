@@ -21,7 +21,9 @@ ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse | -l lien] fichier.ds
   -l n    Helios : lien du transputer relié à ConfigIn (0)
 ```
 
-Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 NCM (pas de réponse, refus).
+Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 lien ou NCM (carte absente, pas de réponse, refus, version invalide).
+
+Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une version plausible autre que 3 donne seulement un avertissement.
 
 ## Les trois essais conseillés, dans l'ordre
 
@@ -39,9 +41,9 @@ make -C tools/ncmcfg dos     # -> build/ncmcfg/ncmcfg.exe
 
 `WATCOM` (défaut `~/opt/openwatcom`) désigne l'installation. Le code est compilé en C89 strict (`-za`), avertissements bloquants.
 
-La couche DOS (`link_dos.c`) parle au C012 de la carte hôte par scrutation (notes §18.9, guide IMS B008 tableau 7 p. 30) : données en `base+0` / `base+1`, état en `base+2` / `base+3` (bit 0). Au démarrage, elle écrit 0 dans `base+2` et `base+3` (interruptions coupées, comme `initC012`). Les délais sont mesurés avec `clock()` (pas de 55 ms). Si les deux registres d'état lisent `0xFF`, un avertissement signale une carte probablement absente.
+La couche DOS (`link_dos.c`) parle au C012 de la carte hôte par scrutation (notes §18.9, guide IMS B008 tableau 7 p. 30) : données en `base+0` / `base+1`, état en `base+2` / `base+3` (bit 0). Au démarrage, elle écrit 0 dans `base+2` et `base+3` (interruptions coupées, comme `initC012`). Les délais sont mesurés avec `clock()` (pas de 55 ms). Si les deux registres d'état lisent `0xFF` (bus sans carte), l'outil s'arrête : « aucune carte a l'adresse 0x... », code 2.
 
-Essai en émulateur : sous DOSBox 0.74 (sans carte), `ncmcfg.exe -n pipe3.dsc` donne exactement la même sortie que la version simulée. `-v` y lit `0xFF` (pas de C012) : ce cas n'est pas significatif.
+Essai en émulateur : sous DOSBox 0.74 (sans carte), `ncmcfg.exe -n pipe3.dsc` donne exactement la même sortie que la version simulée. `-v` y détecte l'absence de carte et sort avec le code 2.
 
 ## Version Helios
 
@@ -67,7 +69,8 @@ make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exe DOS
 - **GDS-II et processeurs spéciaux** (1100-1800) : la table de la p. 128 est en désaccord avec notes §17.3. On suit §18.5.
 - **Code 22** du protocole : non utilisé ; seul le code 17 réserve les processeurs.
 - Valeur de retour de `LinkIn` / `LinkOut` (0 = réussite) : déduite du listing 13, à confirmer sous Helios.
-- Bits 1-7 des registres d'état du C012 : non documentés ; l'avertissement « carte absente » suppose qu'ils lisent 0.
+- Bits 1-7 des registres d'état du C012 : non documentés ; la détection « carte absente » suppose qu'ils lisent 0 sur une vraie carte.
+- Sous Helios, délai et erreur de `LinkIn` ne se distinguent pas : en cas de « pas de reponse » douteux, réessayer avec un `-t` plus grand.
 
 ## Sources
 

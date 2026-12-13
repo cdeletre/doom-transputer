@@ -34,6 +34,10 @@ run t_main_t_texte 1 'delai' -t 5x $D/pipe3.dsc
 run t_main_t_manquant 1 'usage' $D/pipe3.dsc -t
 run t_main_hote_ncu 0 'NCU 1 :' -n -u 8 $D/pipe3.dsc
 run t_main_version 0 'NCM 3\.' -v
+run t_main_version_invalide 2 'reponse invalide' -V -1.-1 -v
+run t_main_version_invalide_envoi 2 'closed=1' -D -V -1.-1 $D/pipe3.dsc
+run t_main_version_4 0 'attention, NCM 3.0' -V 4.0 -v
+run t_main_version_4_envoi 0 'configuration envoyee' -V 4.0 $D/pipe3.dsc
 run t_main_delai 1 'delai' -t 0 $D/pipe3.dsc
 run t_main_option 1 'inconnue' -z $D/pipe3.dsc
 run t_main_absent 1 'ouvrir' /nonexistent.dsc

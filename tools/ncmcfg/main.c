@@ -22,6 +22,7 @@ static unsigned g_base = 0x150;   /* -b : notes 18.9, defaut INMOS */
 static int quiet = 0;
 #ifdef NCMCFG_SIM
 static int g_dump = 0;
+static long g_vmaj = 3, g_vmin = 0;   /* -V : version du faux NCM */
 #endif
 /* Gros objets en statique : la pile du DOS 16 bits est petite. */
 static dsc_net g_net;
@@ -51,10 +52,20 @@ static int num(const char *s, long lo, long hi, long *v)
     return 0;
 }
 
-static void check_major(long major)
+/* Version renvoyee par le NCM : 0 plausible (3 attendu, autre = simple
+ * avertissement, un NCM plus recent peut convenir), -1 invalide (octets
+ * 0xFF d'un bus sans carte, lien mort...) : fermeture tentee, sortie 2. */
+static int check_version(ncm_link *l, long major, long minor)
 {
+    if (major < 1 || major > 9 || minor < 0 || minor > 99) {
+        fprintf(stderr, "ncmcfg : reponse invalide du NCM (version %ld.%ld)\n",
+                major, minor);
+        ncm_close(l);
+        return -1;
+    }
     if (major != 3)
         fprintf(stderr, "ncmcfg : attention, NCM 3.0 attendu\n");
+    return 0;
 }
 
 /* Ouverture de la couche lien : simulation, Helios (-l) ou DOS (-b).
@@ -65,6 +76,8 @@ static int open_link(ncm_link *l, int mute, int nack)
     fakencm_init(&g_fake);
     if (mute) g_fake.mute_after = 0;
     g_fake.nack_code = nack;
+    g_fake.version_major = (int)g_vmaj;
+    g_fake.version_minor = (int)g_vmin;
     link_sim_init(l, &g_fake);
     return 0;
 #elif defined(__TRAN)
@@ -85,7 +98,7 @@ static void usage(void)
     fprintf(stderr,
         "usage : ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms]"
 #ifdef NCMCFG_SIM
-        " [-F] [-N code] [-D]"
+        " [-F] [-N code] [-D] [-V maj.min]"
 #elif defined(__TRAN)
         " [-l lien]"
 #elif defined(__DOS__)
@@ -135,6 +148,16 @@ int main(int argc, char **argv)
 #ifdef NCMCFG_SIM
             case 'F': mute = 1; break;
             case 'D': g_dump = 1; break;
+            case 'V':
+                {
+                    char *end;
+                    if (++i >= argc) { usage(); return 1; }
+                    g_vmaj = strtol(argv[i], &end, 10);
+                    if (*end != '.') { usage(); return 1; }
+                    g_vmin = strtol(end + 1, &end, 10);
+                    if (*end != '\0') { usage(); return 1; }
+                }
+                break;
             case 'N':
                 if (++i >= argc) { usage(); return 1; }
                 if (num(argv[i], 1, 1000, &v) != 0) {
@@ -201,11 +224,11 @@ int main(int argc, char **argv)
     }
 
     if (verOnly) {
-        if (open_link(&lk, mute, nack) != 0) return 1;
+        if (open_link(&lk, mute, nack) != 0) return 2;
         rc = ncm_open(&lk, timeout, &major, &minor);
         if (rc != NCM_OK) return fail_ncm("ouverture", rc);
+        if (check_version(&lk, major, minor) != 0) { dump_sim(); return 2; }
         printf("NCM %ld.%ld\n", major, minor);
-        check_major(major);
         ncm_close(&lk);
         dump_sim();
         return 0;
@@ -236,11 +259,11 @@ int main(int argc, char **argv)
     }
     if (!quiet) plan_print(stdout, &net, &plan);
 
-    if (open_link(&lk, mute, nack) != 0) return 1;
+    if (open_link(&lk, mute, nack) != 0) return 2;
     rc = ncm_open(&lk, timeout, &major, &minor);
     if (rc != NCM_OK) { dump_sim(); return fail_ncm("ouverture", rc); }
+    if (check_version(&lk, major, minor) != 0) { dump_sim(); return 2; }
     if (!quiet) printf("NCM %ld.%ld\n", major, minor);
-    check_major(major);
     if (!keep && (rc = ncm_reset_all(&lk)) != NCM_OK) {
         ncm_close(&lk);
         dump_sim();

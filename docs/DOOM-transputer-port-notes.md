@@ -1548,7 +1548,7 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
 
 1. Sous DOS ou Helios, ouvrir le mode non interactif (`#54494E49`) et lire la version renvoyée (3.0 attendu). C'est le premier test de l'outil, sans aucun risque.
 2. Avec le moniteur (`V`, `X`, `S`), relever l'usage des processeurs spéciaux et des canaux après une configuration faite à la main. Cela tranche le désaccord de 18.5 et la numérotation des emplacements.
-3. Le type renvoyé par NCM.init (T414 / T425 / T800) s'il le voit. (Adresses des cartes hôtes : voir 18.9 ; reste à savoir comment se règle la B004.)
+3. Le type renvoyé par NCM.init (T414 / T425 / T800) s'il le voit. (Adresses des cartes hôtes : réglé, voir 18.9.)
 4. Si possible, regarder à l'oscilloscope le fil de reset de la prise USER pendant un `hconfig` (hypothèse de 18.4).
 
 ### 18.9 Adresses d'E/S des cartes hôtes B004 et B008 (2026-12-13)
@@ -1587,6 +1587,6 @@ Autres réglages : IRQ 3 (SW3 ON) ou 5 (OFF) ; DMA par SW1/SW2 (canal 0 par déf
 - Le manuel ne donne **aucune adresse d'E/S ni aucun interrupteur d'adresse**. Le décodage est fait par un PAL 16L8 (IC22) à partir de AEN et A4-A9 (schéma p. 33). L'adresse est donc figée dans les équations du PAL, qui ne sont pas publiées.
 - Ce même schéma montre que A0-A1 choisissent l'un des 4 registres du lien (C002) ou des registres système (reset, analyse, erreur), et que les interruptions sortent sur **IRQ 6 ou 7**.
 - Le guide B008 (§2.5.1, p. 17) dit que son interface de scrutation est « complètement compatible » avec la B004. **Déduit :** même plan de registres (`0x150`-`0x153` pour le lien, `0x160` reset/erreur, `0x161` analyse), sans DMA ni registre d'interruption.
-- **À confirmer avec l'ami :** comment on change l'adresse de sa B004 (autre révision de la carte ? cavalier ? PAL reprogrammé ?), et quelles adresses sont possibles.
+- **Réponse de l'ami (2026-12-13) :** il ne modifie pas l'adresse de sa B004, qui est à `0x150`, l'adresse par défaut de tout le matériel INMOS. Il pensait seulement qu'elle était configurable. Il ne change l'adresse que sur la B008. Cela confirme la déduction ci-dessus.
 
 **Conséquence pour l'outil DOS :** une option `-b <adresse>` (défaut `0x150`), avec reset à `base+0x10` et analyse à `base+0x11`, comme `TDS2 -l #<adresse>` (§3.1.1). Pas de DMA ni d'interruption au début : la scrutation suffit pour la configuration.

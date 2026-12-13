@@ -1,5 +1,5 @@
 # ncmcfg : configuration du reseau d'un MultiCluster-2 par le NCM.
-# Tests du coeur portable (C89) ; voir README pour les versions DOS/Helios.
+# Tests du coeur portable (C89) .
 
 CC     ?= cc
 CFLAGS ?= -std=c89 -pedantic -Wall -Wextra -Werror -O2

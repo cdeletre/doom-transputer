@@ -1,12 +1,12 @@
-# Topologie speciale avec processeurs logiques 1200 et 1300
-# ecrite pour ncmcfg
+# Topologie de test avec deux processeurs logiques speciaux (1200, 1300)
+# ecrite pour ncmcfg, distincte des fichiers de l ami
 PROCESSOR 0 10000
 PROCESSOR 1 0
 PROCESSOR 2 1
 PROCESSOR 3 1200
 PROCESSOR 4 1300
-LINK 10000 2, 0 0
+LINK 10000 0, 0 0
 LINK 0 2, 1 0
-LINK 0 1, 1200 2
-LINK 1 1, 1200 1
-LINK 1300 2, 1200 3
+LINK 0 3, 1200 0
+LINK 1 3, 1300 1
+LINK 1200 2, 1300 0

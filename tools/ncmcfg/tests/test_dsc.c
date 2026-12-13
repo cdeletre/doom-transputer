@@ -61,9 +61,10 @@ void t_dsc_special(void)
     CHECK(n.nproc == 5);
     CHECK(n.nlink == 5);
     CHECK(n.proc[3].logical == 1200 && n.proc[4].logical == 1300);
-    CHECK(n.link[2].pa == 0 && n.link[2].la == 1
-          && n.link[2].pb == 1200 && n.link[2].lb == 2);
-    CHECK(n.link[4].pa == 1300 && n.link[4].pb == 1200 && n.link[4].lb == 3);
+    CHECK(n.link[2].pa == 0 && n.link[2].la == 3
+          && n.link[2].pb == 1200 && n.link[2].lb == 0);
+    CHECK(n.link[4].pa == 1200 && n.link[4].la == 2
+          && n.link[4].pb == 1300 && n.link[4].lb == 0);
 }
 
 void t_dsc_crlf(void)
@@ -102,6 +103,17 @@ void t_dsc_proc_inconnu(void)
         "LINK 0 2, 7 0\n", &n, err, sizeof err);
     CHECK(r == 5);
     CHECK(strstr(err, "7") != NULL);
+}
+
+void t_dsc_trop_grand(void)
+{
+    dsc_net n;
+    char err[100];
+    int r = lire_chaine(
+        "# c1\n# c2\n"
+        "PROCESSOR 0 10000\nPROCESSOR 5 40000\n", &n, err, sizeof err);
+    CHECK(r == 4);
+    CHECK(err[0] != '\0');
 }
 
 void t_dsc_lien_4(void)

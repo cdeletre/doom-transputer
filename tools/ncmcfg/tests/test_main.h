@@ -2,6 +2,8 @@
 #ifndef TEST_MAIN_H
 #define TEST_MAIN_H
 
+#include <stdio.h>
+
 extern int t_checks;
 extern int t_fails;
 

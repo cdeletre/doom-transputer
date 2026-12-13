@@ -33,7 +33,7 @@ static int entiers(const char *s, long *v, int max)
         v[k] = strtol(s, &fin, 10);
         if (fin == s || (*fin != '\0' && *fin != ' ' && *fin != '\t'
                          && *fin != ',')) return -1;
-        if (v[k] < 0 || v[k] > 99999L) return -1;
+        if (v[k] < 0 || v[k] > 10000L) return -1;
         k++;
         s = fin;
     }
@@ -74,12 +74,17 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
         char *p;
         int len = (int)strlen(ligne);
         no++;
+        if (no <= 2) {                      /* 2 lignes de commentaire */
+            while (len > 0 && ligne[len - 1] != '\n' && !feof(f)
+                   && fgets(ligne, (int)sizeof ligne, f) != NULL)
+                len = (int)strlen(ligne);
+            continue;
+        }
         if (len > 0 && ligne[len - 1] != '\n' && !feof(f)) {
             erreur(err, errlen, "ligne %d trop longue (%d car. max)",
                    no, LIGNE_MAX - 1);
             return no;
         }
-        if (no <= 2) continue;              /* 2 lignes de commentaire */
         for (p = ligne; *p != '\0'; p++)    /* CR, fin de ligne = blanc */
             if (*p == '\r' || *p == '\n') *p = ' ';
         p = ligne;
@@ -167,6 +172,13 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
             erreur(err, errlen, "ligne %d : mot-cle inconnu (PROCESSOR ou LINK attendu)", no, 0);
             return no;
         }
+    }
+    if (ferror(f)) {
+        if (errlen > 0) {
+            strncpy(err, "erreur de lecture du fichier", (size_t)(errlen - 1));
+            err[errlen - 1] = '\0';
+        }
+        return -1;
     }
     return 0;
 }

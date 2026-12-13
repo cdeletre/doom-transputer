@@ -118,3 +118,14 @@ clean:
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
 .PHONY: all check-c89 check-uchar check-align check-mire check-ncmcfg test clean
+
+# Documents MC2 en PostScript (groff) et PDF (mdpdf), dans build/docs/
+DOCS_MC2 = MC2-boot-config manuel-outils-MC2-helios131
+docs:
+	@mkdir -p build/docs
+	@for d in $(DOCS_MC2); do \
+	  python3 -I tools/mdpdf/md2ms.py docs/$$d.md > build/docs/$$d.ms && \
+	  groff -Kutf8 -t -Tps -dpaper=a4 -P-pa4 build/docs/$$d.ms > build/docs/$$d.ps && \
+	  python3 -I tools/mdpdf/mdpdf.py docs/$$d.md build/docs/$$d.pdf && \
+	  echo "build/docs/$$d.ps build/docs/$$d.pdf"; done
+.PHONY: docs

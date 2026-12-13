@@ -28,9 +28,11 @@ Lire au minimum : §0 (verdict), §10 (réponses de l'ami), §12.2 (topologie), 
 | `tests/` | Tests unitaires |
 | `tools/g300mire/` | Mire de test G300 pour la vraie GDS-II (**licence MIT**, voir son README) |
 | `tools/ncmcfg/` | Configuration du réseau MC2/32 par ConfigIn depuis un `.dsc` (**licence MIT**, DOS et Helios, voir son README) |
-| `tools/tdis/` | `tdis.py` : désassembleur transputer minimal (`python3 tdis.py fichier [début] [fin]`) |
+| `tools/tdis/` | `tdis.py` : désassembleur transputer minimal (`python3 tdis.py fichier [début] [fin]`) ; `hannot.py` : nomme les appels de bibliothèque Helios et les chaînes |
+| `tools/helios-rm/` | Resource maps Helios de test pour le MC2 (`b008mc2.rm`) |
+| `tools/mdpdf/` | `md2ms.py` (Markdown → groff → PostScript) et `mdpdf.py` (Markdown → PDF), bibliothèque standard seulement |
 | `upstream/` | Source linuxdoom-1.10 intacte (référence) |
-| `docs/` | Notes de portage |
+| `docs/` | Notes de portage ; `MC2-boot-config.md` (pistes de boot et de configuration du MC2) ; `manuel-outils-MC2-helios131.md` (manuel des outils Parsytec sous Helios 1.31) |
 
 Documentation **hors dépôt** (droits de tiers, ne jamais committer) : `~/ref/` — manuels Parsytec scannés
 (GDS-II, MultiCluster-2, MTM-2, MultiTool Server), fichiers de l'ami, archive NCM extraite, en-têtes Helios,
@@ -47,6 +49,7 @@ make check-c89       # cœur + gds en -std=c89 -pedantic, gcc ET clang
 make check-uchar     # 3 démos identiques avec char non signé
 make check-align     # aucun accès non aligné (UBSan), démos + cartes E1
 make check-mire      # mire G300 : contraintes du manuel et ordre des registres (G300 simulé)
+make docs            # docs MC2 en .ps et .pdf dans build/docs/
 make check-ncmcfg    # ncmcfg : tests du coeur, faux NCM, syntaxe Helios, build/ncmcfg/ncmcfg.exe (OpenWatcom)
 ```
 

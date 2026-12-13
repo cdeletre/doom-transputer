@@ -1622,7 +1622,7 @@ Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract
 
 #### 18.11.1 Désassemblage de `pa_c.d` (2026-12-13)
 
-Fichiers hors dépôt : `~/ref/analyse/pa_c/` (`pa_c.dis` annoté, `strings.txt`), produits par `tools/tdis/tdis.py`.
+Fichiers hors dépôt : `~/ref/analyse/helios13/pa_c/` (index des désassemblages Helios : `~/ref/analyse/helios13/README.md`) (`pa_c.dis` annoté, `strings.txt`), produits par `tools/tdis/tdis.py`.
 - Le code charge l'adresse de ses chaînes une fois par fonction (`ldc ; ldpi`), puis les atteint par `ldnlp n`, soit adresse + 4n.
 - Les appels de bibliothèque passent par des souches `ldl 1; ldnl 0; ldnl <module>; ldnl <n>; gcall`. Le module 24 est `RmLib` : n° 71 = `RmCountLinks`, n° 72 = `RmFollowLink`. Le module 4 est `Util` : n° 18 est utilisé comme comparaison de chaînes.
 

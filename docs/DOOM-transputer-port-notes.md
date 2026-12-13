@@ -1669,3 +1669,35 @@ Sert à tester `pa_c.d` depuis la B008, avec l'option `inmos`. Copie envoyée à
 - `pa_ra.d` sait démarrer `01` depuis une racine INMOS.
 
 Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pour `01`, ce sera le prochain point de blocage.
+
+#### 18.11.3 Comment `pa_ra.d` démarre `01`, et le câblage de l'ami (2026-12-13)
+
+**Ce que l'ami nous a appris :**
+- Il a toujours essayé avec la **B004**, jamais avec la B008. Le reset partait de **DownNotReset**, comme l'indique l'annexe de la doc du MC2.
+- Sur la B008, il pense passer par **SubSystemNotReset**, pour ne pas réinitialiser les autres TRAM.
+- Il utilise un convertisseur lien INMOS → UniLink décrit dans `par-cable2.pdf` (LNK-CONV-4, p. 22-24). Ce boîtier transporte LinkIn, LinkOut, ResetIn et ResetOut, **pas Analyse**.
+- `par-cable2.pdf` et son texte sont dans `~/ref/manuels/`. Les schémas sont illisibles en OCR.
+
+**Désassemblage de `pa_ra.d`** (v1.02, `~/ref/analyse/helios13/pa_ra/`) :
+- Aucun accès matériel : ni `0xC0`, ni le port de sous-système. Le pilote reçoit un code de demande, de 1 à 6, et appelle la fonction correspondante.
+- **Reset d'un processeur P :**
+  1. On parcourt les liens de P (`RmCountLinks` / `RmFollowLink`) pour trouver un voisin Q déjà actif (indicateur d'état 0x100) et autorisé (rappel du serveur réseau).
+  2. On demande au serveur réseau d'exécuter l'action 10 sur le lien de Q, puis on note P comme « reset fait » (état | 0x20).
+  3. Si aucun voisin ne convient, on renvoie une erreur.
+- **Boot de P :** on suit le lien indiqué, puis on demande au serveur réseau l'action 3 par ce lien. En cas d'échec : « failed to boot /%s via link %d of /%s ».
+- Pour `01`, le seul voisin actif est la racine `00`, le T805 de la B008. Le reset de `01` est donc demandé au T805, qui n'a pas de reset par lien. **Non établi :** ce que fait réellement l'action 10 sur une racine INMOS. `netagent` (`~/ref/analyse/helios13/netagent/`, table de demandes 1-14 en 0x324) n'utilise ni `0xC0` ni `SoftReset` ; l'action passe peut-être ailleurs.
+- `netserv` dit seulement « warning, trying to boot processor %P which has not been reset » : il **continue** quand même.
+
+**Ce qui compense** (manuel NCM) :
+- p. 132 : « ringing the NCM resets the first processor in the network connected to the user entry ». Après la sonnerie de `pa_c.d`, `01` est donc déjà réinitialisé et peut être démarré par lien depuis `00`. Les autres nœuds du MC2 sont des processeurs Parsytec : ils seront réinitialisés par leur voisin.
+- p. 112 et 121 : sans `-r`, `startns` réinitialise tout le réseau avant le boot ; avec `-r`, il suppose le réseau déjà réinitialisé.
+
+**Piège déduit, à vérifier :** si SubSystemNotReset de la B008 est câblé vers l'entrée utilisateur du MC2, le reset de `00` par `tram_ra.d` (`startns` **sans** `-r`) envoie aussi une impulsion sur ce fil. Le NCM peut la prendre pour une sonnerie, qui **déconnecte le réseau de l'utilisateur** (glossaire du manuel NCM, entrée « ringing » : « The actual network of the user is disconnected »).
+- Conseil : garder `startns -r`, comme dans l'`initrc` actuel de l'ami.
+- Revers : avec `-r`, `02`-`04` ne sont pas réinitialisés par Helios. Au premier démarrage après la mise sous tension, ils attendent un boot par lien, ce qui suffit.
+
+**Câblage, B008 contre B004 :**
+- L'option `inmos` de `pa_c.d` pilote le **port de sous-système** du processeur racine (reset à l'adresse 0, analyse à l'adresse 4). Sur la B008, ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15 (guide B008, tableau 1). **L'idée de l'ami est donc la bonne.**
+- Avec JP2 sur « DOWN », les TRAM 1-9 ne dépendent pas de ce port : la sonnerie ne les réinitialise pas.
+- L'absence d'Analyse sur l'UniLink ne gêne pas : `pa_c.d` l'actionne, mais seul le reset compte pour le NCM (18.4).
+- Sur la B004, le seul transputer n'a pas de port de sous-système câblé vers l'extérieur ; DownNotReset est piloté par le PC. `pa_c.d` en mode `inmos` y écrirait dans un port qui ne sort nulle part. C'est **déduit** : cela expliquerait pourquoi une sonnerie depuis Helios n'a jamais pu marcher avec la B004.

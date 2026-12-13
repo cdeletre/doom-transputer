@@ -15,6 +15,10 @@
 # la B008 (connecteur D37 : reset broche 33, analyse broche 15), qui
 # doit donc etre relie au reset de l'entree utilisateur du MC2.
 # Option "debug" : messages detailles de pa_c.d.
+# Lancer avec "startns -r" : sans -r, le reset de 00 (tram_ra.d) passe
+# aussi sur le fil de reset du MC2 et sonnerait le NCM, qui deconnecte
+# alors le reseau de l'utilisateur. 01 est deja remis a zero par la
+# sonnerie de pa_c.d (manuel NCM p. 132).
 # Si rmgen refuse les espaces dans les options, essayer
 # "debug:inmos:MC2/32-2" (pa_c.d accepte espace, tab, ',' et ':').
 #

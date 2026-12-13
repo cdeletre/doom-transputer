@@ -44,7 +44,7 @@ int plan_build(const dsc_net *n, int user, int exact, ncm_plan *p,
         }
         if (l <= 31) {
             if (p->nalloc < DSC_MAXPROC) p->alloc[p->nalloc++] = l;
-        } else if (p->nspecial < 8) {
+        } else if (p->nspecial < 8) { /* 8 max sur un MC2/32 */
             p->special[p->nspecial++] = l;
         }
     }
@@ -88,12 +88,14 @@ void plan_print(FILE *f, const dsc_net *n, const ncm_plan *p)
             if (n->link[j].pa == l) {
                 if (!any) fprintf(f, "  proc %d :", l);
                 any = 1;
-                fprintf(f, "  L%d->L%d", n->link[j].la, p->edge[j].pha);
+                if (p->edge[j].pha < 0) fprintf(f, "  L%d->hote", n->link[j].la);
+                else fprintf(f, "  L%d->L%d", n->link[j].la, p->edge[j].pha);
             }
             if (n->link[j].pb == l) {
                 if (!any) fprintf(f, "  proc %d :", l);
                 any = 1;
-                fprintf(f, "  L%d->L%d", n->link[j].lb, p->edge[j].phb);
+                if (p->edge[j].phb < 0) fprintf(f, "  L%d->hote", n->link[j].lb);
+                else fprintf(f, "  L%d->L%d", n->link[j].lb, p->edge[j].phb);
             }
         }
         if (any) fprintf(f, "\n");

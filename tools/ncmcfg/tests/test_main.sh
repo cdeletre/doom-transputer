@@ -17,12 +17,31 @@ run t_main_plan_a 0 '64 <> 0' -n $D/pipe3.dsc
 run t_main_plan_b 0 '2 <> 16' -n $D/pipe3.dsc
 run t_main_plan_c 0 '18 <> 32' -n $D/pipe3.dsc
 run t_main_envoi 0 'configuration envoyee' $D/special.dsc
-run t_main_muet 2 'pas de réponse\|pas de reponse' -F $D/pipe3.dsc
-run t_main_nack 2 'refus\|NCM' -N 11 $D/pipe3.dsc
+run t_main_muet 2 'pas de reponse' -F $D/pipe3.dsc
+run t_main_nack 2 'connexions (11)' -N 11 $D/pipe3.dsc
+run t_main_nack14 2 'remise a zero (14)' -N 14 $D/pipe3.dsc
+run t_main_nack17 2 'reservation (17)' -N 17 $D/pipe3.dsc
+run t_main_close_apres_erreur 2 'closed=1' -D -N 11 $D/pipe3.dsc
+run t_main_dump_ok 0 'reset=1 nconn=3 nalloc=3 closed=1 violations=0' -D $D/pipe3.dsc
+run t_main_k 0 'reset=0 nconn=3' -k -D $D/pipe3.dsc
+run t_main_k_nack14 0 'configuration envoyee' -k -N 14 $D/pipe3.dsc
+run t_main_special_non_envoyes 0 'nalloc=2 closed=1' -D $D/special.dsc
+run t_main_special_plan 0 'speciaux (non reserves) : 1200 1300' -n $D/special.dsc
+run t_main_u2 0 '65 <> 0' -n -u 2 $D/pipe3.dsc
+run t_main_u9 1 'utilisateur' -u 9 $D/pipe3.dsc
+run t_main_u_texte 1 'utilisateur' -u 2x $D/pipe3.dsc
+run t_main_t_texte 1 'delai' -t 5x $D/pipe3.dsc
+run t_main_t_manquant 1 'usage' $D/pipe3.dsc -t
+run t_main_hote_ncu 0 'NCU 1 :' -n -u 8 $D/pipe3.dsc
 run t_main_version 0 'NCM 3\.' -v
 run t_main_delai 1 'delai' -t 0 $D/pipe3.dsc
 run t_main_option 1 'inconnue' -z $D/pipe3.dsc
 run t_main_absent 1 'ouvrir' /nonexistent.dsc
+printf '# a\n# b\nPROCESSOR 0 10000\nPROCESSOR 1 0\nLINK 10000 0, 0 1\n' > $T.x
+run t_main_x_refus 1 'processeur' -x -n $T.x
+run t_main_sans_x 0 'NCU 0' -n $T.x
+out=$("$B" -q $D/pipe3.dsc 2>&1); [ $? = 0 ] && [ -z "$out" ] && ok t_main_q || ko "t_main_q : $out"
+rm -f $T.x
 printf '# a\n# b\nPROCESSOR 0 10000\nPROCESSOR 1 0\nPROCESSOR 2 40\nLINK 10000 0, 0 0\nLINK 0 2, 40 0\n' > $T
 run t_main_sc64 1 'MC2/32' -n $T
 out=$("$B" -n $T 2>&1); echo "$out" | grep -q '40' && ok t_main_sc64_40 || ko t_main_sc64_40

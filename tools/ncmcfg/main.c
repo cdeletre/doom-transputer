@@ -1,0 +1,175 @@
+/* ncmcfg : configure le reseau d'un MultiCluster-2 par le NCM 3.0 a partir
+ * d'un .dsc Parsytec. Licence MIT (voir LICENSE).
+ * Codes de sortie : 0 ok, 1 fichier/plan/options, 2 NCM. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "dsc.h"
+#include "plan.h"
+#include "ncm.h"
+
+#ifdef NCMCFG_SIM
+#include "fakencm.h"
+static fakencm g_fake;
+#endif
+
+static int quiet = 0;
+
+/* Ouverture de la couche lien. Seule la version simulee existe pour
+ * l'instant ; link_dos.c (-b) et link_hel.c (-l) viendront a la tache 6,
+ * chacun sous son #ifdef. mute/nack : options -F et -N (simulation). */
+static int open_link(ncm_link *l, int mute, int nack)
+{
+#ifdef NCMCFG_SIM
+    fakencm_init(&g_fake);
+    if (mute) g_fake.mute_after = 0;
+    g_fake.nack_code = nack;
+    link_sim_init(l, &g_fake);
+    return 0;
+#else
+    (void)l; (void)mute; (void)nack;
+    fprintf(stderr, "ncmcfg : aucune couche lien dans cette version\n");
+    return -1;
+#endif
+}
+
+static void usage(void)
+{
+    fprintf(stderr,
+        "usage : ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms]"
+#ifdef NCMCFG_SIM
+        " [-F] [-N code]"
+#endif
+        " fichier.dsc\n"
+        "  -v version du NCM seulement   -n afficher le plan sans envoyer\n"
+        "  -u n utilisateur 1..8 (1)     -x liens exacts du fichier\n"
+        "  -k pas de remise a zero (14)  -q silencieux\n"
+        "  -t ms delai d'attente (5000)\n");
+}
+
+static int fail_ncm(const char *what, int rc)
+{
+    fprintf(stderr, "ncmcfg : %s : %s\n", what, ncm_strerror(rc));
+    return 2;
+}
+
+int main(int argc, char **argv)
+{
+    const char *file = NULL;
+    int verOnly = 0, plan_only = 0, user = 1, exact = 0, keep = 0;
+    int mute = 0, nack = 0, i, rc;
+    long timeout = 5000, major, minor;
+    char err[200];
+    FILE *f;
+    dsc_net net;
+    ncm_plan plan;
+    ncm_link lk;
+
+    for (i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (a[0] == '-' && a[1] != '\0' && a[2] == '\0') {
+            switch (a[1]) {
+            case 'v': verOnly = 1; break;
+            case 'n': plan_only = 1; break;
+            case 'x': exact = 1; break;
+            case 'k': keep = 1; break;
+            case 'q': quiet = 1; break;
+#ifdef NCMCFG_SIM
+            case 'F': mute = 1; break;
+            case 'N':
+                if (++i >= argc) { usage(); return 1; }
+                nack = atoi(argv[i]);
+                break;
+#endif
+            case 'u':
+                if (++i >= argc) { usage(); return 1; }
+                user = atoi(argv[i]);
+                if (user < 1 || user > 8) {
+                    fprintf(stderr, "ncmcfg : utilisateur hors de 1..8\n");
+                    return 1;
+                }
+                break;
+            case 't':
+                if (++i >= argc) { usage(); return 1; }
+                timeout = atol(argv[i]);
+                if (timeout <= 0) {
+                    fprintf(stderr, "ncmcfg : delai invalide (> 0 attendu)\n");
+                    return 1;
+                }
+                break;
+            default:
+                fprintf(stderr, "ncmcfg : option inconnue %s\n", a);
+                usage();
+                return 1;
+            }
+        } else if (a[0] == '-' && a[1] != '\0') {
+            fprintf(stderr, "ncmcfg : option inconnue %s\n", a);
+            usage();
+            return 1;
+        } else if (file == NULL) {
+            file = a;
+        } else {
+            usage();
+            return 1;
+        }
+    }
+
+    if (verOnly) {
+        if (open_link(&lk, mute, nack) != 0) return 1;
+        rc = ncm_open(&lk, timeout, &major, &minor);
+        if (rc != NCM_OK) return fail_ncm("ouverture", rc);
+        printf("NCM %ld.%ld\n", major, minor);
+        if (major != 3)
+            fprintf(stderr, "ncmcfg : attention, NCM 3.0 attendu\n");
+        ncm_close(&lk);
+        return 0;
+    }
+
+    if (file == NULL) { usage(); return 1; }
+    f = fopen(file, "r");
+    if (f == NULL) {
+        fprintf(stderr, "ncmcfg : impossible d'ouvrir %s\n", file);
+        return 1;
+    }
+    rc = dsc_read(f, &net, err, (int)sizeof err);
+    fclose(f);
+    if (rc != 0) {
+        if (rc > 0)
+            fprintf(stderr, "ncmcfg : %s ligne %d : %s\n", file, rc, err);
+        else
+            fprintf(stderr, "ncmcfg : %s : %s\n", file, err);
+        return 1;
+    }
+    if (plan_build(&net, user, exact, &plan, err, (int)sizeof err) != 0) {
+        fprintf(stderr, "ncmcfg : %s\n", err);
+        return 1;
+    }
+    if (plan_only) {
+        plan_print(stdout, &net, &plan);
+        return 0;
+    }
+    if (!quiet) plan_print(stdout, &net, &plan);
+
+    if (open_link(&lk, mute, nack) != 0) return 1;
+    rc = ncm_open(&lk, timeout, &major, &minor);
+    if (rc != NCM_OK) return fail_ncm("ouverture", rc);
+    if (!quiet) printf("NCM %ld.%ld\n", major, minor);
+    if (major != 3)
+        fprintf(stderr, "ncmcfg : attention, NCM 3.0 attendu\n");
+    if (!keep && (rc = ncm_reset_all(&lk)) != NCM_OK) {
+        ncm_close(&lk);
+        return fail_ncm("remise a zero (14)", rc);
+    }
+    if ((rc = ncm_connect(&lk, plan.conn, plan.nconn)) != NCM_OK) {
+        ncm_close(&lk);
+        return fail_ncm("connexions (11)", rc);
+    }
+    if ((rc = ncm_alloc(&lk, plan.alloc, plan.nalloc)) != NCM_OK) {
+        ncm_close(&lk);
+        return fail_ncm("reservation (17)", rc);
+    }
+    if ((rc = ncm_close(&lk)) != NCM_OK)
+        return fail_ncm("fermeture (99)", rc);
+    if (!quiet) printf("configuration envoyee\n");
+    return 0;
+}

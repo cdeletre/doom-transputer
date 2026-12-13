@@ -5,24 +5,31 @@ CC     ?= cc
 CFLAGS ?= -std=c89 -pedantic -Wall -Wextra -Werror -O2
 OUT    := build
 
-CORE   := dsc.c chan.c route.c ncm.c
+CORE   := dsc.c chan.c route.c ncm.c plan.c
 SIM    := link_sim.c fakencm.c
 TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c tests/test_ncm.c
 
 .PHONY: all check clean
 
-all: $(OUT)/test_ncmcfg
+all: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 
-$(OUT)/test_ncmcfg: $(CORE) $(SIM) $(TESTS) dsc.h chan.h route.h link.h ncm.h fakencm.h tests/test_main.h
+$(OUT)/ncmcfg_sim: main.c $(CORE) $(SIM) dsc.h chan.h route.h link.h ncm.h fakencm.h plan.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -DNCMCFG_SIM -o $@ main.c $(CORE) $(SIM)
+
+$(OUT)/test_ncmcfg: $(CORE) $(SIM) $(TESTS) dsc.h chan.h route.h link.h ncm.h fakencm.h plan.h tests/test_main.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(SIM) $(TESTS)
 
 # Verifie : les tests passent ; le coeur compile en C89 avec char non signe
 # (Helios), avec gcc (CC) et avec clang.
-check: $(OUT)/test_ncmcfg
+check: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 	./$(OUT)/test_ncmcfg
+	sh tests/test_main.sh $(OUT)/ncmcfg_sim
 	$(CC) $(CFLAGS) -funsigned-char -fsyntax-only $(CORE) $(SIM)
+	$(CC) $(CFLAGS) -funsigned-char -DNCMCFG_SIM -fsyntax-only main.c
 	clang $(CFLAGS) -funsigned-char -fsyntax-only $(CORE) $(SIM)
+	clang $(CFLAGS) -funsigned-char -DNCMCFG_SIM -fsyntax-only main.c
 	@echo "check ncmcfg : OK"
 
 clean:

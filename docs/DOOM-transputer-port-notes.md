@@ -1604,3 +1604,17 @@ Essais à faire faire à l'ami, dans l'ordre :
 3. `ncmcfg fichier.dsc`, puis `S` et `X` dans le moniteur de MTOOL pour comparer les canaux au plan.
 
 Non vérifié : la table de canaux (`chan.c`), les canaux des processeurs spéciaux et de la GDS-II (désaccord 17.3 / 18.5), le code 22 (non utilisé), la valeur de retour de `LinkIn` / `LinkOut`.
+
+### 18.11 `hconfig` est obsolète sous Helios 1.31 : le pilote `pa_c.d` le remplace (2026-12-13)
+
+Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract/` (copie complète de l'Helios 1.31 de l'ami).
+
+- **`hconfig` (identique à l'octet près dans `helios13/bin` et `Ncm_mc2/HELIOS/BIN`) vise Helios 1.1.** C'est un exécutable Helios valide (en-tête `0x12345678`, taille cohérente). Il demande les bibliothèques `Net_Supp` (id 23) et `Net_Ctrl` (id 24), absentes de toute l'installation 1.31 (recherche dans tous les fichiers). Le manuel NCM (p. 106) dit d'ailleurs qu'il faut le `rmgen` 1.1. Cela explique l'« exec format error » : le programme ne se charge jamais.
+- **Helios 1.31 a son propre pilote de configuration Parsytec : `lib/pa_c.d`** (Perihelion, `pa_c.c` v1.6, 15/01/1992, version 1.01). Il demande `RmLib` (id 24, successeur de `Net_Ctrl`).
+  - Il s'emploie dans la resource map, sans `hconfig` ni `ncm_mod.rm` : `Configure { driver; MC2/32-2; pa_c.d }`, à côté de `Reset { driver;; pa_ra.d }`. Voir `etc/4x8.rm` (exemple 32 nœuds + MSC + ETN) et `etc/temp.rm` (4 nœuds), tous deux déjà compilés en `.map` sur la machine de l'ami.
+  - Options trouvées dans le binaire : `debug`, `inmos`, `MC2/32-2`, `MC2/64-4`, `MC2/16-1`, `SC16` … `SC320`.
+  - Messages trouvés dans le binaire : « ringing the NCM », « allocating link %d to the NCM », « set link … into dumb mode », « channel to NCM is %d », « sending request code %d », chaînes `PROC` / `LINK`, « reading back actual connections », « NCM reply: pin %d, links %d %d %d %d », « connecting /%s link %d to /%s link %d ». Il relit donc la renumérotation faite par le NCM et la donne au serveur réseau à la volée.
+  - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm).
+  - Message « the root processor does not have a connection to the NCM » : le pilote doit trouver, dans la map, le lien du processeur racine vers le NCM. **Comment il le reconnaît n'est pas encore établi.** Dans les deux exemples, le lien 0 du processeur racine `Multi00` est laissé vide : c'est une hypothèse à vérifier (désassemblage de `pa_c.d` avec `tools/tdis`).
+- **L'`initrc` actuel de l'ami** (`etc/initrc`) lance `startns -r /helios/etc/B008scsi.map` (B008, 4 nœuds en chaîne, ETH et SCSI). Ni `hconfig` ni `pa_c.d` n'y sont utilisés.
+- **Conséquence :** sous Helios 1.31, la voie normale est `pa_c.d` dans le `.rm`, puis `rmgen`, puis `startns`. `ncmcfg` reste utile pour configurer depuis DOS, pour diagnostiquer, ou si `pa_c.d` échoue au « ringing » comme `saconfig` (§18.4).

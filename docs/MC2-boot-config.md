@@ -114,7 +114,7 @@ La chaîne de T805 (T32-T33-T34), les liens vers la GDS-II et les liens vers la 
 
 1. **Quel lien de quel TRAM de la B008** va à USER1 ? Et à USER2 ?
 2. **Le câble B008 → USER transporte-t-il le reset ?** Depuis quelle broche du D37 ?
-2b. **Comment le C004 de la B008 est-il programmé ?** Avec MMS2 sous DOS, ou par un programme Helios ? Il faut router le lien 3 du slot 0 et les liens 0 et 3 du slot 1 vers le D37.
+2b. **C004 de la B008 :** programmé par ISPY sous DOS avant Helios (réponse de Duncan). Ses connexions ne s'effacent qu'au reset du PC (schéma de la B008). Câblage proposé : EdgeLink0 → USER1, EdgeLink1 → USER2, EdgeLink2 → entrée USER de configuration, reset sur la broche 33 (notes §18.13). Il manque le fichier ISPY actuel de Duncan.
 3. **Oscilloscope :** voir si le ResetIn de l'entrée USER bouge pendant la sonnerie de `pa_c.d inmos`. Avec `saconfig`, rien ne doit bouger : il écrit au registre Parsytec.
 4. **Table des canaux** de `ncmcfg` (`chan.c`) : à comparer avec `S` et `X` après une configuration.
 5. **Processeurs spéciaux et GDS-II :** canaux 84-87 sur le NCU impair seul (manuel MC2), ou répartis pair/impair (manuel NCM p. 128) ? À trancher avec l'écran `V`.

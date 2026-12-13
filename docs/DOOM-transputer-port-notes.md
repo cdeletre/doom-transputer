@@ -1774,3 +1774,41 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
 1. **Comment le C004 de la B008 est-il programmé aujourd'hui ?** Avec MMS2 sous DOS avant `hboot`, ou par un programme sous Helios ? `B008SCSI.RM` met l'Ethernet sur le lien 0 de `02`, qui passe forcément par le C004. Il faudra router le lien 3 du slot 0 et les liens 0 et 3 du slot 1 vers le D37.
 2. **Quels liens du D37 vont à quelles prises du MC2 ?** Il faut savoir lesquels arrivent sur USER1, sur USER2, et sur l'entrée utilisateur prévue pour le NCM (avec son fil de reset).
 3. **Le fil de reset de l'entrée du NCM** part-il bien du port de sous-système du slot 0 (D37 broche 33) ?
+
+**Réponses de Duncan et schéma de la B008 (2026-12-13, suite)**
+
+- **Programmation du C004 :** Duncan la fait avec **ISPY**, lancé sous DOS juste avant Helios. ISPY écrit directement dans le C004 un fichier de connexions. Duncan propose de l'intégrer au démarrage d'Helios pour supprimer cette étape.
+- **Ce qui réinitialise quoi** [vérifié, schéma de la B008, annexe H] :
+  - le **C004** n'a pour reset que `ResetDrv`, le reset du bus du PC (broche B2 du bus ISA, p. 49 et 53). Ses connexions survivent donc à tous les resets de transputers : démarrage d'Helios, `tram_ra.d`, sonnerie de `pa_c.d`. Elles ne se perdent qu'à la mise sous tension ou au reset matériel du PC. C'est pour cela que la méthode ISPY puis Helios fonctionne ;
+  - le **T212** est réinitialisé avec les TRAM 1 à 9 (`Mod1to9Reset`, p. 50). Après chaque démarrage d'Helios, il attend d'être rechargé ; ses connexions déjà écrites dans le C004 restent ;
+  - la **broche 33** du D37 (`notSubSystemReset`) suit toujours le port de sous-système du slot 0, quelle que soit la position de JP2 (p. 51).
+- **Liens du C004 sur le D37** [vérifié, annexes D et G] : seulement **8**, `EdgeLink0` à `EdgeLink7` (liens 20 à 27 du C004). Les liens 28 et 29 (`EDGE 8` et `9`) arrivent sur la zone de brassage ; on ne peut les amener au D37 que par `PatchLink0`/`1`, en changeant le brassage. **Il n'y a pas de sortie 10.**
+
+  | Lien du D37 | Lien du C004 | Sortie (LinkOut) | Entrée (LinkIn) |
+  |---|---|---|---|
+  | EdgeLink0 | 20 | 3 | 22 |
+  | EdgeLink1 | 21 | 4 (le manuel écrit « EdgeLinkIn1 », sans doute une coquille) | 23 |
+  | EdgeLink2 | 22 | 24 | 6 |
+  | EdgeLink3 | 23 | 25 | 7 |
+  | EdgeLink4 | 24 | 26 | 8 |
+  | EdgeLink5 | 25 | 9 | 28 |
+  | EdgeLink6 | 26 | 10 | 29 |
+  | EdgeLink7 | 27 | 11 | 30 |
+
+  Reset de sous-système : broche 33 ; Analyse : 15 ; Error : 34 ; masse : 1, 5, 12, 27.
+- **Câblage proposé** (idée de Duncan, ramenée aux 8 liens) :
+  - EdgeLink0 → USER1 du MC2 (un bout de la chaîne de T805) ;
+  - EdgeLink1 → USER2 (l'autre bout) ;
+  - EdgeLink2 → l'entrée USER du MC2 qui sert à la configuration (USER10 par exemple : le numéro côté MC2 est au choix de Duncan), avec son ResetIn relié à la broche 33.
+- **Connexions à écrire dans le C004** (syntaxe HL1 de MMS, annexe D) :
+  ```
+  SLOT 0, LINK 3 TO EDGE 2     # C004 10 <-> 22 : racine -> NCM (pa_c.d)
+  SLOT 1, LINK 0 TO EDGE 0     # C004  1 <-> 20 : maître DOOM -> USER1
+  SLOT 1, LINK 3 TO EDGE 1     # C004 11 <-> 21 : maître DOOM -> USER2
+  ```
+  plus les connexions actuelles de Duncan (l'Ethernet de `b02`, lien 0, passe aussi par le C004). Il faut son fichier ISPY pour les reprendre.
+- **Intégrer la configuration du C004 au démarrage d'Helios : trois façons** [déduit] :
+  1. appeler ISPY dans le `.bat` qui lance le serveur Helios. Rien à écrire. Comme le C004 garde ses connexions jusqu'au prochain reset du PC, cela suffit ;
+  2. un outil Helios (`c004cfg`) lancé par `initrc` avant `startns`, sur la racine. Il charge dans le T212, par le lien 1 de la racine (Pipehead → ConfigUp), un petit programme qui recopie les octets vers le C004, puis envoie les commandes du C004 lues dans un fichier de `/helios/etc`. Le lien 1 de `00` est libre dans la resource map. Cela reprend l'accès aux liens de la version Helios de `ncmcfg`. Plus besoin d'ISPY ;
+  3. un pilote de configuration Helios (`*_c.d`) déclaré dans la resource map. C'est le plus intégré, mais l'interface des pilotes n'est pas documentée et il faudrait le compiler sur la machine. Trop coûteux.
+- **Questions à Duncan :** envoyer le fichier qu'il donne à ISPY pour le C004, et la version d'ISPY utilisée (ISPY 3.23 d'après `B008scsi.txt` ; le site geekdot signale que la 3.23 gère mal les C004, la 2.33 mieux).

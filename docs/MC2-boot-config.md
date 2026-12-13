@@ -19,6 +19,8 @@ Convention :
 - **Hôtes :**
   - **B004**, adresse `0x150` fixe, un seul transputer ;
   - **B008**, adresse réglable (SW4/SW5), avec une chaîne de TRAM : T805 racine, B417, T801, T800, plus les T222 Ethernet et SCSI.
+    - **Slot 0 (T805)** : 3 liens pris en dur (C012, T212 du C004, *pipeline*). Seul le lien 3 est libre, vers le C004. C'est le seul TRAM qui a un port de sous-système. Il sert de **racine Helios**, et c'est lui qui configure le MC2 par `pa_c.d` [vérifié, guide B008 §2.1-2.3].
+    - **Slot 1 (B417, T800-25, 4 Mo)** : liens 0 et 3 libres vers le C004. C'est le **maître de DOOM**, relié aux deux bouts de la chaîne de T805 (remarque de Duncan, notes §18.13).
 - **Câbles :** convertisseur lien INMOS → UniLink, de type LNK-CONV-4 (`par-cable2.pdf`, p. 22-24). Il transporte LinkIn, LinkOut, ResetIn et ResetOut, **pas Analyse** [vérifié, ami + doc].
 
 ## 2. Ce qui marche, ce qui ne marche pas
@@ -112,6 +114,7 @@ La chaîne de T805 (T32-T33-T34), les liens vers la GDS-II et les liens vers la 
 
 1. **Quel lien de quel TRAM de la B008** va à USER1 ? Et à USER2 ?
 2. **Le câble B008 → USER transporte-t-il le reset ?** Depuis quelle broche du D37 ?
+2b. **Comment le C004 de la B008 est-il programmé ?** Avec MMS2 sous DOS, ou par un programme Helios ? Il faut router le lien 3 du slot 0 et les liens 0 et 3 du slot 1 vers le D37.
 3. **Oscilloscope :** voir si le ResetIn de l'entrée USER bouge pendant la sonnerie de `pa_c.d inmos`. Avec `saconfig`, rien ne doit bouger : il écrit au registre Parsytec.
 4. **Table des canaux** de `ncmcfg` (`chan.c`) : à comparer avec `S` et `X` après une configuration.
 5. **Processeurs spéciaux et GDS-II :** canaux 84-87 sur le NCU impair seul (manuel MC2), ou répartis pair/impair (manuel NCM p. 128) ? À trancher avec l'écran `V`.

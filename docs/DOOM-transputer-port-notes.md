@@ -991,7 +991,7 @@ Fichiers dans `input/` :
   - n° 3 : T800-20 à 1 Mo.
 - ISPY n'affiche que les transputers « classiques » : il manque les deux T222 (SCSI B422 et Ethernet B407) qui figurent dans `etc/B008SCSI.RM`.
 - La valeur « 1.8M » reste la même sans arrondi. Elle ne peut pas être en Mio/s : 1,8 Mio/s (1,89×10⁶ octets/s) dépasserait le maximum physique d'un lien (environ 1,82×10⁶ octets/s). **Elle est donc en millions d'octets par seconde, et les liens sont saturés, conformément à 12.3.**
-- **Pour le maître de DOOM :** le n° 0 (T805, 4 Mo, relié au PC) est le candidat naturel. Il reste à savoir quels liens de quels TRAM vont vers USER1 et USER2 (question 12.8-1, toujours ouverte).
+- **Pour le maître de DOOM :** le n° 0 (T805, 4 Mo, relié au PC) est le candidat naturel. *Remplacé par 18.13 : le maître va sur le slot 1 (B417), le slot 0 garde la racine Helios et le boot Parsytec.* Il reste à savoir quels liens de quels TRAM vont vers USER1 et USER2 (question 12.8-1, toujours ouverte).
 
 ### 14.3 Affichage 640×480 à 60 Hz : valeurs calculées pour le G300
 
@@ -1750,3 +1750,27 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
 - **Application au MC2 [déduit, à essayer avec prudence] :** après la configuration, le NCM relie l'entrée USER à `01` au niveau des liens **et au niveau des resets** (manuel NCM p. 52). Une ligne `Reset { ~01; ; run -e tr_reset tr_reset }` permettrait donc à Helios de réinitialiser `01` par le port de sous-système de la B008.
   - **Risque :** le NCM reconnaît une sonnerie à la durée du reset, plus longue que celle d'un reset de boot (manuel NCM p. 134). Si l'impulsion de `tr_reset` est trop longue, elle sera prise pour une sonnerie, qui déconnecte le réseau.
   - À essayer seulement après un premier essai réussi de `pa_c.d`.
+
+### 18.13 Rôle des TRAM de la B008 : slot 0 pour Helios et le boot, slot 1 pour le maître de DOOM (2026-12-13)
+
+**Remarque de Duncan.** Le TRAM du slot 0 n'est pas le meilleur candidat pour le maître de DOOM : trois de ses liens sont pris en dur. Le slot 1 a deux liens libres vers le C004. Le slot 0 reste utile pour le boot Parsytec, car c'est le seul qui a accès au sous-système.
+
+**Vérification dans le guide B008** [vérifié] :
+- **Liens du slot 0 :**
+  - lien 0 → C012, le PC (zone de brassage, §2.7) ;
+  - lien 1 = *Pipehead*, relié par défaut à *ConfigUp*, c'est-à-dire au lien 1 du T212 qui programme le C004 (§2.2.2, p. 9) ;
+  - lien 2 → lien 1 du slot 1 : le *pipeline*, câblé en dur (§2.1, p. 6) ;
+  - lien 3 → C004 (§2.2.1). **C'est son seul lien libre.**
+- **Liens des slots 1 à 9 :** liens 1 et 2 pris par le pipeline ; **liens 0 et 3 → C004** (§2.2.1). Le C004 envoie 8 liens vers le connecteur D 37 broches.
+- **Port de sous-système :** seul le slot 0 en a un ; il pilote les TRAM 1-9 (JP2 « SUBSYS ») ou sort sur le D37 (§2.3.1, tableau 1).
+- ISPY (14.2) : n° 0 = slot 0 (T805, 4 Mo), **n° 1 = slot 1 (T800-25, 4 Mo, B417)**, n° 2 = T801, n° 3 = T800-20.
+
+**Conséquences :**
+- **Slot 0 (T805) : racine Helios et configuration du MC2.** `pa_c.d` ne cherche le lien vers le NCM que parmi les liens du **processeur racine**, et ne sonne que par le **port de sous-système de la racine** (18.11.1). Le NCM doit donc être joint par le lien 3 du slot 0, via le C004 et le D37. C'est l'hypothèse de `b008mc2.rm` (`00` lien 3 → `01`).
+- **Slot 1 (B417, T800-25, 4 Mo) : maître de DOOM.** Ses liens 0 et 3, via le C004 et le D37, vont aux deux bouts de la chaîne de T805 (USER1 et USER2). Son lien 1 le relie à la racine (clavier, fichiers du PC) et son lien 2 à la suite de la chaîne de la B008 (SCSI). C'est l'« option B » de 12.2 ; le choix du slot 0 en 14.2 est abandonné.
+- Dans `b008mc2.rm`, `b01` (slot 1) a déjà ses liens 0 et 3 libres.
+
+**Questions à Duncan :**
+1. **Comment le C004 de la B008 est-il programmé aujourd'hui ?** Avec MMS2 sous DOS avant `hboot`, ou par un programme sous Helios ? `B008SCSI.RM` met l'Ethernet sur le lien 0 de `02`, qui passe forcément par le C004. Il faudra router le lien 3 du slot 0 et les liens 0 et 3 du slot 1 vers le D37.
+2. **Quels liens du D37 vont à quelles prises du MC2 ?** Il faut savoir lesquels arrivent sur USER1, sur USER2, et sur l'entrée utilisateur prévue pour le NCM (avec son fil de reset).
+3. **Le fil de reset de l'entrée du NCM** part-il bien du port de sous-système du slot 0 (D37 broche 33) ?

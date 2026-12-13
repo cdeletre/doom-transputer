@@ -19,6 +19,7 @@
 # aussi sur le fil de reset du MC2 et sonnerait le NCM, qui deconnecte
 # alors le reseau de l'utilisateur. 01 est deja remis a zero par la
 # sonnerie de pa_c.d (manuel NCM p. 132).
+# Au-dela de 20 processeurs, lancer startns.64 (startns est limite a 20).
 # Si rmgen refuse les espaces dans les options, essayer
 # "debug:inmos:MC2/32-2" (pa_c.d accepte espace, tab, ',' et ':').
 #
@@ -28,6 +29,11 @@
 #
 network /Cluster {
 	reset { driver; ~00; tram_ra.d }
+	# Essai ulterieur (livre Helios p. 68-70), seulement apres un
+	# premier essai reussi : reset de 01 par le port de sous-systeme.
+	# Risque : une impulsion trop longue serait prise pour une sonnerie.
+	# Avec JP2 sur SUBSYS, tr_reset reinitialise aussi b01-b03.
+	# Reset { ~01; ~00; run -e tr_reset tr_reset }
 	processor 00	{ ~IO, , ~b01, ~01; }
 	processor b01	{ , ~00, ~b02, ; }
 	processor b02	{ ~eth, ~b01, ~b03, ;

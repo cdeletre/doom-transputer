@@ -11,10 +11,10 @@ pas de `long long`, un T800 lit faux (sans erreur) sur un accès 32 bits non ali
 
 Le matériel est chez un ami ; ce serveur (Debian 13, x86-64) ne fait que la base PC, la simulation et les tests.
 Personne ne peut compiler pour Helios ici : tout code destiné au transputer doit passer `make check-c89`
-et les tests, puis être essayé par l'ami.
+et les tests, puis être essayé par Duncan.
 
 **Toute l'histoire, les faits matériels et les décisions : [docs/DOOM-transputer-port-notes.md](docs/DOOM-transputer-port-notes.md).**
-Lire au minimum : §0 (verdict), §10 (réponses de l'ami), §12.2 (topologie), §14.3 (timings G300),
+Lire au minimum : §0 (verdict), §10 (réponses de Duncan), §12.2 (topologie), §14.3 (timings G300),
 §16 (mire et carte mémoire GDS-II), §17 (NCM : NCM 3.0, 2 NCU × 96 canaux, protocole, correspondance canaux).
 
 ## Arborescence
@@ -35,7 +35,7 @@ Lire au minimum : §0 (verdict), §10 (réponses de l'ami), §12.2 (topologie), 
 | `docs/` | Notes de portage ; `MC2-boot-config.md` (pistes de boot et de configuration du MC2) ; `manuel-outils-MC2-helios131.md` (manuel des outils Parsytec sous Helios 1.31) |
 
 Documentation **hors dépôt** (droits de tiers, ne jamais committer) : `~/ref/` — manuels Parsytec scannés
-(GDS-II, MultiCluster-2, MTM-2, MultiTool Server), fichiers de l'ami, archive NCM extraite, en-têtes Helios,
+(GDS-II, MultiCluster-2, MTM-2, MultiTool Server), fichiers de Duncan, archive NCM extraite, en-têtes Helios,
 désassemblage de `NCMCTRLM.CEX`. Voir `~/ref/README.md`. Les PDF sont des scans : les lire page par page
 en image (outil Read avec `pages`, ou `pdftoppm` si `poppler-utils` est installé) ; l'OCR `*.txt` est approximatif,
 surtout dans les tableaux et figures.
@@ -64,8 +64,9 @@ Avant tout commit qui touche `tools/ncmcfg/` : `make check-ncmcfg`.
 - Le code pour le transputer reste en **C89** : pas de `//`, déclarations en tête de bloc, pas de `long long`,
   pas d'hypothèse sur le signe de `char`, lectures WAD octet par octet (`M_ReadShortLE` / `M_ReadLongLE`).
 - Le rendu réparti doit rester **identique au bit près** au rendu mono-nœud.
-- Toute affirmation sur le matériel doit citer sa source (page du manuel, message de l'ami, fichier) ;
+- Toute affirmation sur le matériel doit citer sa source (page du manuel, message de Duncan, fichier) ;
   marquer clairement ce qui est **déduit** et **à confirmer**.
-- Les questions à poser à l'ami vont dans les notes (section en cours) ; les nouveaux faits aussi, datés.
+- Le propriétaire du matériel est désigné par son pseudonyme **Duncan**, partout dans le dépôt, les documents et les messages de commit. Son vrai prénom ne doit jamais y figurer.
+- Les questions à poser à Duncan vont dans les notes (section en cours) ; les nouveaux faits aussi, datés.
 - **Jamais dans git** : WAD, clés, jetons, contenu de `~/ref/`.
 - Remotes : `origin` = ce dépôt sur ce serveur ; GitHub `cdeletre/doom-transputer` (pousser seulement sur demande).

@@ -90,6 +90,10 @@ Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-w
 
 [tools/g300mire](tools/g300mire/README.md) est le premier test d'affichage sur la vraie GDS-II. Le programme règle le G300 en 640×480 et dessine une mire, puis mesure la fréquence de VSYNC. Il se compile sous Helios avec `c -o g300mire g300mire.c`.
 
+## Contributeurs
+
+- **Duncan** : propriétaire du matériel (MultiCluster-2/32, GDS-II, cartes hôtes B004 et B008). Il a écrit le cahier des charges, fournit les archives Helios et NCM ainsi que la documentation Parsytec, et fait tous les essais sur la machine.
+
 ## Licence
 
 Ce projet est distribué sous la **GNU General Public License version 2** (fichier [LICENSE](LICENSE)).

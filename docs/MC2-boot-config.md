@@ -5,7 +5,7 @@ Fichier de travail séparé, consacré au démarrage du NCM et à la configurati
 État au 2026-12-13.
 
 Convention :
-- **[vérifié]** : lu dans un manuel, un binaire ou un fichier de l'ami ;
+- **[vérifié]** : lu dans un manuel, un binaire ou un fichier de Duncan ;
 - **[déduit]** : raisonnement non encore confirmé sur la machine ;
 - **[à essayer]** : action à faire sur la machine.
 
@@ -15,7 +15,7 @@ Convention :
   - le **NCU 0** porte les liens pairs (0 et 2) de chaque processeur, le **NCU 1** les liens impairs (1 et 3) [vérifié, manuel NCM p. 16-23, 128] ;
   - chaque NCU a 96 canaux : 0-63 pour les 32 nœuds, 64-95 pour l'extérieur ;
   - les entrées utilisateur (« USER ») sont les canaux **64-71 du NCU 0** [vérifié, p. 133].
-- **NCM 3.0** sur les NCU (`NCMIM32.BIN` puis `NCM4M32.BIN`) [vérifié, réponse de l'ami].
+- **NCM 3.0** sur les NCU (`NCMIM32.BIN` puis `NCM4M32.BIN`) [vérifié, réponse de Duncan].
 - **Hôtes :**
   - **B004**, adresse `0x150` fixe, un seul transputer ;
   - **B008**, adresse réglable (SW4/SW5), avec une chaîne de TRAM : T805 racine, B417, T801, T800, plus les T222 Ethernet et SCSI.
@@ -55,14 +55,14 @@ C'est la voie prévue par Helios 1.31.
   - JP2 sur « SUBSYS » : la sonnerie les réinitialise aussi.
   - L'absence d'Analyse ne gêne pas, car le NCM ne regarde que le reset [déduit].
 - **Carte :** `tools/helios-rm/b008mc2.rm`. Elle contient `Configure { driver; debug inmos MC2/32-2; pa_c.d }` et suppose que **le lien 3 du T805 racine va à l'entrée USER** [à vérifier].
-- **Lancement :** `rmgen -ob008mc2.map b008mc2.rm`, puis **`startns -r b008mc2.map`**.
+- **Lancement :** `rmgen -ob008mc2.map b008mc2.rm`, puis **`startns -r b008mc2.map`**. Pour le MC2 complet, il faut **`startns.64`** : `startns` est limité à 20 processeurs.
   - Il faut garder `-r`. Sans lui, `startns` réinitialise la racine par `tram_ra.d`. Cette impulsion passerait aussi par le fil relié à l'entrée USER, et le NCM la prendrait pour une sonnerie, qui déconnecte le réseau de l'utilisateur [déduit].
 - **Démarrage de `01` :** `pa_ra.d` demande le reset de `01` à son voisin, c'est-à-dire le T805 de la B008, qui n'a pas de reset par lien. Mais **la sonnerie réinitialise elle-même le premier processeur relié à l'entrée USER** (manuel NCM p. 132). Et `startns` ne fait qu'afficher un avertissement s'il démarre un processeur non réinitialisé [vérifié dans `netserv`]. Les nœuds suivants sont des processeurs Parsytec, que leur voisin sait réinitialiser.
 
-**Pourquoi ça n'a jamais marché avec la B004** [déduit, d'après le manuel B004 §2.2.4 et §2.3, p. 17] :
-- Sur la B004, **Down = Up = reset du transputer de la carte**, piloté par le PC. En sortant par DownNotReset, la sonnerie réinitialise donc aussi le transputer qui doit répondre aux 15 octets. Elle ne peut pas aboutir.
-- La B004 a pourtant une prise **Subsystem** (connecteur de bord, broches a22-26), commandée par le **logiciel du transputer** (verrou adressable). C'est elle qu'utilisent `pa_c.d` en mode `inmos` et, probablement, `saconfig`.
-- **[à essayer]** Recâbler le ResetIn de l'entrée USER sur la prise **Subsystem** de la B004, puis refaire un essai avec `saconfig`. Si la sonnerie répond enfin, le diagnostic est confirmé, et cela vaut aussi pour la B008.
+**Pourquoi `saconfig` n'a jamais marché depuis la B004** [vérifié dans le code, notes §18.12] :
+- `saconfig` ne sait sonner que par le **registre Parsytec à l'adresse `0xC0`**, qui n'existe que sur les cartes hôtes Parsytec. Il n'a pas de mode INMOS.
+- Depuis une B004 ou une B008, il n'a donc jamais activé le reset, même avec le bon câblage. Duncan sortait bien par **SubSystemNotReset**, ce qui était correct.
+- `pa_c.d` avec l'option `inmos` est le premier outil qui sonne par ce port de sous-système. C'est le test qui n'a jamais été fait.
 
 **[à essayer]** Copier `b008mc2.rm` dans `/helios/etc`, le compiler, lancer `startns -r`, et relever les messages de `pa_c.d` : « asserting subsystem reset », « channel to NCM is … », ou l'erreur.
 
@@ -86,22 +86,38 @@ Elle marche, mais demande jusqu'à 192 canaux à saisir. On la garde pour vérif
 
 - **`saconfig -u` :** NCM 3.0 trop ancien.
 - **`hconfig` :** Helios 1.1 seulement.
+- **`saconfig` depuis une carte INMOS :** il ne sait pas sonner sans le registre Parsytec `0xC0`.
 - **Récupérer `Net_Supp` et `Net_Ctrl` dans une installation Helios 1.0 ou 1.1 :** possible en théorie, mais `hconfig` lirait alors un `.map` au format 1.1. C'est fragile, et `pa_c.d` rend cette piste inutile.
 
-## 5. Ce que la DOOM version 1 demande réellement
+## 5. Pourquoi les docs se contredisent
+
+Il y a trois époques de logiciel (notes §18.12) :
+
+| Doc | Date | Helios visé | Outil de configuration |
+|---|---|---|---|
+| Manuel NCM Parsytec | déc. 1990 | 1.1 (et 1.2 avec le `rmgen` 1.1) | `hconfig`, `ncm_mod.rm` |
+| Livre Helios (Perihelion) | mai 1991 | 1.2 | pilotes `*_ra.d` / `*_c.d` (`pa_c.d` n'existe pas encore) |
+| Installation de Duncan | 1992 | **1.31** | **`pa_c.d`** |
+
+Exemple de contradiction résolue, `startns -r` :
+- **Le livre** dit que `-r` est indispensable dès qu'il y a plus d'un transputer.
+- **Le manuel Parsytec** dit de l'enlever pour que tout soit réinitialisé.
+- **Le binaire** montre que `-r` dit seulement « réseau neuf, rien ne tourne » : sans lui, le serveur réseau interroge d'abord chaque processeur. **Garder `-r`.**
+
+## 6. Ce que la DOOM version 1 demande réellement
 
 La chaîne de T805 (T32-T33-T34), les liens vers la GDS-II et les liens vers la B008 (USER1, USER2) sont **câblés en dur** (notes §12.2). **Aucune configuration du NCM n'est nécessaire pour la version 1.** Les pistes ci-dessus servent à utiliser la grille T00-T31.
 
-## 6. Questions ouvertes et vérifications
+## 7. Questions ouvertes et vérifications
 
 1. **Quel lien de quel TRAM de la B008** va à USER1 ? Et à USER2 ?
 2. **Le câble B008 → USER transporte-t-il le reset ?** Depuis quelle broche du D37 ?
-3. **Oscilloscope :** voir si le ResetIn de l'entrée USER bouge pendant une sonnerie (`pa_c.d inmos`, ou `saconfig` depuis la B004).
+3. **Oscilloscope :** voir si le ResetIn de l'entrée USER bouge pendant la sonnerie de `pa_c.d inmos`. Avec `saconfig`, rien ne doit bouger : il écrit au registre Parsytec.
 4. **Table des canaux** de `ncmcfg` (`chan.c`) : à comparer avec `S` et `X` après une configuration.
 5. **Processeurs spéciaux et GDS-II :** canaux 84-87 sur le NCU impair seul (manuel MC2), ou répartis pair/impair (manuel NCM p. 128) ? À trancher avec l'écran `V`.
 6. **`rmgen` accepte-t-il des espaces** dans le champ d'options d'un pilote ? Sinon, écrire `debug:inmos:MC2/32-2`.
 
-## 7. Fichiers utiles
+## 8. Fichiers utiles
 
 | Fichier | Rôle |
 |---|---|

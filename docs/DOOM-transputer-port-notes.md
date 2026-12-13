@@ -2,7 +2,7 @@
 
 *Analyse du document « description portage doom v3.odt », complétée par les manuels Parsytec (GDS-II, MultiCluster-2, MTM-2) de transputer.net. Rédigée le 2026-12-09.*
 
-> **Mise à jour du 2026-12-10 :** l'ami a répondu aux questions de la section 8. Ses réponses et leurs conséquences sont dans la **section 10**, qui **prime** sur les sections précédentes quand elles divergent. Les changements principaux :
+> **Mise à jour du 2026-12-10 :** Duncan a répondu aux questions de la section 8. Ses réponses et leurs conséquences sont dans la **section 10**, qui **prime** sur les sections précédentes quand elles divergent. Les changements principaux :
 > - 3 nœuds T805 seulement pour l'instant, au lieu de 4 ;
 > - pas de module DB-DMA (un coprocesseur maison est en fabrication) ;
 > - écran LCD imposant **640×480 à 60 Hz**, donc un agrandissement des pixels est obligatoire ;
@@ -150,7 +150,7 @@
      - 640×480×30 fps = 9 216 000 o/s, soit 9,2 Mo/s ou **8,79 Mio/s**. Cela dépasse les 4 liens de la GDS-II (environ 6,96 Mo/s, soit 6,64 Mio/s) d'environ 30 %, quelle que soit l'unité.
    - **Le T800 de la GDS-II est aussi un goulot.** Il doit recevoir et recopier chaque octet en VRAM. Recevoir directement dans la VRAM (destination du `ChanIn` = adresse VRAM) évite la copie.
    - **Alternative réaliste pour « plus grand » :** rendre en 320×200 (ou 320×240) et **doubler les pixels** sur la GDS-II pour un affichage 640×400 ou 640×480. Le lien ne transporte que 64 Ko par image, et le T800 de la GDS-II fait le doublement en écrivant des mots de 32 bits.
-6. **La carte fille DMA (`ENABLE_DB_DMA`) n'est pas dans l'inventaire.** La colonne « Avec carte fille DMA » de l'Annexe 3 suppose du matériel que l'ami ne possède peut-être pas. C'est à confirmer. Le manuel la décrit comme un 2e transputer qui écrit en VRAM.
+6. **La carte fille DMA (`ENABLE_DB_DMA`) n'est pas dans l'inventaire.** La colonne « Avec carte fille DMA » de l'Annexe 3 suppose du matériel que Duncan ne possède peut-être pas. C'est à confirmer. Le manuel la décrit comme un 2e transputer qui écrit en VRAM.
    - L'instruction `MOVE2D` existe bien sur T800 et sert justement à recopier des blocs 2D.
 7. **Helios utilise CDL, pas « `.cdf` ».**
    - Les task forces Helios se décrivent en **CDL (Component Distribution Language)**, compilé par l'outil `cdl`.
@@ -294,13 +294,13 @@ Chaque phase se termine par un critère de passage (« go / no-go ») mesurable.
 
 | Phase | Contenu | Critère de sortie | Qui |
 |---|---|---|---|
-| **0. Inventaire et outils** | Confirmer le matériel (T805 sur B008 ? carte DB-DMA ? SCSI ?), corriger la table de topologie, version de Helios et du compilateur, procédure NCM pour reconfigurer le MC2. Mettre en place la chaîne de compilation (sur le PC hôte ou en compilation croisée). | « Hello world » Helios sur T32 et sur la GDS-II. Fichier `.rm` valide. | L'ami, avec mon aide pour la documentation |
-| **1. Port mono-nœud** | linuxdoom-1.10 converti en C89, couche `i_*` Helios. Rendu dans un tampon, envoyé à la GDS-II par lien. Clavier de l'hôte. Pas de son. | DEMO1 tourne, images identiques à la référence PC. **`-timedemo` mesuré** sur 1 nœud T805-30 et 1 nœud T800-25. Taille mémoire mesurée. | Code : moi. Exécution et mesures : l'ami |
-| **2. Optimisation des boucles internes** | `R_DrawColumn` et `R_DrawSpan` optimisés (sans décalage de 16 bits, RAM interne, éventuellement assembleur), `FixedMul` en `lmul`. | Gain mesuré au `timedemo` ≥ 1,5×, images toujours identiques. | Moi (C et assembleur), l'ami (mesure) |
-| **3. Rendu parallèle sur 4 nœuds (T32-T35)** | Maître et 4 nœuds de rendu, bandes verticales, GDS-II à 4 entrées, double buffering. Lockstep par `ticcmd`. | 320×200 ≥ 25 fps sur DEMO1. Images identiques. | Moi (code, protocole, CDL), l'ami (intégration) |
+| **0. Inventaire et outils** | Confirmer le matériel (T805 sur B008 ? carte DB-DMA ? SCSI ?), corriger la table de topologie, version de Helios et du compilateur, procédure NCM pour reconfigurer le MC2. Mettre en place la chaîne de compilation (sur le PC hôte ou en compilation croisée). | « Hello world » Helios sur T32 et sur la GDS-II. Fichier `.rm` valide. | Duncan, avec mon aide pour la documentation |
+| **1. Port mono-nœud** | linuxdoom-1.10 converti en C89, couche `i_*` Helios. Rendu dans un tampon, envoyé à la GDS-II par lien. Clavier de l'hôte. Pas de son. | DEMO1 tourne, images identiques à la référence PC. **`-timedemo` mesuré** sur 1 nœud T805-30 et 1 nœud T800-25. Taille mémoire mesurée. | Code : moi. Exécution et mesures : Duncan |
+| **2. Optimisation des boucles internes** | `R_DrawColumn` et `R_DrawSpan` optimisés (sans décalage de 16 bits, RAM interne, éventuellement assembleur), `FixedMul` en `lmul`. | Gain mesuré au `timedemo` ≥ 1,5×, images toujours identiques. | Moi (C et assembleur), Duncan (mesure) |
+| **3. Rendu parallèle sur 4 nœuds (T32-T35)** | Maître et 4 nœuds de rendu, bandes verticales, GDS-II à 4 entrées, double buffering. Lockstep par `ticcmd`. | 320×200 ≥ 25 fps sur DEMO1. Images identiques. | Moi (code, protocole, CDL), Duncan (intégration) |
 | **4. Mise à l'échelle et équilibrage** | Extension à 8, 16 ou 32 nœuds T800 via une topologie MC2 dédiée, équilibrage dynamique des bandes, serveur de lumps pour les nœuds de 2 Mo, pipelining. | Courbe fps / nombre de nœuds mesurée. Choix de la configuration « officielle ». | Les deux |
 | **5. Résolution supérieure** | Doublement de pixels sur la GDS-II (640×400) et, si le calcul suit, rendu natif 640×400 ou 640×480 sur 16-32 nœuds. RLE seulement si des mesures sur de vraies images montrent un gain. | fps mesurés par mode. | Les deux |
-| **6. Périphériques** | Carte d'acquisition (entrées par lien), carte son T225 (protocole d'effets sonores), SCSI (`WAD_SOURCE_SCSI`). | Chaque option activable ou désactivable à la compilation. | L'ami (matériel), moi (protocoles et pilotes côté DOOM) |
+| **6. Périphériques** | Carte d'acquisition (entrées par lien), carte son T225 (protocole d'effets sonores), SCSI (`WAD_SOURCE_SCSI`). | Chaque option activable ou désactivable à la compilation. | Duncan (matériel), moi (protocoles et pilotes côté DOOM) |
 | **7. Finitions** | Menus, sauvegarde, réglages, documentation. | Version jouable. | Les deux |
 
 **Risques principaux et parades :**
@@ -328,7 +328,7 @@ Je n'ai pas accès au matériel. Je peux en revanche produire l'essentiel du **l
    - boucles internes optimisées (C et assembleur T800) ;
    - code de réception GDS-II (`Alt` sur 4 liens, écriture VRAM avec pas, échange par Top of Screen, CLUT) ;
    - squelettes des fichiers **CDL** et des **cartes de ressources `.rm`** pour les configurations « T32-T35 + GDS-II » et « grille MC2 ».
-   - ⚠️ Ces parties ne peuvent être testées que par l'ami sur le matériel.
+   - ⚠️ Ces parties ne peuvent être testées que par Duncan sur le matériel.
 6. **Modèle de performance** (tableur ou script) alimenté par les mesures de la phase 1, pour prédire les fps selon le nombre de nœuds et la résolution.
 7. **Documentation** : topologie corrigée, guide de compilation et de déploiement, protocole entre nœuds.
 
@@ -342,7 +342,7 @@ C'est entièrement testable ici et c'est directement réutilisable sur le matér
 
 ---
 
-## 8. Questions ouvertes pour l'ami
+## 8. Questions ouvertes pour Duncan
 
 > **Statut au 2026-12-10 :** les questions 1 à 9 ont reçu une réponse (voir la section 10). Les nouvelles questions sont en section 10.10.
 
@@ -360,7 +360,7 @@ C'est entièrement testable ici et c'est directement réutilisable sur le matér
 
 ## 9. Sources
 
-- Document « description portage doom v3.odt » (fourni par l'ami).
+- Document « description portage doom v3.odt » (fourni par Duncan).
 - Parsytec, *GDS-II Graphic Display Subsystem – Hardware Description*, v1.1 (G300 B02), juin 1990 : <https://www.transputer.net/mg/parsytec/par-gds2.pdf>
 - Parsytec, *MultiCluster-2 Installation, Expansion and Maintenance*, rév. 1.1, mai 1990 : <https://www.transputer.net/mg/parsytec/par-mc2.pdf>
 - Parsytec, *MTM-2-11/12/13 Multi Transputer Module*, v1.4, déc. 1991 : <https://www.transputer.net/mg/parsytec/par-mtm2-1x.pdf>
@@ -374,7 +374,7 @@ La vérification de symétrie des liens de l'Annexe 2 a été faite avec un peti
 
 ---
 
-## 10. Réponses de l'ami (2026-12-10) et conséquences
+## 10. Réponses de Duncan (2026-12-10) et conséquences
 
 *Source : fichier « réponse claude 1.txt ». Cette section remplace les hypothèses des sections précédentes quand elles divergent.*
 
@@ -423,7 +423,7 @@ La vérification de symétrie des liens de l'Annexe 2 a été faite avec un peti
 
 **Réponse :**
 - Le NCM n'est pas pleinement fonctionnel, et les outils standards échouent.
-- Aujourd'hui, l'ami charge à la main 2 fichiers de boot par `boot_ncm` et l'entrée Config-In. Il configure ensuite les UniLinks un par un sous DOS avec Multitool, ce qui fait 96 liens à déclarer.
+- Aujourd'hui, Duncan charge à la main 2 fichiers de boot par `boot_ncm` et l'entrée Config-In. Il configure ensuite les UniLinks un par un sous DOS avec Multitool, ce qui fait 96 liens à déclarer.
 - Il envisage un outil qui enverrait toute la topologie d'un coup (fichier `.map`).
 - **Anomalie :** l'envoi automatique de topologie par une entrée utilisateur échoue, car le système ne répond pas au signal d'appel (« Ringing »). Il soupçonne la ligne de Reset.
 
@@ -496,7 +496,7 @@ La vérification de symétrie des liens de l'Annexe 2 a été faite avec un peti
   - C'est plus simple et plus robuste que de précharger les échantillons dans la SRAM découpée en banques.
 - **Point à vérifier :** le PCM54 est un DAC **mono**. La stéréo demande 2 DAC, ou un multiplexage avec échantillonneur-bloqueur.
 - **Joystick :** l'ADC0804 est 8 bits sur une seule voie, donc X et Y doivent être multiplexés. Le T225 enverra des **messages d'événements** (axes et boutons) par lien au maître. Cela confirme le point 10 de la section 3 : pas de registres lus à distance.
-- **Son par le PC hôte :** cela demande un programme côté PC qui reçoit le flux et le joue. Le serveur d'E/S Helios standard ne le fait pas a priori. À clarifier : par quel moyen l'ami envisage-t-il ce mode ? Le lien hôte (307 Ko/s) supporte sans problème 44 Ko/s.
+- **Son par le PC hôte :** cela demande un programme côté PC qui reçoit le flux et le joue. Le serveur d'E/S Helios standard ne le fait pas a priori. À clarifier : par quel moyen Duncan envisage-t-il ce mode ? Le lien hôte (307 Ko/s) supporte sans problème 44 Ko/s.
 
 ### 10.8 Mesures de débit
 
@@ -516,13 +516,13 @@ La vérification de symétrie des liens de l'Annexe 2 a été faite avec un peti
 
 | Phase | Contenu révisé |
 |---|---|
-| 0 | Identifier les 3 T805 dans la table (quels Txx ?), vérifier leurs liens jusqu'à la GDS-II et jusqu'à l'hôte, corriger la table. Envoyer les en-têtes Helios et la version du compilateur. *En parallèle, si l'ami le souhaite : outil de topologie → C004 (10.4).* |
+| 0 | Identifier les 3 T805 dans la table (quels Txx ?), vérifier leurs liens jusqu'à la GDS-II et jusqu'à l'hôte, corriger la table. Envoyer les en-têtes Helios et la version du compilateur. *En parallèle, si Duncan le souhaite : outil de topologie → C004 (10.4).* |
 | 1 | DOOM sur 1 nœud (une B417 ou un T805), WAD lu par Helios (hôte ou SCSI selon le chemin), sortie vers la GDS-II en **640×480 à 60 Hz avec agrandissement ×2 / ×2,4**, clavier de l'hôte, sans son. Mesure `-timedemo`. |
 | 2 | Optimisation des boucles internes (inchangée). |
 | 3 | **Maître sur une B417 + 3 T805 de rendu + GDS-II**, lockstep, 3 bandes verticales, objectif **30 fps fixes**. |
 | 4+ | 4e T805, T800 d'appoint, coprocesseur de la GDS-II, son (T225 ou PC), joystick. |
 
-### 10.10 Nouvelles questions pour l'ami
+### 10.10 Nouvelles questions pour Duncan
 
 1. **Correspondance physique :** quels identifiants de la table (T32 à T35) correspondent aux T805 installés en Lower 0, Lower 1 et Upper 0 ? T35 est-il réservé au futur 4e T805 ?
 2. Que sont les nœuds « SCSI » reliés à T32-T35 (L0) dans la table, puisque le seul SCSI est sur la B008 ? S'agit-il des 2 extensions SCSI du MC2 ? Sont-elles utilisées ?
@@ -556,7 +556,7 @@ La vérification de symétrie des liens de l'Annexe 2 a été faite avec un peti
 
 > ⚠️ **Section en partie dépassée, voir la section 12.** D'après la v4 du document, les liens « SCSI » étaient des liens de test et ne comptent pas. L'« option A » (maître dans l'emplacement SCSI) n'a donc plus de base. Les concentrateurs sont en réalité chaînés entre eux et reliés directement à la B008.
 
-**Information de l'ami :** la partie « Concentrateurs et nœuds spéciaux » de la table (T32-T35, T36, GDS2, SCSI) est **câblée en dur à l'arrière du fond de panier**. Elle ne passe **pas** par la matrice de routage C004.
+**Information de Duncan :** la partie « Concentrateurs et nœuds spéciaux » de la table (T32-T35, T36, GDS2, SCSI) est **câblée en dur à l'arrière du fond de panier**. Elle ne passe **pas** par la matrice de routage C004.
 
 **Liens fixes qui en découlent** (d'après la table de l'Annexe 2) :
 
@@ -573,7 +573,7 @@ La vérification de symétrie des liens de l'Annexe 2 a été faite avec un peti
 **Conséquences :**
 1. **Bonne nouvelle pour la phase 3 :** les liens directs T805 → GDS-II **ne dépendent pas du NCM**, qui est en panne. La partie « bandes vers la carte graphique » marchera sans aucune reconfiguration.
 2. **Les T805 n'ont pas de lien libre.** Chaque concentrateur utilise ses 4 liens : GDS-II, emplacement SCSI et 2 nœuds de la grille. Le maître (et l'hôte) ne peut joindre un T805 qu'**en passant par la grille** (T03/T07…), ou par l'emplacement « SCSI ». C'est sans gêne pour le lockstep : environ 8 octets par tic, relayés par Helios. Pour le chargement du WAD, cela prend quelques secondes.
-3. **L'emplacement « SCSI » est relié aux 4 concentrateurs, ce qui en fait une position idéale pour le maître.** Un nœud placé là aurait **un lien direct vers chacun des T805**, soit une étoile parfaite pour diffuser les tics. Or ton ami a justement prévu un adaptateur pour mettre le 4e T805 (TIP-CFG) à la place d'une extension SCSI. Deux options :
+3. **L'emplacement « SCSI » est relié aux 4 concentrateurs, ce qui en fait une position idéale pour le maître.** Un nœud placé là aurait **un lien direct vers chacun des T805**, soit une étoile parfaite pour diffuser les tics. Or Duncan a justement prévu un adaptateur pour mettre le 4e T805 (TIP-CFG) à la place d'une extension SCSI. Deux options :
    - **Option A : maître = 4e T805 dans l'emplacement SCSI**, avec 3 T805 de rendu (T32-T34) en étoile autour de lui.
      - Avantages : diffusion directe sans relais, latence minimale, maître avec 4 Mo et à 30 MHz.
      - Inconvénients : seulement 3 nœuds de rendu. L'hôte (clavier, WAD) reste à plusieurs sauts : B008 → T00 → grille → T03 → T32 → maître.
@@ -707,7 +707,7 @@ Fichier utilisé : 4 196 020 octets, SHA-1 `5b2e249b9c5133ec987b3ea77596381dc0d6
 
 **Nouveau risque spécifique au T800 :** les définitions de textures (lump TEXTURE1) sont lues à des adresses non alignées sur 4 octets. UBSan le signale. Le x86 le tolère, **mais un T800 lit un mot faux sans erreur** si l'adresse n'est pas alignée. Il faut vérifier comment le compilateur Helios traduit l'accès à un `short` ou un `int` dans une structure non alignée. Sinon, il faudra lire ces structures octet par octet (correction simple et sûre). C'est **à faire avant le premier essai sur matériel**.
 
-## 12. Nouveaux éléments de l'ami (v4 du document, helios.txt, réponse 2) — 2026-12-10
+## 12. Nouveaux éléments de Duncan (v4 du document, helios.txt, réponse 2) — 2026-12-10
 
 Fichiers dans `input/` : `description portage doom v4.odt`, `helios.txt` (arborescence de `/helios` sur sa machine) et `réponse claude 2.txt`.
 
@@ -768,7 +768,7 @@ Les 4 premières lignes sont probablement des restes de l'ancien câblage, côt�
 
 ### 12.3 Réponses aux questions de la section 10.10
 
-| N° | Réponse de l'ami | Conséquence |
+| N° | Réponse de Duncan | Conséquence |
 |---|---|---|
 | 1 | Table corrigée dans la v4 ; les liens libres peuvent être reliés à la matrice si besoin | Voir 12.2 |
 | 2 | Les liens « SCSI » étaient des liens de test, reliés directement à la B008 à l'époque | Section 10.12 corrigée |
@@ -849,7 +849,7 @@ Le tableau suppose que les nœuds envoient une image **déjà en 640×480** (307
 - **Phase 2 :** le maître sur la B008 diffuse les tics par USER1 et USER2 vers la chaîne T32-T34 ; les T805 rendent leur bande et l'envoient à la GDS-II par L2. **Aucune configuration de la matrice.**
 - **Phase 3 :** clavier par `ioevents` (appuis et relâchements) ; son plus tard par un programme côté PC, sur le modèle de `msgserv`, ou par la carte T225.
 
-### 12.8 Nouvelles questions pour l'ami
+### 12.8 Nouvelles questions pour Duncan
 
 1. **B008 :** quels emplacements TRAM et quels transputers sont reliés à **USER1** et **USER2** ? Peut-on y mettre une B417 comme maître ?
 2. **Le câblage actuel est-il celui de l'Annexe 2 bis** (3 T805, L3 libres, USER2 sur T34) ?
@@ -897,7 +897,7 @@ Les pilotes sont des **modules Helios compilés** (code transputer), pas du code
 - Le pilote GDS-II vérifie un « registre de configuration mémoire » et quitte avec une erreur si la valeur est inattendue.
 
 **Conséquences pour le projet :**
-1. **Le 640×480 à 60 Hz se règle probablement par configuration, sans écrire de pilote.** Il suffit de donner les bonnes valeurs dans la configuration lue par le pilote GDS-II. Ton ami peut l'essayer **dès maintenant**, sans DOOM : si le bureau X ou un programme de test s'affiche correctement sur l'écran LCD, la question de la vidéo est réglée.
+1. **Le 640×480 à 60 Hz se règle probablement par configuration, sans écrire de pilote.** Il suffit de donner les bonnes valeurs dans la configuration lue par le pilote GDS-II. Duncan peut l'essayer **dès maintenant**, sans DOOM : si le bureau X ou un programme de test s'affiche correctement sur l'écran LCD, la question de la vidéo est réglée.
 2. Pour DOOM, la GDS-II tournera probablement sans Helios (mode standalone), donc sans ce pilote. **On reprendra alors les mêmes valeurs de registres,** relevées sur une configuration qui marche.
 3. Il faut la **configuration actuelle** : le fichier `etc/devinfo.net` et, si elle existe, sa source texte. On y verra les valeurs utilisées aujourd'hui pour la GDS-II et l'adresse des registres.
 
@@ -948,7 +948,7 @@ Les pilotes sont des **modules Helios compilés** (code transputer), pas du code
 - Le Makefile suit désormais les dépendances aux en-têtes (`-MMD`). Sans ce suivi, un premier test avait utilisé des fichiers compilés périmés.
 - `make check-c89` et `make test` restent sans erreur.
 
-### 13.4 Nouvelles questions pour l'ami
+### 13.4 Nouvelles questions pour Duncan
 
 1. **Configuration des périphériques :** peut-il envoyer `etc/devinfo.net` et sa source texte, si elle existe (chercher les fichiers contenant `GDS2_MODE` ou `HALF_S`) ? On y verra les valeurs actuelles de la GDS-II.
 2. **Essai rapide sans DOOM :** l'écran LCD affiche-t-il quelque chose avec le pilote `newgds2` tel qu'il est configuré aujourd'hui ? Sinon, je peux calculer les valeurs pour le 640×480 à 60 Hz (horloge de 25 MHz) dans le format de ce fichier, dès que je connais ses valeurs actuelles.
@@ -964,7 +964,7 @@ Fichiers dans `input/` :
 - `cahier des charges claude boot MC32 1.txt` et `… 2.txt` : demande d'outil pour le NCM ;
 - `réponse gemini.txt`.
 
-### 14.1 Réponses de l'ami
+### 14.1 Réponses de Duncan
 
 | Question | Réponse | Conséquence |
 |---|---|---|
@@ -1034,7 +1034,7 @@ transfer_delay = 11      # doit rester < back_porch (le calcul automatique donne
 2. **Révision du G300** (A ou B) : elle change `BOOT_LOCATION` et la valeur de démarrage du `CONTROL_REGISTER` (0x870001 en révision B).
 3. **Où le pilote `newgds2.d` lit ses réglages.** Ses mots-clés (`HALF_S`, `BACK_P`, `L_TIME`, `VSY`, `VBL`…) ne sont pas ceux de `newxrc`. C'est probablement le fichier de ressources du serveur X (`xhelios`). Il faudra donc **traduire les mêmes valeurs** dans ses mots-clés : `L_TIME` = 200, `HALF_S` = 12, `BACK_P` = 12, `VSY` = 4, `VBL` = 78, `TR_DEL` = 11, `WIDTH_2` / `HEIGHT_2` = 640 / 480 (à confirmer en lançant `xhelios` sur la GDS-II, qui affiche ses registres).
 
-**Essai proposé à ton ami :**
+**Essai proposé à Duncan :**
 - lancer le serveur X sur la GDS-II (`remote -d gds2 run xhelios`, cf. `startx`) avec ces valeurs, avec l'Ethernet ou le X de la B008 ;
 - ou, plus simplement, utiliser un petit programme standalone qui programme le G300 et dessine une mire. *Fait : voir section 16.*
 
@@ -1107,14 +1107,14 @@ Sur ses deux propositions de code :
 
 ### 14.7 Prochaines étapes
 
-**Pour ton ami (essais sur la machine) :**
+**Pour Duncan (essais sur la machine) :**
 1. Essayer `saconfig -l 3 -u 1 -a` puis `-s -m <fichier>.dsc` (14.4), et me dire quel message il obtient.
 2. Me dire si son NCU porte un T414 ou un T800 (`NCM4M32` ou `NCM8M32`).
 3. Afficher sur la GDS-II avec les valeurs VESA de 14.3, ou me demander le programme de mire standalone.
 
 **De mon côté :**
 - lectures non alignées du WAD (`maptexture_t`, `mappatch_t`, etc.), testées au bit près ;
-- le programme de mire G300 en C89 si ton ami le souhaite ;
+- le programme de mire G300 en C89 si Duncan le souhaite ;
 - l'outil NCM, seulement si `saconfig -u` ne suffit pas.
 
 ## 15. Lectures du WAD sûres pour le T800 (2026-12-11) — fait et vérifié
@@ -1223,7 +1223,7 @@ Dans le dépôt `doom-transputer` (commit d112125) : `tools/g300mire/g300mire.c`
   - les fréquences calculées retombent sur celles des tables du manuel (35,7 kHz / 68,5 Hz ; 41,2 kHz / 80 Hz ; 36,4 kHz / 70 Hz).
 - **Pas encore vérifié** : la compilation par le vrai compilateur Helios C 2.08, et tout comportement sur la vraie carte.
 
-### 16.3 À demander à l'ami
+### 16.3 À demander à Duncan
 
 1. **Compiler et lancer :** `c -o g300mire g300mire.c`, puis `remote <processeur GDS-II> g300mire`, et noter la fréquence VSYNC affichée. Vérifier d'abord que Helios ne gère que 2 Mo sur ce nœud.
 2. **Décrire l'écran :**
@@ -1235,7 +1235,7 @@ Dans le dépôt `doom-transputer` (commit d112125) : `tools/g300mire/g300mire.c`
 5. **Indiquer le G300 de la carte :** révision A ou B (inscription sur la puce, ou cavalier J8).
 
 
-## 17. Retour de l'ami sur la mire et le NCM (2026-12-11)
+## 17. Retour de Duncan sur la mire et le NCM (2026-12-11)
 
 - **`saconfig -u` / ConfigIn** : déjà essayé à l'époque, « ça ne donnait rien ». La piste de la section 14.4 est donc à considérer comme épuisée, sauf si l'on retrouve la commande exacte et la sortie obtenue.
 - **Binaire NCM** : il confirme que `NCM4M32.BIN` (IM4M32) est le bon, et non `NCM8M32.BIN`. Il avait déjà changé les transputers des NCU pour voir si le problème venait de là.
@@ -1250,7 +1250,7 @@ Dans le dépôt `doom-transputer` (commit d112125) : `tools/g300mire/g300mire.c`
 
 ### 17.1 Suite (2026-12-12) : NCM 3.0 confirmé, 2 NCU de 96 canaux
 
-- **`saconfig -l 3 -u 1 -f mypipe.dsc`** : déjà testé. Le NCM de l'ami est en **version 3.0** et répond que l'option n'est pas supportée (ConfigIn utilisateur = NCM ≥ 4.0). **Piste `saconfig -u` close.**
+- **`saconfig -l 3 -u 1 -f mypipe.dsc`** : déjà testé. Le NCM de Duncan est en **version 3.0** et répond que l'option n'est pas supportée (ConfigIn utilisateur = NCM ≥ 4.0). **Piste `saconfig -u` close.**
 - Les binaires de l'archive ne permettent pas d'en trouver un plus récent :
   - tous portent « Copyright (C) 1990, Parsytec » ;
   - leur numéro de version est affiché à l'exécution, et n'apparaît donc pas dans les chaînes du binaire.
@@ -1262,7 +1262,7 @@ Dans le dépôt `doom-transputer` (commit d112125) : `tools/g300mire/g300mire.c`
   - il signale ses erreurs : « Some channels are used », « Timeout at C004 hardware », « NCU pipe communication error », « Channel number invalid ».
   - **Conséquence :** au lieu de rétro-ingénierer le protocole ConfigIn, on peut **piloter ce menu automatiquement**. L'outil enverrait les frappes `C`, le numéro de NCU, puis les paires de canaux, depuis une description de topologie. C'est exactement ce que fait l'opérateur dans Multitool, mais scripté.
   - **Reste à établir :** comment Multitool (`NCMCTRLM.CEX`) parle au NCM sur le lien 3, en terminal brut ou en protocole iserver. Une capture ou un désassemblage de `NCMCTRLM.CEX` le dira.
-- **À demander à l'ami :**
+- **À demander à Duncan :**
   1. Une copie d'écran, ou une description précise, de la saisie d'une connexion dans MTOOL : ce qu'on tape exactement pour un canal.
   2. Ce qu'affichent « Show NCU status » (`S`) et « Display channel usage » (`U`) après une configuration faite à la main.
   3. La correspondance entre les 2 × 96 numéros de MTOOL et les liens réels : quel numéro pour le lien 2 de T32, par exemple. Elle est peut-être dans les fichiers `.MAP`.
@@ -1277,7 +1277,7 @@ Fichiers : `~/ref/analyse/ncmctrlm/NCMCTRLM.dis` sur le serveur (désassemblage 
 - `<S>` Setup load link ;
 - `<Q>` Quit.
 
-**`L` : le chargement.** Il lit le code du NCM dans un *fold* TDS (« fold type is not CODE PROGRAM »…) et l'envoie par le lien choisi. Il fait ensuite un « startup handshake » et interroge le type de processeur des NCU (T414/T425/T800/T805, refus du code T4 sur T800). Il propose enfin un « processor check ». `boot_ncm` fait déjà ce travail chez l'ami : inutile de le refaire.
+**`L` : le chargement.** Il lit le code du NCM dans un *fold* TDS (« fold type is not CODE PROGRAM »…) et l'envoie par le lien choisi. Il fait ensuite un « startup handshake » et interroge le type de processeur des NCU (T414/T425/T800/T805, refus du code T4 sur T800). Il propose enfin un « processor check ». `boot_ncm` fait déjà ce travail chez Duncan : inutile de le refaire.
 
 **`M` : le moniteur. C'est la partie utile.** Le moniteur interactif du NCM (menu `CDSPRNUVXAFZYBGOQ`) tourne **sur le NCU**. `NCMCTRLM` ne fait que relayer un terminal sur un lien physique : canal de sortie `mint + 4·n`, d'entrée `mint + 4·(n+4)`.
 - **Contact** : il envoie une touche avec 1 s de délai (timer en basse priorité, 15625 ticks). En cas d'échec : « Cannot come into contact with the NCM via link ».
@@ -1306,7 +1306,7 @@ Fichiers : `~/ref/analyse/ncmctrlm/NCMCTRLM.dis` sur le serveur (désassemblage 
 
 Ce programme peut être un outil Helios en C (`LinkIn`/`LinkOut` de `link.h`) ou un exécutable DOS sous iserver. Il génère les connexions depuis une description de la topologie, pour les 2 NCU × 96 canaux.
 
-**Reste à confirmer avec l'ami ou par essai :**
+**Reste à confirmer avec Duncan ou par essai :**
 - la séquence exacte de touches d'une connexion (validation par Entrée = 13 ? un ou deux numéros de canal ?) ;
 - la correspondance canal ↔ (slot, processeur, lien) ;
 - le délai de réponse.
@@ -1315,7 +1315,7 @@ Une capture de MTOOL pendant une connexion (question 1 de 17.1) suffit pour la s
 
 ### 17.3 Correspondance canaux NCU ↔ nœuds (manuel MultiCluster-2, p. 44-54) (2026-12-12)
 
-L'ami précise :
+Duncan précise :
 - `NCM4M32.BIN` (dans `config2`) a été récupéré de Parix, car il manquait dans ce MultiTool prévu pour un SuperCluster 64.
 - La correspondance est dans les pages 44-54 du manuel « MultiCluster-2 Installation, expansion and maintenance » (Rev 1.1, mai 1990).
 
@@ -1347,13 +1347,13 @@ Seuls g(0) = 0 et g(7) = 13 sont lus sur la figure ; l'ordre des slots 1-6 est d
 | StExE2 | 80-87 | StExO2 | 80-87 → section d'extension haute |
 | StExE4 | 88-95 | StExO4 | 88-95 → section d'extension basse |
 
-Sur un modèle à reconfiguration partielle, StExE2/E4 et StExO2-O4 sont libres. Les 2 NCU de l'ami indiquent le modèle entièrement reconfigurable.
+Sur un modèle à reconfiguration partielle, StExE2/E4 et StExO2-O4 sont libres. Les 2 NCU de Duncan indiquent le modèle entièrement reconfigurable.
 
 **Section d'extension** (fig. 4.6), via le module impair. Pour chaque section : L0-L3 → MSC L0-L3, L4-L7 → **GDS/TFG L0-L3**. Avec la table 4.1 :
 - section haute : MSC = impair 80-83, **GDS-II = impair 84-87** ;
 - section basse : MSC = impair 88-91, GDS/TFG = impair 92-95.
 
-L'étiquette de la prise haute est corrigée à la main sur le scan (« StExE? → 2 ») et la basse porte « StExE4 », sans doute une coquille pour StExO4. **À confirmer** dans quelle section est la GDS-II de l'ami, avec l'écran « Display channel usage » (U).
+L'étiquette de la prise haute est corrigée à la main sur le scan (« StExE? → 2 ») et la basse porte « StExE4 », sans doute une coquille pour StExO4. **À confirmer** dans quelle section est la GDS-II de Duncan, avec l'écran « Display channel usage » (U).
 
 **Conséquences pour DOOM :**
 - Le lien hôte (B008 → racine) arrive par une prise utilisateur, donc **module pair, canaux 64-71**, sur un lien 0 ou 2 d'un nœud.
@@ -1371,7 +1371,7 @@ L'étiquette de la prise haute est corrigée à la main sur le scan (« StExE? �
 | `par-hel-apg.pdf` | *Helios Application Guide* (Helios 1.15), janv. 1990 | Moyenne : liens en mode « dumb » (code), `pa_rboot` / `pa_reset`, règles des resource maps. Voir 18.7. |
 | `par-hel-dlv.pdf` | *Helios 1.1 Delivery Manual*, SUN/VME | Faible : installation SUN, `host.con` (`box`, `site`). Rien sur les cartes PC. |
 | `par-hel-eth.pdf` | *Parsytec Helios Ethernet* 1.2 | Aucune (pas de carte ETN). |
-| `par-hel-hfs.pdf`, `par-hel-pfs.pdf` | Systèmes de fichiers Helios / Parsytec sur carte MSC | Aucune pour l'instant : la carte MSC n'est pas installée ; l'ami utilise la B422 de la B008. |
+| `par-hel-hfs.pdf`, `par-hel-pfs.pdf` | Systèmes de fichiers Helios / Parsytec sur carte MSC | Aucune pour l'instant : la carte MSC n'est pas installée ; Duncan utilise la B422 de la B008. |
 | `par-mc2.pdf`, `par-hel-mts.pdf` | — | Identiques (md5) aux manuels MultiCluster-2 et MultiTool Server déjà lus. |
 
 ### 18.1 Le NCM accepte des commandes « non interactives » sur ConfigIn (p. 71-73) — la réponse à la question de l'outil
@@ -1382,7 +1382,7 @@ Une fois le NCM démarré, on peut lui parler sur **ConfigIn** de deux façons :
 
 ```
 Ouverture :  ! #54494E49        (octets 49 4E 49 54 = "INIT" en petit-boutiste)
-             ? x   ? y          version du NCM = x.y  (donc 3.0 chez l'ami)
+             ? x   ? y          version du NCM = x.y  (donc 3.0 chez Duncan)
 Commande :   ! code   ? ack     (0 = ok, -1 = commande invalide), puis protocole propre
 Fermeture :  ! 99     ? ack     (= 0)
 ```
@@ -1398,8 +1398,8 @@ Fermeture :  ! 99     ? ack     (= 0)
 | 30 | aléa du partitionnement | `! func` (0 = désactiver, puis `! graine`), `? graine utilisée` |
 | 35 | rendre le réseau d'un utilisateur | `! user.id` (1..8, ou -1 = ressources « système ») |
 
-**Conséquences pour l'outil demandé par l'ami (« envoyer toute la topologie par ConfigIn ») :**
-1. **Pas besoin de NCM 4.0 ni de piloter le menu interactif :** la commande 11 fait exactement ce que l'ami fait à la main dans MTOOL, mais en lot. Un programme sur l'hôte (B004 sous DOS, ou B008 sous Helios) ouvre le mode non interactif, envoie toutes les paires de canaux NCU par NCU, puis ferme.
+**Conséquences pour l'outil demandé par Duncan (« envoyer toute la topologie par ConfigIn ») :**
+1. **Pas besoin de NCM 4.0 ni de piloter le menu interactif :** la commande 11 fait exactement ce que Duncan fait à la main dans MTOOL, mais en lot. Un programme sur l'hôte (B004 sous DOS, ou B008 sous Helios) ouvre le mode non interactif, envoie toutes les paires de canaux NCU par NCU, puis ferme.
 2. **Le mode non interactif n'a pas de requête « réseau complet »** (pas d'équivalent des codes utilisateur 1/5 de 18.4). L'outil doit donc **calculer lui-même** les connexions de canaux à partir du `.dsc` ou de la resource map. Cela comprend la renumérotation des liens pair/impair (18.3) et la correspondance processeur → canal (18.5).
 3. **Le code 11 ne renvoie aucun compte rendu par connexion.** Un canal déjà pris est ignoré en silence (p. 52). Pour vérifier, on peut ensuite passer en mode interactif et lire l'écran « Show NCU status » (`S`), dont le format est connu : `12 <> 34` = bidirectionnel, `->` = sens unique, `==` = erreur (p. 54).
 4. **Précautions du manuel :**
@@ -1422,10 +1422,10 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
   - 4000-4999 : pas de réponse du NCU ;
   - 5000-5999 : code T414 chargé sur un réseau T800.
 - **Après NCM.init :** `! 0`, puis `? type` (0 = mixte, 1 = T414, 2 = T425, 3 = T800, 4 = T805). Si le type vaut 2 ou moins, on charge `ncm4…`, sinon `ncm8…`.
-  - Chez l'ami, `NCM4M32.BIN` marche (section 17), donc les NCU sont vraisemblablement des T414/T425. **Déduit, à confirmer par la valeur de `type`.**
+  - Chez Duncan, `NCM4M32.BIN` marche (section 17), donc les NCU sont vraisemblablement des T414/T425. **Déduit, à confirmer par la valeur de `type`.**
 - **Après le NCM :** `! code` (1 = test des processeurs, utile seulement sur SuperCluster ; sinon autre valeur), puis `? dummy` (= 0).
 - **Attention :** recharger le NCM efface tous les réseaux configurés.
-- Les binaires « pour MultiTool » ne conviennent pas, il faut ceux du répertoire `helios/ncm` (p. 69). Chez l'ami, ceux qui marchent sont `NCMIM32.BIN` et `NCM4M32.BIN`.
+- Les binaires « pour MultiTool » ne conviennent pas, il faut ceux du répertoire `helios/ncm` (p. 69). Chez Duncan, ceux qui marchent sont `NCMIM32.BIN` et `NCM4M32.BIN`.
 - Options de `boot_ncm` (p. 61-67) :
   - `-l <lien>` choisit le lien relié à ConfigIn ; c'est l'option qui répond à la question « via quel lien » ;
   - `-yes` recharge le NCM même s'il tourne ;
@@ -1455,7 +1455,7 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
 - Côté NCU, c'est le T212 qui détecte le reset, puis le transputer principal qui se branche sur ce lien par la matrice de communication (p. 38).
 - Le manuel exige que « l'adaptateur de lien puisse **tirer le reset et communiquer sur le même lien en même temps** » (p. 134).
 
-**Hypothèse (déduite, à vérifier) sur l'échec du Ringing chez l'ami.**
+**Hypothèse (déduite, à vérifier) sur l'échec du Ringing chez Duncan.**
 - Les cartes Parsytec ont un reset **par lien** : chaque câble de lien à 10 broches porte aussi reset et analyse (Application Guide, p. 68 : « reset every processor via each of the four links »). Le manuel du NCM rappelle aussi « les schémas de reset différents des cartes Parsytec et INMOS » (p. 69).
 - Une B004 ou une B008 n'a qu'un reset de sous-système, et son lien sort sur un connecteur qui ne porte pas forcément ce reset.
 - Si le fil de reset de l'entrée utilisateur n'est pas piloté par la carte hôte, ou s'il l'est mais réinitialise en même temps le transputer qui doit répondre aux 15 octets, la sonnerie ne peut pas aboutir.
@@ -1471,7 +1471,7 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
   - code de disponibilité, puis code d'erreur du NCM (annexe C, p. 170-187) ;
   - si tout va bien, la carte des 96 canaux de chaque NCU (code 1), ou des **sextuplets** `(n° interne, n° logique, lien physique des liens logiques 0..3)` (code 5).
 
-**Le format `.dsc` de l'ami est exactement ce descripteur** (p. 141). Exemple, `SPECIAL.DSC` :
+**Le format `.dsc` de Duncan est exactement ce descripteur** (p. 141). Exemple, `SPECIAL.DSC` :
 - les deux premières lignes sont un commentaire (« standalone config version 1.1 (920414) … Parsytec Chemnitz ») ;
 - puis viennent des lignes `PROCESSOR <n° interne> <n° logique>` et `LINK <proc> <lien>, <proc> <lien>` ;
 - seul le début du mot-clé compte (`PROC…`, `LINK`) ;
@@ -1517,7 +1517,7 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
 - **Menu du moniteur** (p. 51-59). On y retrouve la liste des touches `CDSPRNUVXAFZYBGOQ`. Points notables :
   - `X` affiche l'usage des 96 canaux de chaque NCU ;
   - `V` affiche l'usage des processeurs spéciaux ;
-  - `A` / `B` allouent les emplacements vides : à faire si le MC2 n'est pas plein (p. 47, étape 9). **C'est le cas chez l'ami,** dont les emplacements spéciaux ne sont pas tous occupés.
+  - `A` / `B` allouent les emplacements vides : à faire si le MC2 n'est pas plein (p. 47, étape 9). **C'est le cas chez Duncan,** dont les emplacements spéciaux ne sont pas tous occupés.
 - **Saisie de connexion** (p. 52-53) : numéro de NCU (-1 termine), puis deux numéros de canal (0-95). Un retour chariot seul vaut 0. Cela répond à la question de la séquence exacte de touches (section 17.2).
 - **Codes de sortie de `hconfig`** (p. 121) : 44 = « ConfigIn link used for network request ». Une requête réseau par ConfigIn est donc détectée et refusée par le NCM 3.0, ce qui confirme la section 17.1.
 - **Annexe C** (p. 170-187) : la liste des codes d'erreur du NCM (-1xx à -19xx), avec la cause et le remède. Utile pour afficher des messages lisibles dans l'outil.
@@ -1544,7 +1544,7 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
 - **Graphique** (p. 8, 63-64) : sur une GDS, ne pas utiliser `steal`, et lancer le serveur X **après** `startns`.
 - **Mémoire du nœud racine** (p. 62) : 2 Mo suffisent pour 32 processeurs dans le cas confortable.
 
-### 18.8 À demander ou à faire essayer à l'ami
+### 18.8 À demander ou à faire essayer à Duncan
 
 1. Sous DOS ou Helios, ouvrir le mode non interactif (`#54494E49`) et lire la version renvoyée (3.0 attendu). C'est le premier test de l'outil, sans aucun risque.
 2. Avec le moniteur (`V`, `X`, `S`), relever l'usage des processeurs spéciaux et des canaux après une configuration faite à la main. Cela tranche le désaccord de 18.5 et la numérotation des emplacements.
@@ -1553,7 +1553,7 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
 
 ### 18.9 Adresses d'E/S des cartes hôtes B004 et B008 (2026-12-13)
 
-L'ami indique que l'adresse des deux cartes est réglable et que l'adresse de base est `0x150`. Il renvoie à deux manuels INMOS de transputer.net, rangés dans `~/ref/manuels/inmos-b008ug.pdf` et `inmos-b4mano.pdf`.
+Duncan indique que l'adresse des deux cartes est réglable et que l'adresse de base est `0x150`. Il renvoie à deux manuels INMOS de transputer.net, rangés dans `~/ref/manuels/inmos-b008ug.pdf` et `inmos-b4mano.pdf`.
 
 **IMS B008** (*User Guide and Reference Manual*, annexes A.3 et B, p. 29-31) :
 
@@ -1587,7 +1587,7 @@ Autres réglages : IRQ 3 (SW3 ON) ou 5 (OFF) ; DMA par SW1/SW2 (canal 0 par déf
 - Le manuel ne donne **aucune adresse d'E/S ni aucun interrupteur d'adresse**. Le décodage est fait par un PAL 16L8 (IC22) à partir de AEN et A4-A9 (schéma p. 33). L'adresse est donc figée dans les équations du PAL, qui ne sont pas publiées.
 - Ce même schéma montre que A0-A1 choisissent l'un des 4 registres du lien (C002) ou des registres système (reset, analyse, erreur), et que les interruptions sortent sur **IRQ 6 ou 7**.
 - Le guide B008 (§2.5.1, p. 17) dit que son interface de scrutation est « complètement compatible » avec la B004. **Déduit :** même plan de registres (`0x150`-`0x153` pour le lien, `0x160` reset/erreur, `0x161` analyse), sans DMA ni registre d'interruption.
-- **Réponse de l'ami (2026-12-13) :** il ne modifie pas l'adresse de sa B004, qui est à `0x150`, l'adresse par défaut de tout le matériel INMOS. Il pensait seulement qu'elle était configurable. Il ne change l'adresse que sur la B008. Cela confirme la déduction ci-dessus.
+- **Réponse de Duncan (2026-12-13) :** il ne modifie pas l'adresse de sa B004, qui est à `0x150`, l'adresse par défaut de tout le matériel INMOS. Il pensait seulement qu'elle était configurable. Il ne change l'adresse que sur la B008. Cela confirme la déduction ci-dessus.
 
 **Conséquence pour l'outil DOS :** une option `-b <adresse>` (défaut `0x150`), avec reset à `base+0x10` et analyse à `base+0x11`, comme `TDS2 -l #<adresse>` (§3.1.1). Pas de DMA ni d'interruption au début : la scrutation suffit pour la configuration.
 
@@ -1598,7 +1598,7 @@ Autres réglages : IRQ 3 (SW3 ON) ou 5 (OFF) ; DMA par SW1/SW2 (canal 0 par déf
 - **DOS** : `build/ncmcfg/ncmcfg.exe` (OpenWatcom, `make -C tools/ncmcfg dos`), C012 par scrutation à l'adresse `-b` (défaut `0x150`, 18.9).
 - **Helios** : `c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c link_hel.c`, lien `-l` en mode dumb (18.7).
 
-Essais à faire faire à l'ami, dans l'ordre :
+Essais à faire faire à Duncan, dans l'ordre :
 1. `ncmcfg -v` : version du NCM (3.0 attendu), sans risque.
 2. `ncmcfg -n fichier.dsc` : plan affiché, rien envoyé.
 3. `ncmcfg fichier.dsc`, puis `S` et `X` dans le moniteur de MTOOL pour comparer les canaux au plan.
@@ -1607,17 +1607,17 @@ Non vérifié : la table de canaux (`chan.c`), les canaux des processeurs spéci
 
 ### 18.11 `hconfig` est obsolète sous Helios 1.31 : le pilote `pa_c.d` le remplace (2026-12-13)
 
-Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract/` (copie complète de l'Helios 1.31 de l'ami).
+Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract/` (copie complète de l'Helios 1.31 de Duncan).
 
 - **`hconfig` (identique à l'octet près dans `helios13/bin` et `Ncm_mc2/HELIOS/BIN`) vise Helios 1.1.** C'est un exécutable Helios valide (en-tête `0x12345678`, taille cohérente). Il demande les bibliothèques `Net_Supp` (id 23) et `Net_Ctrl` (id 24), absentes de toute l'installation 1.31 (recherche dans tous les fichiers). Le manuel NCM (p. 106) dit d'ailleurs qu'il faut le `rmgen` 1.1. Cela explique l'« exec format error » : le programme ne se charge jamais.
 - **Helios 1.31 a son propre pilote de configuration Parsytec : `lib/pa_c.d`** (Perihelion, `pa_c.c` v1.6, 15/01/1992, version 1.01). Il demande `RmLib` (id 24, successeur de `Net_Ctrl`).
-  - Il s'emploie dans la resource map, sans `hconfig` ni `ncm_mod.rm` : `Configure { driver; MC2/32-2; pa_c.d }`, à côté de `Reset { driver;; pa_ra.d }`. Voir `etc/4x8.rm` (exemple 32 nœuds + MSC + ETN) et `etc/temp.rm` (4 nœuds), tous deux déjà compilés en `.map` sur la machine de l'ami.
+  - Il s'emploie dans la resource map, sans `hconfig` ni `ncm_mod.rm` : `Configure { driver; MC2/32-2; pa_c.d }`, à côté de `Reset { driver;; pa_ra.d }`. Voir `etc/4x8.rm` (exemple 32 nœuds + MSC + ETN) et `etc/temp.rm` (4 nœuds), tous deux déjà compilés en `.map` sur la machine de Duncan.
   - Options trouvées dans le binaire : `debug`, `inmos`, `MC2/32-2`, `MC2/64-4`, `MC2/16-1`, `SC16` … `SC320`.
   - Messages trouvés dans le binaire : « ringing the NCM », « allocating link %d to the NCM », « set link … into dumb mode », « channel to NCM is %d », « sending request code %d », chaînes `PROC` / `LINK`, « reading back actual connections », « NCM reply: pin %d, links %d %d %d %d », « connecting /%s link %d to /%s link %d ». Il relit donc la renumérotation faite par le NCM et la donne au serveur réseau à la volée.
   - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm).
   - Message « the root processor does not have a connection to the NCM » : voir plus bas comment le pilote trouve ce lien (désassemblage, 18.11.1).
   - Le lien 0 vide de `Multi00` dans les exemples n'y joue aucun rôle.
-- **L'`initrc` actuel de l'ami** (`etc/initrc`) lance `startns -r /helios/etc/B008scsi.map` (B008, 4 nœuds en chaîne, ETH et SCSI). Ni `hconfig` ni `pa_c.d` n'y sont utilisés.
+- **L'`initrc` actuel de Duncan** (`etc/initrc`) lance `startns -r /helios/etc/B008scsi.map` (B008, 4 nœuds en chaîne, ETH et SCSI). Ni `hconfig` ni `pa_c.d` n'y sont utilisés.
 - **Conséquence :** sous Helios 1.31, la voie normale est `pa_c.d` dans le `.rm`, puis `rmgen`, puis `startns`. `ncmcfg` reste utile pour configurer depuis DOS, pour diagnostiquer, ou si `pa_c.d` échoue au « ringing » comme `saconfig` (§18.4).
 
 #### 18.11.1 Désassemblage de `pa_c.d` (2026-12-13)
@@ -1637,7 +1637,7 @@ Fichiers hors dépôt : `~/ref/analyse/helios13/pa_c/` (index des désassemblage
 - **Mode `inmos`** (option `inmos` dans `Configure { driver; inmos MC2/32-2; pa_c.d }`, champ 13 = 0) : le pilote utilise le **port de sous-système INMOS** du processeur racine (reset à l'adresse 0, analyse à l'adresse 4), avec des attentes de 10000.
   - Séquence : analyse ← 0, analyse ← 1, reset ← 1, reset ← 0, analyse ← 0, puis **reset ← 1 maintenu** pendant l'échange ; reset ← 0 à la fin.
 - **Échange, pendant le reset :** lire 15 octets, renvoyer ces 15 octets, lire 4 octets (« channel to NCM is %d »). Si le lien n'est pas dédié (champ 14 = 0), un appel supplémentaire suit (libération du lien, « failed to release link to the NCM »).
-- **Conséquence pour l'ami (B008, T805 racine) :**
+- **Conséquence pour Duncan (B008, T805 racine) :**
   - Il faut l'option `inmos`.
   - Il faut que le fil de reset de l'entrée utilisateur du MC2 soit relié au **port de sous-système de la B008**. D'après le guide B008 (§2.3.1, tableau 1), ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15, notSubSystemError broche 34. Le cavalier JP2 (« SUBSYS » / « DOWN ») décide si ce port pilote aussi les TRAM 1-9.
   - Si ce reset n'arrive pas au MC2, la sonnerie échoue comme celle de `saconfig`. `ncmcfg` par ConfigIn reste alors la voie qui ne dépend pas de ce fil.
@@ -1648,7 +1648,7 @@ Fichiers hors dépôt : `~/ref/analyse/helios13/pa_c/` (index des désassemblage
 
 #### 18.11.2 Carte de test `tools/helios-rm/b008mc2.rm` (2026-12-13)
 
-Sert à tester `pa_c.d` depuis la B008, avec l'option `inmos`. Copie envoyée à l'ami dans `~/sharing`.
+Sert à tester `pa_c.d` depuis la B008, avec l'option `inmos`. Copie envoyée à Duncan dans `~/sharing`.
 
 **Ce qui fixe le contenu de la carte** (lu dans le désassemblage) :
 - **Options :** `pa_c.d` sépare ses options par espace, tabulation, `,` ou `:`. L'option `debug` met le champ 16 à 1, `inmos` met le champ 13 à 0.
@@ -1670,9 +1670,9 @@ Sert à tester `pa_c.d` depuis la B008, avec l'option `inmos`. Copie envoyée à
 
 Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pour `01`, ce sera le prochain point de blocage.
 
-#### 18.11.3 Comment `pa_ra.d` démarre `01`, et le câblage de l'ami (2026-12-13)
+#### 18.11.3 Comment `pa_ra.d` démarre `01`, et le câblage de Duncan (2026-12-13)
 
-**Ce que l'ami nous a appris :**
+**Ce que Duncan nous a appris :**
 - Il a toujours essayé avec la **B004**, jamais avec la B008. Le reset partait de **DownNotReset**, comme l'indique l'annexe de la doc du MC2.
 - Sur la B008, il pense passer par **SubSystemNotReset**, pour ne pas réinitialiser les autres TRAM.
 - Il utilise un convertisseur lien INMOS → UniLink décrit dans `par-cable2.pdf` (LNK-CONV-4, p. 22-24). Ce boîtier transporte LinkIn, LinkOut, ResetIn et ResetOut, **pas Analyse**.
@@ -1693,13 +1693,60 @@ Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pou
 - p. 112 et 121 : sans `-r`, `startns` réinitialise tout le réseau avant le boot ; avec `-r`, il suppose le réseau déjà réinitialisé.
 
 **Piège déduit, à vérifier :** si SubSystemNotReset de la B008 est câblé vers l'entrée utilisateur du MC2, le reset de `00` par `tram_ra.d` (`startns` **sans** `-r`) envoie aussi une impulsion sur ce fil. Le NCM peut la prendre pour une sonnerie, qui **déconnecte le réseau de l'utilisateur** (glossaire du manuel NCM, entrée « ringing » : « The actual network of the user is disconnected »).
-- Conseil : garder `startns -r`, comme dans l'`initrc` actuel de l'ami.
+- Conseil : garder `startns -r`, comme dans l'`initrc` actuel de Duncan.
 - Revers : avec `-r`, `02`-`04` ne sont pas réinitialisés par Helios. Au premier démarrage après la mise sous tension, ils attendent un boot par lien, ce qui suffit.
 
 **Câblage, B008 contre B004 :**
-- L'option `inmos` de `pa_c.d` pilote le **port de sous-système** du processeur racine (reset à l'adresse 0, analyse à l'adresse 4). Sur la B008, ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15 (guide B008, tableau 1). **L'idée de l'ami est donc la bonne.**
+- L'option `inmos` de `pa_c.d` pilote le **port de sous-système** du processeur racine (reset à l'adresse 0, analyse à l'adresse 4). Sur la B008, ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15 (guide B008, tableau 1). **L'idée de Duncan est donc la bonne.**
 - Avec JP2 sur « DOWN », les TRAM 1-9 ne dépendent pas de ce port : la sonnerie ne les réinitialise pas.
 - L'absence d'Analyse sur l'UniLink ne gêne pas : `pa_c.d` l'actionne, mais seul le reset compte pour le NCM (18.4).
-- **Correction (même jour) :** la B004 a bien un port de sous-système piloté par son transputer. C'est la prise « Subsystem », broches a22-26 du connecteur de bord (manuel B004 §2.3, p. 17 : « Subsystem = Addressable Latch », commandé par logiciel sur le transputer). En revanche, **Down = Up = reset du transputer de la B004 lui-même** (§2.2.4). En sortant par DownNotReset, la sonnerie réinitialise donc **le transputer qui doit répondre aux 15 octets**, et le signal vient du PC, pas du programme. C'est le scénario envisagé en 18.4.
-  - **[déduit]** C'est la cause la plus probable des échecs de `saconfig` (un `.BTL` qui tourne sur le transputer de la B004) et de la sonnerie.
-  - **[à essayer]** Relier la prise **Subsystem** de la B004 (et non Down) au ResetIn de l'entrée USER. Puis essayer `saconfig` (DOS), ou `pa_c.d` en mode `inmos` si Helios tourne sur la B004.
+- **Correction (même jour) :** la B004 a bien un port de sous-système piloté par son transputer : la prise « Subsystem », broches a22-26 du connecteur de bord (manuel B004 §2.3, p. 17 : « Subsystem = Addressable Latch »). Son Down, lui, recopie le Up et réinitialise le transputer de la B004 (§2.2.4).
+  - **Duncan confirme (2026-12-13) qu'il sortait bien par SubSystemNotReset**, pas par DownNotReset. Le câblage n'était donc pas en cause.
+  - La vraie cause de l'échec de `saconfig` est dans son code : il ne sonne que par le registre Parsytec `0xC0` (voir 18.12).
+
+### 18.12 Le livre Helios, `saconfig`, `startns -r` et `startns.64` (2026-12-13)
+
+**Sources.**
+- *The Helios Operating System*, Perihelion, mai 1991, 636 p., lien de Duncan. Rangé dans `~/ref/manuels/hel-hbk.pdf`, avec le texte en `.txt`. On l'appellera « le livre Helios ». Il décrit le serveur réseau de Helios 1.2, sans numéro de version.
+- Désassemblages : `~/ref/analyse/saconfig/`, `~/ref/analyse/helios13/startns/` et `netserv/`.
+
+**Pourquoi les docs se contredisent.** Il y a trois époques :
+- Le manuel NCM Parsytec (déc. 1990) décrit l'outillage Helios **1.1** : `hconfig`, `ncm_mod.rm`, `rmgen` 1.1.
+- Le livre Helios (mai 1991) décrit le serveur réseau **1.2** et ses pilotes : `tram_ra.d`, `pa_ra.d`, `telmat_c.d`, `rte_c.d`… Il ne connaît pas encore `pa_c.d`.
+- Helios **1.31** (celui de Duncan) ajoute `pa_c.d` (janvier 1992), qui remplace `hconfig`.
+
+Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
+
+**`saconfig` ne sait sonner que par le registre Parsytec** [vérifié, `SACONFIG.BTL`] :
+- Les trois endroits du code qui produisent la sonnerie (0x3ce, 0x40b, 0x2c7b) écrivent tous dans le registre à l'adresse `0xC0` : 0, 1, 2, 3, puis `1 << lien`. Le pilote `pa_c.d` fait exactement la même chose en mode Parsytec.
+- Le reste du code est identique à `pa_c.d` : lecture des 15 octets, renvoi, codes -20 à -22 en cas d'erreur.
+- Aucune option `inmos` dans l'aide (`-v -h -s -p -a -f -r -m -t -l -w -u`).
+- **Conséquence :** depuis une B004 ou une B008 (cartes INMOS), `saconfig` n'a jamais pu activer de reset, quel que soit le câblage. Son échec est normal.
+- **`pa_c.d` avec l'option `inmos` est le premier outil disponible qui sonne par le port de sous-système INMOS**, celui que Duncan a câblé.
+
+**`startns -r` : le livre et Parsytec disent l'inverse.**
+- Le livre Helios (p. 77) : « -r is used to inform the network server that it is running in a network that has not yet been booted… as soon as another Transputer is added it would be essential ». Tous les exemples du livre utilisent `-r`.
+- Le manuel NCM (p. 112, 121) : « Without this option the startns command resets the processor network before booting » ; « With this option startns expects a processor network already reset ».
+- **Dans le binaire** [vérifié] :
+  - `startns` transmet `-r` au serveur réseau `netserv`, qui positionne un indicateur (mot 145 de ses données).
+  - Pendant le premier démarrage, sans `-r`, le serveur réseau **interroge chaque processeur** pour savoir s'il tourne déjà : états 0x1000 pendant l'essai, 0x100 s'il répond. Avec `-r`, il saute cette interrogation et considère que tout reste à démarrer (état 0x400).
+  - L'indicateur est remis à 0 après le démarrage initial.
+- **[déduit]** `-r` veut donc dire « réseau neuf, rien ne tourne ». Les deux docs décrivent la même chose sous deux angles. On garde `-r`, comme dans le livre et dans l'`initrc` de Duncan.
+
+**`startns` est limité à 20 processeurs** [vérifié] :
+- `/helios/bin/startns` contient « Startns: this version is limited to 20 processors ».
+- `/helios/bin/startns.64` est identique, mais limité à 64 processeurs.
+- Pour le MC2/32 complet (32 nœuds + TRAM de la B008 + T222), il faut **`startns.64`**. Le test à 4 nœuds de `b008mc2.rm` tient dans 20.
+
+**Reset du premier processeur du MC2 : la solution du livre** (p. 46 et 67-70) :
+- Le livre traite exactement le cas de Duncan : une racine sur carte TRAM, puis un MultiCluster (fig. 2.21 et 2.31). Le reset de sous-système de la racine est transmis au premier processeur du MultiCluster, et le reste du réseau se réinitialise à la manière Parsytec.
+- Il fournit une syntaxe de **reset supplémentaire** pour la resource map :
+  ```
+  Reset { ~01, ~02; ; run -e tr_reset tr_reset }   # tr_reset sur la racine réinitialise 01 et 02
+  Reset { ~05; ~04; run -e pa_reset pa_reset 3 }   # pa_reset 3 sur 04 réinitialise 05
+  ```
+  avec un sous-bloc `{ Reset { driver; ; pa_ra.d } … }` pour la partie Parsytec.
+- Le livre confirme aussi que `pa_ra.d` « supports an individual reset for all processors that currently have active Helios neighbours ». C'est ce que montre le désassemblage (18.11.3).
+- **Application au MC2 [déduit, à essayer avec prudence] :** après la configuration, le NCM relie l'entrée USER à `01` au niveau des liens **et au niveau des resets** (manuel NCM p. 52). Une ligne `Reset { ~01; ; run -e tr_reset tr_reset }` permettrait donc à Helios de réinitialiser `01` par le port de sous-système de la B008.
+  - **Risque :** le NCM reconnaît une sonnerie à la durée du reset, plus longue que celle d'un reset de boot (manuel NCM p. 134). Si l'impulsion de `tr_reset` est trop longue, elle sera prise pour une sonnerie, qui déconnecte le réseau.
+  - À essayer seulement après un premier essai réussi de `pa_c.d`.

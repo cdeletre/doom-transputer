@@ -1,8 +1,8 @@
 # Manuel d'utilisation : outils Parsytec du MultiCluster-2 sous Helios 1.31
 
-Version du 2026-12-13, rédigée pour le MC2/32 (2 NCU, NCM 3.0) de l'ami, hébergé par une B008 ou une B004.
+Version du 2026-12-13, rédigée pour le MC2/32 (2 NCU, NCM 3.0) de Duncan, hébergé par une B008 ou une B004.
 
-Ce manuel décrit les outils **réellement présents** dans l'installation Helios 1.31 de l'ami (`/helios`) et dans l'archive NCM. Pour chacun, il précise s'il fonctionne sous Helios 1.31. Sources :
+Ce manuel décrit les outils **réellement présents** dans l'installation Helios 1.31 de Duncan (`/helios`) et dans l'archive NCM. Pour chacun, il précise s'il fonctionne sous Helios 1.31. Sources :
 - les manuels Parsytec (NCM 3.0, Helios Application Guide) et INMOS (B004, B008) ;
 - les textes d'aide contenus dans les binaires ;
 - le désassemblage des pilotes (`pa_c.d`, `pa_ra.d`).
@@ -28,7 +28,7 @@ Mettre en route Helios sur le MC2 se fait en trois étapes :
 |---|---|---|
 | `boot_ncm` | démarrer le NCM, allouer des processeurs | **oui** (bibliothèques standard) [vérifié] |
 | `rmgen` | compiler une resource map `.rm` → `.map` | oui |
-| `startns` | démarrer le serveur réseau et le réseau | oui |
+| `startns`, `startns.64` | démarrer le serveur réseau et le réseau | oui ; `startns` limité à **20** processeurs, `startns.64` à 64 [vérifié] |
 | `pa_c.d` | pilote de configuration NCM (dans la carte) | oui, livré avec la 1.31 |
 | `pa_ra.d` | pilote de reset et boot Parsytec (dans la carte) | oui |
 | `tram_ra.d`, `tr_reset` | reset INMOS par port de sous-système | oui |
@@ -57,7 +57,7 @@ boot_ncm [-i fichier] [-b [fichier]] [-l lien] [-yes] [-no]
 | `-ad liste` / `-fd liste` | allouer / libérer des processeurs spéciaux (1100-1800) |
 | `-re` / `-rd n` | activer / désactiver (graine `n`) l'aléa du partitionnement |
 
-**Fichiers par défaut.** Le script `SETDEF` copie `ncmi<M><32>.bin`, `ncm4<M><32>.bin` et `ncm8<M><32>.bin` sous les noms par défaut. Pour le MC2/32 de l'ami, les bons binaires sont **`NCMIM32.BIN`** (init) et **`NCM4M32.BIN`** (NCU à T414/T425) [vérifié par l'ami].
+**Fichiers par défaut.** Le script `SETDEF` copie `ncmi<M><32>.bin`, `ncm4<M><32>.bin` et `ncm8<M><32>.bin` sous les noms par défaut. Pour le MC2/32 de Duncan, les bons binaires sont **`NCMIM32.BIN`** (init) et **`NCM4M32.BIN`** (NCU à T414/T425) [vérifié par Duncan].
 
 **Exemple** (NCM relié au lien 3 du transputer racine) :
 
@@ -112,6 +112,14 @@ Exemples réels : `/helios/etc/4x8.rm` (32 nœuds + MSC + ETN, hôte Parsytec) e
 - **Ordre de boot :** en largeur d'abord ; un processeur doit être relié à un processeur déjà démarré (Application Guide p. 9-21).
 - **Liens externes :** `pa_c.d` les refuse (« cannot yet cope with external links ») [vérifié].
 - **Processeurs non Helios** (T222…) : `native; ptype T222`.
+- **Reset supplémentaire** (livre Helios, p. 68-70). Quand un pilote ne peut pas réinitialiser un processeur, on indique la commande qui le fait :
+  ```
+  Reset { ~01, ~02; ; run -e tr_reset tr_reset }    # sur la racine
+  Reset { ~05; ~04; run -e pa_reset pa_reset 3 }    # pa_reset 3 lancé sur 04
+  ```
+  Premier argument : les processeurs réinitialisés. Deuxième : le processeur qui exécute la commande (vide = la racine). Troisième : la commande, avec la syntaxe d'`initrc`.
+  - Le livre l'utilise justement pour une racine TRAM suivie d'un MultiCluster.
+  - Sur le MC2 avec le NCM, une impulsion trop longue serait prise pour une sonnerie [déduit]. À n'essayer qu'après un premier essai réussi de `pa_c.d`.
 
 ## 4. `pa_c.d` : pilote de configuration NCM
 
@@ -137,7 +145,7 @@ Sans `inmos`, la sonnerie passe par le registre Parsytec à l'adresse `0xC0`, qu
 - Le **reset de sous-système** de la carte hôte doit aller au ResetIn de l'entrée USER du MC2.
   - B008 : connecteur D 37 broches, notSubSystemReset **broche 33** (guide B008, tableau 1).
   - B004 : prise **Subsystem**, broches a22-26 du connecteur de bord (manuel B004 §2.3).
-- **Ne pas utiliser le Down de la B004 :** il recopie le Up et réinitialise le transputer de la B004 lui-même (manuel B004 §2.2.4).
+- Le Down de la B004 ne convient pas : il recopie le Up et réinitialise le transputer de la B004 lui-même (manuel B004 §2.2.4). Duncan utilise bien le Subsystem.
 - L'Analyse n'est pas nécessaire.
 
 **Messages utiles** (avec `debug`) : « ringing the NCM », « asserting subsystem reset », « attempting initial interaction with the NCM », « channel to NCM is *n* », « sending request code *n* », « reading back actual connections », « connecting /a link i to /b link j ».
@@ -176,11 +184,19 @@ startns [-r] [-q] [-d[abeilmprc]] [-nons] [-nosm] [nsrc=fichier] [carte.map]
 
 | Option | Effet |
 |---|---|
-| `-r` | **ne pas réinitialiser** le réseau avant le boot (réseau supposé déjà réinitialisé) |
+| `-r` | réseau neuf : ne pas chercher des processeurs qui tourneraient déjà, tout démarrer (voir ci-dessous) |
 | `-q` | silencieux |
 | `-d…` | traces de mise au point (lettres) |
 | `-nons` / `-nosm` | sans serveur réseau / sans gestionnaire de sessions |
 | `nsrc=fichier` | fichier d'options du serveur réseau (défaut `/helios/etc/nsrc`) |
+
+**Sens de `-r`.** Les docs se contredisent.
+- Le livre Helios (p. 77) dit que `-r` signale un réseau « not yet booted », et qu'il est indispensable dès qu'il y a plus d'un transputer.
+- Le manuel NCM (p. 112, 121) dit au contraire qu'**avec** `-r`, le réseau est supposé déjà réinitialisé.
+- Dans le binaire, `-r` fait seulement sauter l'interrogation initiale des processeurs : sans `-r`, le serveur réseau vérifie d'abord lesquels tournent déjà [vérifié].
+- Tous les exemples du livre, et l'`initrc` de Duncan, utilisent `-r`.
+
+**Nombre de processeurs.** `startns` refuse plus de 20 processeurs ; `startns.64` accepte jusqu'à 64 (même programme, autre limite) [vérifié]. Pour le MC2/32 complet, lancer `startns.64`.
 
 **Avec une carte INMOS hôte et le reset de sous-système câblé vers le MC2 :** utiliser **`-r`** [déduit]. Sans `-r`, le reset de la racine par `tram_ra.d` passerait aussi sur le fil de l'entrée USER. Le NCM le prendrait pour une sonnerie, qui déconnecte le réseau de l'utilisateur.
 
@@ -188,6 +204,7 @@ Mise en route automatique (`/helios/etc/initrc`) :
 
 ```
 run -e /helios/bin/startns startns -r /helios/etc/b008mc2.map
+# MC2 complet : run -e /helios/bin/startns.64 startns -r /helios/etc/<carte>.map
 waitfor /sm
 ```
 
@@ -225,13 +242,14 @@ Essais, dans l'ordre :
 - **`hconfig`** : il demande les bibliothèques `Net_Supp` et `Net_Ctrl` de Helios 1.1, d'où l'« exec format error ». Il est remplacé par `pa_c.d` (§4).
 - **Outils DOS** (avec `iserver`, hors Helios) :
   - `boot_ncm.exe` : démarre le NCM ;
-  - `saconfig` : envoie un `.dsc` par une entrée USER ; l'option `-u` (par ConfigIn) demande un NCM ≥ 4.0 ;
+  - `saconfig` : envoie un `.dsc` par une entrée USER. Il ne sait sonner que par le registre Parsytec `0xC0`, donc **pas depuis une B004 ou une B008** [vérifié dans le code]. L'option `-u` (par ConfigIn) demande un NCM ≥ 4.0 ;
   - MTOOL : moniteur interactif du NCM ; écrans `S` (état), `X` (canaux), `V` (processeurs spéciaux).
 
 ## 12. Sources
 
 - *Network Configuration Manager for MC2 and SC*, V3.0, Parsytec, 1990 : p. 16-23, 61-73, 106-141, 170-187.
 - *Helios Application Guide* (1.15), Parsytec : p. 9-21, 67-72.
+- *The Helios Operating System*, Perihelion, mai 1991 : p. 22, 45-46, 67-71, 77-79 (serveur réseau 1.2, pilotes, resets supplémentaires).
 - *IMS B008 User Guide*, INMOS : §2.3.1, tableau 1, annexes A-B. *IMS B004 User Manual*, INMOS : §2.2.4, §2.3.
 - *Cables and Connectors* (`par-cable2.pdf`), Parsytec : LNK-CONV-4, p. 22-24.
-- Binaires Helios 1.31 de l'ami : textes d'aide, désassemblages (notes de portage §18.11).
+- Binaires Helios 1.31 de Duncan : textes d'aide, désassemblages (notes de portage §18.11).

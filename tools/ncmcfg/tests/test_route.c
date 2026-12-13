@@ -36,10 +36,11 @@ static int lire_fichier(const char *nom, dsc_net *n)
 /* Verifie toutes les contraintes ; renvoie le nombre de violations. */
 static int verifie(const dsc_net *n, const route_edge *out)
 {
-    int i, j, mauvais = 0;
+    int i, j, mauvais = 0, nhote = 0;
     for (i = 0; i < n->nlink; i++) {
         const route_edge *e = &out[i];
         if (e->pa != n->link[i].pa || e->pb != n->link[i].pb) mauvais++;
+        if (e->pa == DSC_HOST || e->pb == DSC_HOST) nhote++;
         if (e->pa == DSC_HOST) {
             if (e->pha != -1 || e->phb < 0 || e->phb > 3 || e->phb % 2)
                 mauvais++;
@@ -61,6 +62,7 @@ static int verifie(const dsc_net *n, const route_edge *out)
         }
         if (e->pa == e->pb && e->pha == e->phb) mauvais++;
     }
+    if (nhote > 1) mauvais++;
     return mauvais;
 }
 
@@ -177,4 +179,84 @@ void t_route_special(void)
     CHECK(lire_fichier(DATA_DIR "/special.dsc", &n) == 0);
     CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
+}
+
+/* Generateur pseudo-aleatoire fixe (LCG, graine fixe) : resultats
+ * reproductibles quelle que soit la libc. */
+static unsigned long graine;
+static int hasard(int k)
+{
+    graine = graine * 1103515245UL + 12345UL;
+    return (int)((graine >> 16) % (unsigned long)k);
+}
+
+/* Multigraphe aleatoire : nn processeurs (logiques 0..nn-1) de degre 4,
+ * sans boucle ; avec hote, le processeur 0 a un lien vers l'hote et un
+ * autre processeur a un lien libre (sinon le nombre de bouts est impair). */
+static void aleatoire(dsc_net *n, int nn, int hote)
+{
+    static int bp[4 * DSC_MAXPROC], bl[4 * DSC_MAXPROC];
+    int nb, i, j, ok, t;
+    do {
+        nb = 0;
+        for (i = 0; i < nn; i++)
+            for (j = 0; j < 4; j++) {
+                if (hote && ((i == 0 && j == 0) || (i == nn - 1 && j == 3)))
+                    continue;
+                bp[nb] = i; bl[nb] = j; nb++;
+            }
+        for (i = nb - 1; i > 0; i--) {
+            j = hasard(i + 1);
+            t = bp[i]; bp[i] = bp[j]; bp[j] = t;
+            t = bl[i]; bl[i] = bl[j]; bl[j] = t;
+        }
+        ok = 1;
+        for (i = 0; i < nb; i += 2)
+            if (bp[i] == bp[i + 1]) ok = 0;
+    } while (!ok);
+    n->nproc = 0;
+    n->nlink = 0;
+    if (hote) {
+        n->proc[0].internal = 0; n->proc[0].logical = DSC_HOST;
+        n->nproc = 1;
+        n->link[0].pa = DSC_HOST; n->link[0].la = 2;
+        n->link[0].pb = 0; n->link[0].lb = 0;
+        n->nlink = 1;
+    }
+    for (i = 0; i < nn; i++) {
+        n->proc[n->nproc].internal = n->nproc;
+        n->proc[n->nproc].logical = i;
+        n->nproc++;
+    }
+    for (i = 0; i < nb; i += 2) {
+        dsc_link *l = &n->link[n->nlink++];
+        l->pa = bp[i]; l->la = bl[i]; l->pb = bp[i + 1]; l->lb = bl[i + 1];
+    }
+}
+
+static void essai(int nn, int hote, int fois)
+{
+    static dsc_net n;
+    static route_edge out[DSC_MAXLINK];
+    char err[128];
+    int k, p, bon;
+    for (k = 0; k < fois; k++) {
+        aleatoire(&n, nn, hote);
+        CHECK(n.nlink == 2 * nn);
+        CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+        CHECK(verifie(&n, out) == 0);
+        bon = 1;
+        for (p = 0; p < nn; p++)
+            if (pairs(&n, out, p) != 2) bon = 0;
+        CHECK(bon || hote);
+    }
+}
+
+void t_route_aleatoire(void)
+{
+    graine = 12345UL;
+    essai(32, 0, 50);
+    essai(48, 0, 50);
+    essai(32, 1, 50);
+    essai(47, 1, 50);
 }

@@ -12,6 +12,11 @@ void t_dsc_lien_double(void);
 void t_dsc_proc_inconnu(void);
 void t_dsc_lien_4(void);
 void t_dsc_trop_grand(void);
+void t_chan_fig42(void);
+void t_chan_special(void);
+void t_chan_user(void);
+void t_chan_hors_mc32(void);
+void t_chan_injectif(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -25,6 +30,11 @@ int main(void)
     RUN(t_dsc_proc_inconnu);
     RUN(t_dsc_lien_4);
     RUN(t_dsc_trop_grand);
+    RUN(t_chan_fig42);
+    RUN(t_chan_special);
+    RUN(t_chan_user);
+    RUN(t_chan_hors_mc32);
+    RUN(t_chan_injectif);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

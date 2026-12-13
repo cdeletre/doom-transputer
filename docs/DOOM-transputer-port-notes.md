@@ -1360,3 +1360,193 @@ L'étiquette de la prise haute est corrigée à la main sur le scan (« StExE? �
 - La GDS-II est sur le **module impair** : un nœud ne peut lui être relié que par son **lien 1 ou 3**. Exemple : nœud N0, lien 1 (canal impair 0) ↔ GDS L0 (canal impair 84), connexion bidirectionnelle sur le NCU impair.
 - Le pipeline « hôte → nœud de jeu → … → GDS » doit donc entrer par un lien pair et sortir vers la GDS par un lien impair. C'est compatible avec la topologie à 3 nœuds du port.
 - Les connexions nœud ↔ nœud ne se font qu'à l'intérieur d'un même module : un lien pair avec un lien pair, un lien impair avec un lien impair. Un lien 0 ne peut pas joindre un lien 1. C'est une contrainte pour le générateur de configuration.
+
+## 18. Manuels Parsytec de transputer.net : ce qui sert (2026-12-12)
+
+*Source : la liste de PDF à la fin de « cahier des charges claude boot MC32 2.txt ». Téléchargés le 2026-12-12 dans `~/ref/manuels/` (hors dépôt). Les pages citées sont les numéros imprimés : pour le PDF, retrancher 1 à `par-ncm`.*
+
+| Fichier | Contenu | Utilité |
+|---|---|---|
+| `par-ncm.pdf` | *Network Configuration Manager for MC2 and SC*, **V3.0**, déc. 1990, 196 p. | **Majeure** : protocoles ConfigIn et utilisateur, canaux, numérotation. Voir 18.1 à 18.6. |
+| `par-hel-apg.pdf` | *Helios Application Guide* (Helios 1.15), janv. 1990 | Moyenne : liens en mode « dumb » (code), `pa_rboot` / `pa_reset`, règles des resource maps. Voir 18.7. |
+| `par-hel-dlv.pdf` | *Helios 1.1 Delivery Manual*, SUN/VME | Faible : installation SUN, `host.con` (`box`, `site`). Rien sur les cartes PC. |
+| `par-hel-eth.pdf` | *Parsytec Helios Ethernet* 1.2 | Aucune (pas de carte ETN). |
+| `par-hel-hfs.pdf`, `par-hel-pfs.pdf` | Systèmes de fichiers Helios / Parsytec sur carte MSC | Aucune pour l'instant : la carte MSC n'est pas installée ; l'ami utilise la B422 de la B008. |
+| `par-mc2.pdf`, `par-hel-mts.pdf` | — | Identiques (md5) aux manuels MultiCluster-2 et MultiTool Server déjà lus. |
+
+### 18.1 Le NCM accepte des commandes « non interactives » sur ConfigIn (p. 71-73) — la réponse à la question de l'outil
+
+Une fois le NCM démarré, on peut lui parler sur **ConfigIn** de deux façons :
+- **Mode interactif** : on l'ouvre en envoyant l'entier 13 (retour chariot, sur 32 bits). C'est le moniteur à menus de `NCM.control`, décodé en section 17.2. Il se termine quand le NCM envoie l'octet 15 (`tt.terminate`).
+- **Mode non interactif**, prévu « pour être piloté par des programmes ou un système d'exploitation ». Tous les échanges sont des **entiers de 32 bits** (`!` = envoyer, `?` = recevoir) :
+
+```
+Ouverture :  ! #54494E49        (octets 49 4E 49 54 = "INIT" en petit-boutiste)
+             ? x   ? y          version du NCM = x.y  (donc 3.0 chez l'ami)
+Commande :   ! code   ? ack     (0 = ok, -1 = commande invalide), puis protocole propre
+Fermeture :  ! 99     ? ack     (= 0)
+```
+
+| Code | Fonction | Protocole après le code et l'ack |
+|---|---|---|
+| **11** | **connecter des canaux** | `! NCU`, puis tant que 0 ≤ NCU < MAX.NCU : `! canal.de`, `! canal.vers`, `! NCU suivant` ; `-1` termine |
+| 12 | déconnecter des canaux | idem |
+| 14 | reset de tous les NCU (toutes les connexions sautent) | rien |
+| 17 / 18 | allouer / libérer des processeurs | `! n°` répété, `-1` termine |
+| 20 / 21 | allouer / libérer tous les processeurs | `? n°` répété jusqu'à `-1` |
+| 22 / 23 | allouer / libérer des processeurs spéciaux (1100-1800) | comme 17 |
+| 30 | aléa du partitionnement | `! func` (0 = désactiver, puis `! graine`), `? graine utilisée` |
+| 35 | rendre le réseau d'un utilisateur | `! user.id` (1..8, ou -1 = ressources « système ») |
+
+**Conséquences pour l'outil demandé par l'ami (« envoyer toute la topologie par ConfigIn ») :**
+1. **Pas besoin de NCM 4.0 ni de piloter le menu interactif :** la commande 11 fait exactement ce que l'ami fait à la main dans MTOOL, mais en lot. Un programme sur l'hôte (B004 sous DOS, ou B008 sous Helios) ouvre le mode non interactif, envoie toutes les paires de canaux NCU par NCU, puis ferme.
+2. **Le mode non interactif n'a pas de requête « réseau complet »** (pas d'équivalent des codes utilisateur 1/5 de 18.4). L'outil doit donc **calculer lui-même** les connexions de canaux à partir du `.dsc` ou de la resource map. Cela comprend la renumérotation des liens pair/impair (18.3) et la correspondance processeur → canal (18.5).
+3. **Le code 11 ne renvoie aucun compte rendu par connexion.** Un canal déjà pris est ignoré en silence (p. 52). Pour vérifier, on peut ensuite passer en mode interactif et lire l'écran « Show NCU status » (`S`), dont le format est connu : `12 <> 34` = bidirectionnel, `->` = sens unique, `==` = erreur (p. 54).
+4. **Précautions du manuel :**
+   - ne pas faire de « sur-commutation » (relier 0↔1 puis 1↔2), car l'état devient indéfini : faire d'abord un code 14, ou un 12 sur les canaux visés ;
+   - allouer (code 17) les processeurs câblés à la main, sinon une requête utilisateur ultérieure peut échouer (erreur -1513) ;
+   - la connexion se fait **au niveau lien et au niveau reset** (p. 52) : après configuration, le reset par lien de Parsytec (`pa_rboot`) suit la même topologie.
+5. Un **outil DOS** et un **outil Helios** peuvent partager le même cœur C89 (analyse du `.dsc`, calcul des canaux, protocole). Seule la couche « envoyer / recevoir un mot sur un lien » change :
+   - sous DOS : les registres de l'adaptateur de lien de la carte hôte, à l'adresse de la carte (B004 : `#150` en général) ;
+   - sous Helios : un lien en mode dumb, avec `LinkIn` / `LinkOut` (18.7).
+   - L'adresse d'E/S des cartes PC n'est **pas** dans ces manuels : à prendre dans la documentation INMOS des B004 / B008, ou dans `ISERVER` / `boot_ncm.exe`.
+
+### 18.2 Démarrage du NCM par ConfigIn (p. 69-70)
+
+C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil autonome.
+- On fait **deux fois** la même chose : d'abord `ncmi?xxx.bin` (NCM.init), puis `ncm4?xxx.bin` ou `ncm8?xxx.bin`. Chaque fois : reset du transputer principal du NCU 0, envoi brut du binaire sur le lien, puis lecture d'un **code de démarrage** sur 32 bits :
+  - `#12345678` : ok ;
+  - 0-999 : le NCU *i* ne répond pas ;
+  - 1000-1999 / 2000-2999 : délai dépassé en commutant le niveau lien / reset du NCU *i* ;
+  - 3000-3999 : erreur de communication entre NCU ;
+  - 4000-4999 : pas de réponse du NCU ;
+  - 5000-5999 : code T414 chargé sur un réseau T800.
+- **Après NCM.init :** `! 0`, puis `? type` (0 = mixte, 1 = T414, 2 = T425, 3 = T800, 4 = T805). Si le type vaut 2 ou moins, on charge `ncm4…`, sinon `ncm8…`.
+  - Chez l'ami, `NCM4M32.BIN` marche (section 17), donc les NCU sont vraisemblablement des T414/T425. **Déduit, à confirmer par la valeur de `type`.**
+- **Après le NCM :** `! code` (1 = test des processeurs, utile seulement sur SuperCluster ; sinon autre valeur), puis `? dummy` (= 0).
+- **Attention :** recharger le NCM efface tous les réseaux configurés.
+- Les binaires « pour MultiTool » ne conviennent pas, il faut ceux du répertoire `helios/ncm` (p. 69). Chez l'ami, ceux qui marchent sont `NCMIM32.BIN` et `NCM4M32.BIN`.
+- Options de `boot_ncm` (p. 61-67) :
+  - `-l <lien>` choisit le lien relié à ConfigIn ; c'est l'option qui répond à la question « via quel lien » ;
+  - `-yes` recharge le NCM même s'il tourne ;
+  - `-ap` / `-ad <liste>` allouent des processeurs / des processeurs spéciaux ;
+  - `-rd <graine>` désactive l'aléa du partitionnement.
+
+### 18.3 Le MC2/32-2 NCU : règle pair / impair (p. 16, 20-23, 128)
+
+- Le MC2/32 est à **reconfiguration logique** et non physique. Les liens 0 et 2 de chaque processeur vont au **NCU 0 (niveau pair)**, les liens 1 et 3 au **NCU 1 (niveau impair)**. Sur la p. 128 du scan, « even » et « odd » sont même annotés à la main sous les colonnes NCU 0 et NCU 1.
+- Chaque NCU porte 18 C004 : 9 pour les liens, 9 pour les fils de reset. Une connexion traverse au plus **un** C004 (p. 13).
+- **On ne peut pas relier un lien pair à un lien impair.** Les numéros de liens écrits par l'utilisateur sont donc **logiques**. Le NCM (codes 5 et 1 de 18.4), `hconfig -f` ou le compilateur occam étendu les renumérotent avec un **circuit eulérien** à travers le graphe (fig. 2.1, p. 41) : la structure est conservée, les numéros changent.
+  - C'est aussi pour cela que `hconfig -s` (configuration « exacte ») n'est pas la bonne commande sur un MC2/32. Il faut `hconfig -f … -o ncm_mod.rm`, puis `rmgen`, puis `startns ncm_mod.map` (p. 107-114 et 155).
+- **Pour notre outil ConfigIn, il faut refaire cette renumérotation.** Méthode :
+  - chaque nœud a au plus 4 liens utilisés, dont au plus 2 pairs et 2 impairs ;
+  - on parcourt un circuit eulérien du graphe (après avoir apparié les sommets de degré impair) et on étiquette ses arêtes alternativement « pair » et « impair » ;
+  - chaque nœud reçoit alors au plus 2 arêtes de chaque sorte.
+  - C'est un algorithme classique et court.
+
+### 18.4 Protocole des entrées utilisateur et cause probable de l'échec du « Ringing » (p. 37-38, 131-141)
+
+**Sonnerie** (ce que font `hconfig`, `saconfig -u` et l'EXE Config and Boot) :
+1. activer le **fil de reset** du lien de l'entrée utilisateur ;
+2. **pendant ce reset**, recevoir 15 octets sur ce lien ;
+3. les renvoyer à l'identique ;
+4. recevoir le numéro de canal (32 bits) : 64 à 71 sur le NCU 0 pour les utilisateurs 1 à 8 d'un MC2 (p. 133) ;
+5. relâcher le reset.
+- Côté NCU, c'est le T212 qui détecte le reset, puis le transputer principal qui se branche sur ce lien par la matrice de communication (p. 38).
+- Le manuel exige que « l'adaptateur de lien puisse **tirer le reset et communiquer sur le même lien en même temps** » (p. 134).
+
+**Hypothèse (déduite, à vérifier) sur l'échec du Ringing chez l'ami.**
+- Les cartes Parsytec ont un reset **par lien** : chaque câble de lien à 10 broches porte aussi reset et analyse (Application Guide, p. 68 : « reset every processor via each of the four links »). Le manuel du NCM rappelle aussi « les schémas de reset différents des cartes Parsytec et INMOS » (p. 69).
+- Une B004 ou une B008 n'a qu'un reset de sous-système, et son lien sort sur un connecteur qui ne porte pas forcément ce reset.
+- Si le fil de reset de l'entrée utilisateur n'est pas piloté par la carte hôte, ou s'il l'est mais réinitialise en même temps le transputer qui doit répondre aux 15 octets, la sonnerie ne peut pas aboutir.
+  - Cela colle avec le symptôme : aucune réponse au Ringing, ligne de Reset soupçonnée.
+  - Cela colle aussi avec le fait que ConfigIn marche : là, le reset sert seulement à démarrer le NCU, ce que la carte hôte sait faire.
+- **Vérification proposée :** à l'oscilloscope, voir si le reset de la prise USER bouge quand `hconfig` sonne. On peut aussi essayer `hconfig` depuis un transputer Parsytec (BBK-PC, MTM-PC), s'il y en a un.
+- **Cette hypothèse rend l'outil ConfigIn (18.1) encore plus intéressant :** il n'a besoin d'aucune sonnerie.
+
+**Requête réseau** (après la sonnerie) :
+- On envoie un code de fonction : 0 = rendre le réseau ; 1 = configurer tel quel ; 3 = état ; **5 = configurer avec renumérotation (Euler)** ; 7 = données utilisateur.
+- On envoie ensuite le **descripteur** : une suite de lignes `INT longueur` + octets, terminée par une longueur 0.
+- Retours :
+  - code de disponibilité, puis code d'erreur du NCM (annexe C, p. 170-187) ;
+  - si tout va bien, la carte des 96 canaux de chaque NCU (code 1), ou des **sextuplets** `(n° interne, n° logique, lien physique des liens logiques 0..3)` (code 5).
+
+**Le format `.dsc` de l'ami est exactement ce descripteur** (p. 141). Exemple, `SPECIAL.DSC` :
+- les deux premières lignes sont un commentaire (« standalone config version 1.1 (920414) … Parsytec Chemnitz ») ;
+- puis viennent des lignes `PROCESSOR <n° interne> <n° logique>` et `LINK <proc> <lien>, <proc> <lien>` ;
+- seul le début du mot-clé compte (`PROC…`, `LINK`) ;
+- les numéros logiques 1-1023 sont des processeurs du MC2, 1100-1800 des processeurs spéciaux, et 10000 est hors machine (l'hôte).
+
+`saconfig` (1992, Parsytec Chemnitz) envoie donc ce fichier tel quel, avec le code 1 ou 5, par une entrée utilisateur (ou par ConfigIn avec un NCM 4.x). Notre outil devra, lui, faire le calcul de 18.3 et 18.5 puis utiliser le code 11.
+
+### 18.5 Numérotation des processeurs, des NCU et des processeurs spéciaux (annexe D, p. 128, 133, 189)
+
+- **Processeurs du MC2/32** (fig. D.3, p. 189) : vus de face, le NCU 0 est à gauche et le NCU 1 au milieu.
+  - Rangée du haut : 00-07, avec 08-15 juste en dessous.
+  - Rangée du bas : 16-23, avec 24-31 en dessous.
+  - Tous les processeurs sont dans le « cluster 0 ».
+  - **À rapprocher de la formule de canaux de la section 17.3,** qui supposait N = 4·slot + processeur : la figure D.3 suggère plutôt une colonne = un emplacement avec 2 processeurs (k et k+8). **À vérifier** avant d'écrire le générateur.
+  - Le NCM accepte aussi « slot / processor / link » en saisie interactive, ce qui évite la question pour un essai manuel.
+- **Entrées utilisateur** d'un MC2 : NCU 0, canaux **64-71** pour les utilisateurs 1-8 (p. 133).
+- **Processeurs spéciaux** d'un MC2/32-2 (p. 128). Ils suivent eux aussi la règle pair / impair :
+
+| N° logique | lien 0 | lien 1 | lien 2 | lien 3 |
+|---|---|---|---|---|
+| 1100 | 0:72 | 1:72 | 0:73 | 1:73 |
+| 1200 | 0:74 | 1:74 | 0:75 | 1:75 |
+| 1300 | 0:76 | 1:76 | 0:77 | 1:77 |
+| 1400 | 0:78 | 1:78 | 0:79 | 1:79 |
+| 1500 | 0:80 | 1:80 | 0:81 | 1:81 |
+| 1600 | 0:82 | 1:82 | 0:83 | 1:83 |
+| 1700 | 0:84 | 1:84 | 0:85 | 1:85 |
+| 1800 | 0:86 | 1:86 | 0:87 | 1:87 |
+
+(NCU:canal ; 1700 et 1800 seulement depuis le NCM 3.0.)
+
+- **Désaccord avec la section 17.3.** Là, on avait lu dans le manuel du MC2 (table 4.1, fig. 4.6) que les 4 liens de la GDS-II arrivaient sur le **seul NCU impair** (canaux 84-87). Pour le NCM, au contraire, un processeur spécial a ses liens 0/2 sur le NCU pair et 1/3 sur le NCU impair, avec 2 canaux de chaque côté.
+  - Si la GDS-II est 1700 : liens 0/2 = NCU 0, canaux 84/85 ; liens 1/3 = NCU 1, canaux 84/85.
+  - **À trancher par l'écran « V » du moniteur** (usage des processeurs spéciaux), ou par un essai de connexion.
+  - **Sans effet pour la version 1 de DOOM,** dont les liens vers la GDS-II sont câblés en dur (section 12.2).
+- Dans une resource map Helios pour `hconfig` (p. 117, 122-126) :
+  - le nœud hôte s'appelle `00` et n'est pas envoyé au NCM ;
+  - les noms 1-1023 sont des processeurs du MC2 ;
+  - le premier processeur du MC2 est relié à l'hôte par son **premier lien libre**, qui doit donc être celui que la resource map relie à `00`.
+
+### 18.6 Autres points du manuel NCM
+
+- **Menu du moniteur** (p. 51-59). On y retrouve la liste des touches `CDSPRNUVXAFZYBGOQ`. Points notables :
+  - `X` affiche l'usage des 96 canaux de chaque NCU ;
+  - `V` affiche l'usage des processeurs spéciaux ;
+  - `A` / `B` allouent les emplacements vides : à faire si le MC2 n'est pas plein (p. 47, étape 9). **C'est le cas chez l'ami,** dont les emplacements spéciaux ne sont pas tous occupés.
+- **Saisie de connexion** (p. 52-53) : numéro de NCU (-1 termine), puis deux numéros de canal (0-95). Un retour chariot seul vaut 0. Cela répond à la question de la séquence exacte de touches (section 17.2).
+- **Codes de sortie de `hconfig`** (p. 121) : 44 = « ConfigIn link used for network request ». Une requête réseau par ConfigIn est donc détectée et refusée par le NCM 3.0, ce qui confirme la section 17.1.
+- **Annexe C** (p. 170-187) : la liste des codes d'erreur du NCM (-1xx à -19xx), avec la cause et le remède. Utile pour afficher des messages lisibles dans l'outil.
+
+### 18.7 Helios Application Guide : ce qui sert au port et à l'outil
+
+- **Lien en mode dumb, avec du code** (p. 70-72, listing 13) :
+  - lire la configuration du lien avec `LinkData(n, &linfo)` ;
+  - si `linfo.State != Link_State_Running`, appeler `Configure()` avec `Mode = Link_Mode_Dumb` ;
+  - échanger ensuite des octets bruts avec `LinkIn()` / `LinkOut()`.
+  - C'est la couche « lien » de l'outil ConfigIn sous Helios. C'est aussi un moyen de parler à un nœud occam ou à la GDS-II sans le protocole Helios.
+  - Ces appels sont à vérifier dans `link.h` (`~/ref/helios-include`).
+- **Reset et boot par lien** (p. 67-69) :
+  - Parsytec permet de réinitialiser **chaque processeur par n'importe lequel de ses liens** ;
+  - `/helios/lib/pa_rboot <lien> /<voisin> /<subnet>/<cible>` réinitialise et démarre un nœud, même hors de la resource map ;
+  - `remote <voisin> pa_reset <lien>` le réinitialise seulement.
+  - À retenir pour relancer un T805 de rendu sans redémarrer tout Helios. Le chemin B008 → T805 ne sera concerné que si le câblage USER porte le reset (voir 18.4).
+- **Resource maps** (p. 9-21) :
+  - le boot se fait **en largeur d'abord** ; un nœud doit apparaître après un nœud déjà démarré qui le touche ;
+  - le pilote de reset et d'analyse Parsytec s'appelle `pa_ra.d`, et il faut copier `pa_rboot` sur `rboot` ;
+  - nœuds spéciaux (GDS, MSC) en `SYSTEM` ;
+  - attributs `memory #400000` pour 4 Mo et `ptype T800` ;
+  - liens externes `ext[n]`.
+- **Graphique** (p. 8, 63-64) : sur une GDS, ne pas utiliser `steal`, et lancer le serveur X **après** `startns`.
+- **Mémoire du nœud racine** (p. 62) : 2 Mo suffisent pour 32 processeurs dans le cas confortable.
+
+### 18.8 À demander ou à faire essayer à l'ami
+
+1. Sous DOS ou Helios, ouvrir le mode non interactif (`#54494E49`) et lire la version renvoyée (3.0 attendu). C'est le premier test de l'outil, sans aucun risque.
+2. Avec le moniteur (`V`, `X`, `S`), relever l'usage des processeurs spéciaux et des canaux après une configuration faite à la main. Cela tranche le désaccord de 18.5 et la numérotation des emplacements.
+3. Le type renvoyé par NCM.init (T414 / T425 / T800) s'il le voit, et l'adresse d'E/S de la B004 et de la B008 (pour l'option « carte hôte » de l'outil DOS).
+4. Si possible, regarder à l'oscilloscope le fil de reset de la prise USER pendant un `hconfig` (hypothèse de 18.4).

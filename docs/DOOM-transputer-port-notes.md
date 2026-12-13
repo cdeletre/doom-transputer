@@ -1548,5 +1548,45 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
 
 1. Sous DOS ou Helios, ouvrir le mode non interactif (`#54494E49`) et lire la version renvoyée (3.0 attendu). C'est le premier test de l'outil, sans aucun risque.
 2. Avec le moniteur (`V`, `X`, `S`), relever l'usage des processeurs spéciaux et des canaux après une configuration faite à la main. Cela tranche le désaccord de 18.5 et la numérotation des emplacements.
-3. Le type renvoyé par NCM.init (T414 / T425 / T800) s'il le voit, et l'adresse d'E/S de la B004 et de la B008 (pour l'option « carte hôte » de l'outil DOS).
+3. Le type renvoyé par NCM.init (T414 / T425 / T800) s'il le voit. (Adresses des cartes hôtes : voir 18.9 ; reste à savoir comment se règle la B004.)
 4. Si possible, regarder à l'oscilloscope le fil de reset de la prise USER pendant un `hconfig` (hypothèse de 18.4).
+
+### 18.9 Adresses d'E/S des cartes hôtes B004 et B008 (2026-12-13)
+
+L'ami indique que l'adresse des deux cartes est réglable et que l'adresse de base est `0x150`. Il renvoie à deux manuels INMOS de transputer.net, rangés dans `~/ref/manuels/inmos-b008ug.pdf` et `inmos-b4mano.pdf`.
+
+**IMS B008** (*User Guide and Reference Manual*, annexes A.3 et B, p. 29-31) :
+
+| SW4 | SW5 | Adresse de base |
+|---|---|---|
+| ON | ON | carte absente du bus PC |
+| OFF | ON | `0x150` (réglage d'usine, §3.1.1 p. 23) |
+| ON | OFF | `0x200` |
+| OFF | OFF | `0x300` |
+
+Le titre de l'annexe A.3 dit « Switches 5,6 », mais le tableau 5 et les §2.4.3 et §2.5.2 parlent de SW4 et SW5 : je retiens **SW4/SW5**.
+
+Registres (tableau 7, p. 30), à partir de `base` :
+
+| Adresse | Registre |
+|---|---|
+| `base+0x00` | C012 : donnée reçue |
+| `base+0x01` | C012 : donnée à émettre |
+| `base+0x02` | C012 : état réception (bit 0 = octet présent) |
+| `base+0x03` | C012 : état émission (bit 0 = prêt) |
+| `base+0x10` | écriture : Reset (bit 0) ; lecture : Error (bit 0) |
+| `base+0x11` | Analyse (bit 0, écriture seule) |
+| `base+0x12` | requête DMA (0 = PC → B008, 1 = B008 → PC) |
+| `base+0x13` | contrôle des interruptions (bit 0 fin DMA, 1 erreur, 2 prêt à recevoir, 3 prêt à émettre) |
+
+Autres réglages : IRQ 3 (SW3 ON) ou 5 (OFF) ; DMA par SW1/SW2 (canal 0 par défaut, 1, 3 ou aucun). L'annexe C (p. 32-33) donne en Turbo Pascal l'accès par scrutation (`initC012`, `inByte`, `outByte`) et les séquences `doReset` et `doAnalyse`. C'est exactement ce qu'il faut pour l'outil DOS.
+
+À noter pour la configuration : sur la B008, le C004 est piloté par un T212 qui reçoit les données sur son lien 1 (*ConfigUp*), relié en général au lien 1 du TRAM0 par la zone de brassage (§2.2.2, p. 9-12). Rien n'arrive au C004 directement depuis le bus PC.
+
+**IMS B004** (*User manual: IMS B004 evaluation board*) :
+- Le manuel ne donne **aucune adresse d'E/S ni aucun interrupteur d'adresse**. Le décodage est fait par un PAL 16L8 (IC22) à partir de AEN et A4-A9 (schéma p. 33). L'adresse est donc figée dans les équations du PAL, qui ne sont pas publiées.
+- Ce même schéma montre que A0-A1 choisissent l'un des 4 registres du lien (C002) ou des registres système (reset, analyse, erreur), et que les interruptions sortent sur **IRQ 6 ou 7**.
+- Le guide B008 (§2.5.1, p. 17) dit que son interface de scrutation est « complètement compatible » avec la B004. **Déduit :** même plan de registres (`0x150`-`0x153` pour le lien, `0x160` reset/erreur, `0x161` analyse), sans DMA ni registre d'interruption.
+- **À confirmer avec l'ami :** comment on change l'adresse de sa B004 (autre révision de la carte ? cavalier ? PAL reprogrammé ?), et quelles adresses sont possibles.
+
+**Conséquence pour l'outil DOS :** une option `-b <adresse>` (défaut `0x150`), avec reset à `base+0x10` et analyse à `base+0x11`, comme `TDS2 -l #<adresse>` (§3.1.1). Pas de DMA ni d'interruption au début : la scrutation suffit pour la configuration.

@@ -9,7 +9,12 @@ CORE   := dsc.c chan.c route.c ncm.c plan.c
 SIM    := link_sim.c fakencm.c
 TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c tests/test_ncm.c
 
-.PHONY: all check clean
+# OpenWatcom v2 (hors depot) pour l'executable DOS 16 bits.
+WATCOM ?= $(HOME)/opt/openwatcom
+DOSEXE := ../../build/ncmcfg/ncmcfg.exe
+DOSSRC := main.c $(CORE) link_dos.c
+
+.PHONY: all check clean dos
 
 all: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 
@@ -30,7 +35,20 @@ check: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 	$(CC) $(CFLAGS) -funsigned-char -DNCMCFG_SIM -fsyntax-only main.c
 	clang $(CFLAGS) -funsigned-char -fsyntax-only $(CORE) $(SIM)
 	clang $(CFLAGS) -funsigned-char -DNCMCFG_SIM -fsyntax-only main.c
+	$(CC) $(CFLAGS) -funsigned-char -D__TRAN -Ifake_helios -fsyntax-only main.c link_hel.c
+	clang $(CFLAGS) -funsigned-char -D__TRAN -Ifake_helios -fsyntax-only main.c link_hel.c
+	@if [ -x $(WATCOM)/binl64/wcl ]; then $(MAKE) dos; \
+	 else echo "OpenWatcom absent ($(WATCOM)) : executable DOS non construit"; fi
 	@echo "check ncmcfg : OK"
+
+# Executable DOS 16 bits, modele large, C89 strict (-za), avertissements
+# bloquants (-we). Sortie : build/ncmcfg/ncmcfg.exe a la racine du depot.
+dos: $(DOSEXE)
+
+$(DOSEXE): $(DOSSRC) dsc.h chan.h route.h link.h ncm.h plan.h link_dos.h
+	@mkdir -p $(OUT)/dos $(dir $(DOSEXE))
+	WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h PATH=$(WATCOM)/binl64:$$PATH \
+	  wcl -q -bt=dos -ml -za -w4 -we -ox -fo=$(OUT)/dos/ -fe=$(DOSEXE) $(DOSSRC)
 
 clean:
 	rm -rf $(OUT)

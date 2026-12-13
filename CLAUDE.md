@@ -27,6 +27,7 @@ Lire au minimum : §0 (verdict), §10 (réponses de l'ami), §12.2 (topologie), 
 | `sim/` | `gds_sim` : simulateur du rendu réparti (N nœuds + GDS-II) |
 | `tests/` | Tests unitaires |
 | `tools/g300mire/` | Mire de test G300 pour la vraie GDS-II (**licence MIT**, voir son README) |
+| `tools/ncmcfg/` | Configuration du réseau MC2/32 par ConfigIn depuis un `.dsc` (**licence MIT**, DOS et Helios, voir son README) |
 | `tools/tdis/` | `tdis.py` : désassembleur transputer minimal (`python3 tdis.py fichier [début] [fin]`) |
 | `upstream/` | Source linuxdoom-1.10 intacte (référence) |
 | `docs/` | Notes de portage |
@@ -46,12 +47,14 @@ make check-c89       # cœur + gds en -std=c89 -pedantic, gcc ET clang
 make check-uchar     # 3 démos identiques avec char non signé
 make check-align     # aucun accès non aligné (UBSan), démos + cartes E1
 make check-mire      # mire G300 : contraintes du manuel et ordre des registres (G300 simulé)
+make check-ncmcfg    # ncmcfg : tests du coeur, faux NCM, syntaxe Helios, build/ncmcfg/ncmcfg.exe (OpenWatcom)
 ```
 
 Les tests de démo demandent `wad/DOOM1.WAD` (v1.9 shareware) et un lien `wad/doom1.wad`.
 Rendu de référence vs réparti : voir README.md (`-framelog`, `diff` = 0 différence attendue).
 
 **Avant tout commit qui touche `src/`, `gds/` ou `tools/g300mire/` :** `make check-c89 test check-uchar check-align check-mire`.
+Avant tout commit qui touche `tools/ncmcfg/` : `make check-ncmcfg`.
 
 ## Règles
 

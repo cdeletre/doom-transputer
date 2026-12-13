@@ -1590,3 +1590,17 @@ Autres réglages : IRQ 3 (SW3 ON) ou 5 (OFF) ; DMA par SW1/SW2 (canal 0 par déf
 - **Réponse de l'ami (2026-12-13) :** il ne modifie pas l'adresse de sa B004, qui est à `0x150`, l'adresse par défaut de tout le matériel INMOS. Il pensait seulement qu'elle était configurable. Il ne change l'adresse que sur la B008. Cela confirme la déduction ci-dessus.
 
 **Conséquence pour l'outil DOS :** une option `-b <adresse>` (défaut `0x150`), avec reset à `base+0x10` et analyse à `base+0x11`, comme `TDS2 -l #<adresse>` (§3.1.1). Pas de DMA ni d'interruption au début : la scrutation suffit pour la configuration.
+
+### 18.10 L'outil `ncmcfg` (2026-12-13)
+
+`tools/ncmcfg/` (licence MIT) lit un `.dsc` Parsytec et configure le réseau du MC2/32 en une fois par ConfigIn, en mode non interactif du NCM 3.0 (18.1) : ouverture et version, remise à zéro des NCU (14), connexions (11), réservation (17), fermeture (99). Il renumérote les liens selon la règle pair/impair (18.3), sauf avec `-x`. Il ne touche jamais au reset ni à l'analyse de la carte hôte.
+
+- **DOS** : `build/ncmcfg/ncmcfg.exe` (OpenWatcom, `make -C tools/ncmcfg dos`), C012 par scrutation à l'adresse `-b` (défaut `0x150`, 18.9).
+- **Helios** : `c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c link_hel.c`, lien `-l` en mode dumb (18.7).
+
+Essais à faire faire à l'ami, dans l'ordre :
+1. `ncmcfg -v` : version du NCM (3.0 attendu), sans risque.
+2. `ncmcfg -n fichier.dsc` : plan affiché, rien envoyé.
+3. `ncmcfg fichier.dsc`, puis `S` et `X` dans le moniteur de MTOOL pour comparer les canaux au plan.
+
+Non vérifié : la table de canaux (`chan.c`), les canaux des processeurs spéciaux et de la GDS-II (désaccord 17.3 / 18.5), le code 22 (non utilisé), la valeur de retour de `LinkIn` / `LinkOut`.

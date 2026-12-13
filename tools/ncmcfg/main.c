@@ -8,9 +8,15 @@
 #include "plan.h"
 #include "ncm.h"
 
-#ifdef NCMCFG_SIM
+#if defined(NCMCFG_SIM)
 #include "fakencm.h"
 static fakencm g_fake;
+#elif defined(__TRAN)
+#include "link_hel.h"
+static int g_linkno = 0;          /* -l : lien relie a ConfigIn */
+#elif defined(__DOS__)
+#include "link_dos.h"
+static unsigned g_base = 0x150;   /* -b : notes 18.9, defaut INMOS */
 #endif
 
 static int quiet = 0;
@@ -51,17 +57,22 @@ static void check_major(long major)
         fprintf(stderr, "ncmcfg : attention, NCM 3.0 attendu\n");
 }
 
-/* Ouverture de la couche lien. Seule la version simulee existe pour
- * l'instant ; link_dos.c (-b) et link_hel.c (-l) viendront a la tache 6,
- * chacun sous son #ifdef. mute/nack : options -F et -N (simulation). */
+/* Ouverture de la couche lien : simulation, Helios (-l) ou DOS (-b).
+ * mute/nack : options -F et -N (simulation). */
 static int open_link(ncm_link *l, int mute, int nack)
 {
-#ifdef NCMCFG_SIM
+#if defined(NCMCFG_SIM)
     fakencm_init(&g_fake);
     if (mute) g_fake.mute_after = 0;
     g_fake.nack_code = nack;
     link_sim_init(l, &g_fake);
     return 0;
+#elif defined(__TRAN)
+    (void)mute; (void)nack;
+    return link_hel_init(l, g_linkno);
+#elif defined(__DOS__)
+    (void)mute; (void)nack;
+    return link_dos_init(l, g_base);
 #else
     (void)l; (void)mute; (void)nack;
     fprintf(stderr, "ncmcfg : aucune couche lien dans cette version\n");
@@ -75,12 +86,22 @@ static void usage(void)
         "usage : ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms]"
 #ifdef NCMCFG_SIM
         " [-F] [-N code] [-D]"
+#elif defined(__TRAN)
+        " [-l lien]"
+#elif defined(__DOS__)
+        " [-b adresse]"
 #endif
         " fichier.dsc\n"
         "  -v version seulement (ignore le reste)  -n afficher le plan sans envoyer\n"
         "  -u n utilisateur 1..8 (1)     -x liens exacts du fichier\n"
         "  -k pas de remise a zero (14)  -q silencieux\n"
-        "  -t ms delai d'attente (5000)\n");
+        "  -t ms delai d'attente (5000)\n"
+#if defined(__TRAN)
+        "  -l lien 0..3 relie a ConfigIn (0)\n"
+#elif defined(__DOS__)
+        "  -b adresse de la carte hote, ex. 0x150 (0x150)\n"
+#endif
+        );
 }
 
 static int fail_ncm(const char *what, int rc)
@@ -121,6 +142,30 @@ int main(int argc, char **argv)
                     return 1;
                 }
                 nack = (int)v;
+                break;
+#endif
+#if defined(__TRAN) && !defined(NCMCFG_SIM)
+            case 'l':
+                if (++i >= argc) { usage(); return 1; }
+                if (num(argv[i], 0, 3, &v) != 0) {
+                    fprintf(stderr, "ncmcfg : lien hors de 0..3\n");
+                    return 1;
+                }
+                g_linkno = (int)v;
+                break;
+#endif
+#if defined(__DOS__) && !defined(NCMCFG_SIM) && !defined(__TRAN)
+            case 'b':
+                if (++i >= argc) { usage(); return 1; }
+                {
+                    char *end;
+                    unsigned long b = strtoul(argv[i], &end, 0);
+                    if (*argv[i] == '\0' || *end != '\0' || b == 0 || b > 0x3FCUL) {
+                        fprintf(stderr, "ncmcfg : adresse invalide pour -b\n");
+                        return 1;
+                    }
+                    g_base = (unsigned)b;
+                }
                 break;
 #endif
             case 'u':

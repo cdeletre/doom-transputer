@@ -1615,6 +1615,33 @@ Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract
   - Options trouvées dans le binaire : `debug`, `inmos`, `MC2/32-2`, `MC2/64-4`, `MC2/16-1`, `SC16` … `SC320`.
   - Messages trouvés dans le binaire : « ringing the NCM », « allocating link %d to the NCM », « set link … into dumb mode », « channel to NCM is %d », « sending request code %d », chaînes `PROC` / `LINK`, « reading back actual connections », « NCM reply: pin %d, links %d %d %d %d », « connecting /%s link %d to /%s link %d ». Il relit donc la renumérotation faite par le NCM et la donne au serveur réseau à la volée.
   - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm).
-  - Message « the root processor does not have a connection to the NCM » : le pilote doit trouver, dans la map, le lien du processeur racine vers le NCM. **Comment il le reconnaît n'est pas encore établi.** Dans les deux exemples, le lien 0 du processeur racine `Multi00` est laissé vide : c'est une hypothèse à vérifier (désassemblage de `pa_c.d` avec `tools/tdis`).
+  - Message « the root processor does not have a connection to the NCM » : voir plus bas comment le pilote trouve ce lien (désassemblage, 18.11.1).
+  - Le lien 0 vide de `Multi00` dans les exemples n'y joue aucun rôle.
 - **L'`initrc` actuel de l'ami** (`etc/initrc`) lance `startns -r /helios/etc/B008scsi.map` (B008, 4 nœuds en chaîne, ETH et SCSI). Ni `hconfig` ni `pa_c.d` n'y sont utilisés.
 - **Conséquence :** sous Helios 1.31, la voie normale est `pa_c.d` dans le `.rm`, puis `rmgen`, puis `startns`. `ncmcfg` reste utile pour configurer depuis DOS, pour diagnostiquer, ou si `pa_c.d` échoue au « ringing » comme `saconfig` (§18.4).
+
+#### 18.11.1 Désassemblage de `pa_c.d` (2026-12-13)
+
+Fichiers hors dépôt : `~/ref/analyse/pa_c/` (`pa_c.dis` annoté, `strings.txt`), produits par `tools/tdis/tdis.py`.
+- Le code charge l'adresse de ses chaînes une fois par fonction (`ldc ; ldpi`), puis les atteint par `ldnlp n`, soit adresse + 4n.
+- Les appels de bibliothèque passent par des souches `ldl 1; ldnl 0; ldnl <module>; ldnl <n>; gcall`. Le module 24 est `RmLib` : n° 71 = `RmCountLinks`, n° 72 = `RmFollowLink`. Le module 4 est `Util` : n° 18 est utilisé comme comparaison de chaînes.
+
+**Choix du lien vers le NCM** (fonction en 0xc7b), sur le processeur racine de la map :
+1. Pour chaque lien i (`RmCountLinks`, `RmFollowLink`) : si le voisin existe, n'est pas externe (`RmM_ExternalProcessor` = 1) et **s'appelle `NCM`**, alors lien NCM = i, et l'indicateur « lien dédié » (champ 14) vaut 1.
+2. Sinon, lien NCM = **le premier lien de la racine qui mène à un processeur du bloc `Configure`**, avec champ 14 = 0. C'est le cas des exemples : `Multi00` lien 3 → `01`. C'est l'entrée utilisateur du MC2, qui sert d'abord à parler au NCM puis, une fois commutée, de lien vers le réseau.
+3. Sinon : erreur « the root processor does not have a connection to the NCM ».
+
+**Sonnerie** (fonction en 0x7eb). Elle confirme le protocole de 18.4 et l'hypothèse sur le reset.
+- Avant tout : allocation du lien et passage en mode « dumb ».
+- **Mode Parsytec** (par défaut, champ 13 = 1) : registre matériel à l'**adresse 0xC0** du processeur racine. Le pilote y écrit 0, 1, 2, 3, puis `1 << lien` (reset **du seul lien** NCM), attend 5000 (unité supposée µs), répète, fait l'échange, puis écrit 0. Ce registre n'existe que sur les cartes racines Parsytec (BBK-PC, MTM-PC…), **pas sur une B004 ou une B008**.
+- **Mode `inmos`** (option `inmos` dans `Configure { driver; inmos MC2/32-2; pa_c.d }`, champ 13 = 0) : le pilote utilise le **port de sous-système INMOS** du processeur racine (reset à l'adresse 0, analyse à l'adresse 4), avec des attentes de 10000.
+  - Séquence : analyse ← 0, analyse ← 1, reset ← 1, reset ← 0, analyse ← 0, puis **reset ← 1 maintenu** pendant l'échange ; reset ← 0 à la fin.
+- **Échange, pendant le reset :** lire 15 octets, renvoyer ces 15 octets, lire 4 octets (« channel to NCM is %d »). Si le lien n'est pas dédié (champ 14 = 0), un appel supplémentaire suit (libération du lien, « failed to release link to the NCM »).
+- **Conséquence pour l'ami (B008, T805 racine) :**
+  - Il faut l'option `inmos`.
+  - Il faut que le fil de reset de l'entrée utilisateur du MC2 soit relié au **port de sous-système de la B008**. D'après le guide B008 (§2.3.1, tableau 1), ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15, notSubSystemError broche 34. Le cavalier JP2 (« SUBSYS » / « DOWN ») décide si ce port pilote aussi les TRAM 1-9.
+  - Si ce reset n'arrive pas au MC2, la sonnerie échoue comme celle de `saconfig`. `ncmcfg` par ConfigIn reste alors la voie qui ne dépend pas de ce fil.
+- **Non vérifié :**
+  - le sens exact des valeurs écrites (1 = reset actif ?) et l'unité des attentes ;
+  - si le reset du sous-système de la B008 atteint effectivement le T212 du NCU ;
+  - le rôle du « pin » : un attribut `pin=` sinon le nom numérique du processeur (« processor %s has pin %d »), à lire dans la fonction en 0xe30.

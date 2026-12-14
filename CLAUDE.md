@@ -32,7 +32,7 @@ Lire au minimum : §0 (verdict), §10 (réponses de Duncan), §12.2 (topologie),
 | `tools/helios-rm/` | Resource maps Helios de test pour le MC2 (`b008mc2.rm`) |
 | `tools/mdpdf/` | `md2ms.py` (Markdown → groff → PostScript) et `mdpdf.py` (Markdown → PDF), bibliothèque standard seulement |
 | `upstream/` | Source linuxdoom-1.10 intacte (référence) |
-| `docs/` | Notes de portage ; `MC2-boot-config.md` (pistes de boot et de configuration du MC2) ; `manuel-outils-MC2-helios131.md` (manuel des outils Parsytec sous Helios 1.31) |
+| `docs/` | Notes de portage ; `MC2-boot-config.md` (pistes de boot et de configuration du MC2) ; `manuel-outils-MC2-helios131.md` (manuel des outils Parsytec sous Helios 1.31) ; `convertisseur-unilink.md` (schéma du convertisseur INMOS <-> UniLink et voyants) |
 
 Documentation **hors dépôt** (droits de tiers, ne jamais committer) : `~/ref/` — manuels Parsytec scannés
 (GDS-II, MultiCluster-2, MTM-2, MultiTool Server), fichiers de Duncan, archive NCM extraite, en-têtes Helios,

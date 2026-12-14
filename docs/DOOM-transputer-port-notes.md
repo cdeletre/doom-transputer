@@ -1812,3 +1812,12 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
   2. un outil Helios (`c004cfg`) lancé par `initrc` avant `startns`, sur la racine. Il charge dans le T212, par le lien 1 de la racine (Pipehead → ConfigUp), un petit programme qui recopie les octets vers le C004, puis envoie les commandes du C004 lues dans un fichier de `/helios/etc`. Le lien 1 de `00` est libre dans la resource map. Cela reprend l'accès aux liens de la version Helios de `ncmcfg`. Plus besoin d'ISPY ;
   3. un pilote de configuration Helios (`*_c.d`) déclaré dans la resource map. C'est le plus intégré, mais l'interface des pilotes n'est pas documentée et il faudrait le compiler sur la machine. Trop coûteux.
 - **Questions à Duncan :** envoyer le fichier qu'il donne à ISPY pour le C004, et la version d'ISPY utilisée (ISPY 3.23 d'après `B008scsi.txt` ; le site geekdot signale que la 3.23 gère mal les C004, la 2.33 mieux).
+
+### 18.14 Voyants sur le convertisseur INMOS <-> UniLink (2026-12-14)
+
+- **Demande de Duncan :** ajouter des LED sur les resets, le Link In et le Link Out de son convertisseur (« 26LM31 / 26LM32 » d'après lui ; cette référence n'existe pas, sans doute 26LS31 / 26LS32), et refaire un schéma complet.
+- **Réponse :** `docs/convertisseur-unilink.md`, qui contient :
+  - le schéma d'une voie redessiné d'après le LNK-CONV-4 (manuel Parsytec « Cables and Connectors » p. 23-24), avec les brochages vérifiés sur les fiches TI ;
+  - les voyants : jamais de LED directement sur les lignes. Chaque lien a un monostable 74HCT123 (45 ms) ; chaque reset a un allongeur d'impulsion à 74HCT14 (allumé pendant le reset, puis 50 à 95 ms) ;
+  - la liste du matériel et les essais. Les voyants montreront où s'arrête la sonnerie de `pa_c.d` : reset, 15 octets reçus, renvoi.
+- **À vérifier par Duncan :** le marquage des circuits, la répartition des voies sur les sections des 26LS31/32, et la marge du 7805.

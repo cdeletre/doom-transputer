@@ -1937,3 +1937,33 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
   - (ajout) si les vraies pages `S` effacent l'écran (tag 0), et si `S` ou n'importe quelle touche les fait avancer ;
   - (ajout) le texte exact de l'écran du niveau reset.
   - (ajout) après une sortie par `F10`, le menu du NCM répond-il à 13 (sinon le moniteur dira « pas de contact » et `-c` ne pourra pas fermer le mode) ?
+
+### 18.20 Question de Duncan : compiler avec l'ANSI C toolset d'INMOS (IMS D7314) ? (2026-12-14)
+
+**Question de Duncan :** les fichiers à compiler sous Helios pourraient-ils l'être avec le compilateur C d'INMOS pour PC (ANSI C toolset IMS D7314, manuel de livraison 72-TDS-351-01 sur transputer.net, `prog/72-tds-351-01/ctds3dlv.pdf`) ? Et que deviendraient les en-têtes Helios ?
+
+**Réponse : le C portable, oui ; un programme qui tourne sous Helios, non.** Le toolset INMOS fabrique des programmes qui démarrent à la place d'Helios, pas sous Helios.
+
+- **Ce que produit le D7314** (manuel de livraison, décembre 1992) :
+  - il tourne sous DOS 5 ou plus, sur un PC 386 avec au moins 4 Mo de mémoire, et demande une carte B004 ou B008 (§1.2) ; il est compatible objet avec le D7214 (§1.3) ;
+  - la chaîne de l'exemple `hello` (chapitre 3) : `icc hello /t425` (objet `.tco`), `ilink hello.tco /f cstartup.lnk /t425` (démarrage et bibliothèques INMOS), `icconf hello.cfs` (placement sur le réseau décrit dans le `.cfs`), `icollect hello.cfb` (code de démarrage, fichier `.btl`), `iserver /sb hello.btl` (démarrage depuis la carte hôte ; le PC sert de serveur de fichiers et de console) ;
+  - les en-têtes et les bibliothèques sont trouvés par la variable `ISEARCH` (§2.3.9) ;
+  - sur une B008 sans le pilote S708b, `iserver` passe par la base de connexions de la B004 (§2.3.5) ;
+  - le manuel ne parle jamais d'Helios.
+- **Les en-têtes Helios ne serviraient à rien.** `icc` les trouverait si leur dossier était dans `ISEARCH`, mais :
+  - ils sont écrits pour le compilateur Perihelion : `helios.h` teste `__TRAN`, et `icc` ne la définit pas [déduit, à vérifier] ;
+  - surtout, l'édition de liens échouerait. `LinkIn`, `LinkOut`, `LinkData` et `Configure` sont des fonctions du noyau Helios, qu'un programme Helios atteint par la table des modules remplie au chargement (`module.h` : structures `Program`, `Module`, `ResRef` ; `Image_Magic` = `0x12345678`). Le lieur INMOS n'a ni ces fonctions ni ce format. On ne peut pas non plus mettre un objet `.tco` dans un programme Helios, ni l'inverse.
+- **Ce qui se compilerait tel quel :** tout le C89 pur. C'est le cas du cœur de `ncmcfg` (tout sauf `link_hel.c`), et de `src/` et `gds/` pour DOOM (C89 strict, vérifié avec gcc et clang).
+- **Seule la couche système serait à réécrire :**
+  - `link_hel.c` (environ 100 lignes), avec les canaux de lien INMOS (`ChanIn` / `ChanOut` avec délai, `channel.h`) ;
+  - le `ldtimer_` de l'`asm.h` d'Helios dans la mire G300 (`ProcTime` côté INMOS) ;
+  - ces noms INMOS sont cités de mémoire : à vérifier dans le manuel de référence du C toolset.
+- **Pour `ncmcfg`, aucun intérêt :** la version DOS parle déjà directement à la B004 et à la B008.
+- **La vraie piste : DOOM sans Helios.** `icconf` placerait un processus par nœud, `iserver` donnerait l'accès au WAD et au clavier du PC, et la mémoire du noyau Helios serait libérée. C'est proche du mode « standalone » d'Helios (§12.4). À confirmer avant de s'y lancer :
+  - le NCM doit être configuré avant le démarrage : `ncmcfg` sous DOS le fait déjà, mais le `.cfs` d'`icconf` devra décrire les mêmes liens que le `.dsc` ;
+  - démarrer tout le réseau du MC2 par la B008 avec `iserver` n'a jamais été essayé : on ne sait pas comment se passe le reset des nœuds sans Helios ;
+  - on perd la gestion des ressources et le système de fichiers partagé d'Helios.
+- **À demander à Duncan :**
+  - a-t-il le D7314 (ou un D7214), avec ses disquettes et sa licence ?
+  - a-t-il le *C Toolset User Guide* et le *Reference Manual* ? Le manuel de livraison ne décrit ni les bibliothèques ni `icconf` ;
+  - ce qui le pousse vers `icc`, est-ce surtout de compiler sur le PC plutôt que sous Helios ?

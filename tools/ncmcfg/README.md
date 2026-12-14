@@ -57,7 +57,7 @@ make -C tools/ncmcfg dos     # -> build/ncmcfg/ncmcfg.exe
 
 `WATCOM` (défaut `~/opt/openwatcom`) désigne l'installation. Le code est compilé en C89 strict (`-za`), avertissements bloquants.
 
-La couche DOS (`link_dos.c`) parle au C012 de la carte hôte par scrutation (notes §18.9, guide IMS B008 tableau 7 p. 30) : données en `base+0` / `base+1`, état en `base+2` / `base+3` (bit 0). Au démarrage, elle écrit 0 dans `base+2` et `base+3` (interruptions coupées, comme `initC012`). Les délais sont mesurés avec `clock()` (pas de 55 ms). Si les deux registres d'état lisent `0xFF` (bus sans carte), l'outil s'arrête : « aucune carte a l'adresse 0x... », code 2.
+La couche C012 (`link_c012.c`, accès aux ports par `port_*`) parle au C012 de la carte hôte par scrutation (notes §18.9, guide IMS B008 tableau 7 p. 30) : données en `base+0` / `base+1`, état en `base+2` / `base+3` (bit 0). Au démarrage, elle écrit 0 dans `base+2` et `base+3` (interruptions coupées, comme `initC012`). Les délais sont mesurés avec `clock()` (pas de 55 ms). Si les deux registres d'état lisent `0xFF` (bus sans carte), l'outil s'arrête : « aucune carte a l'adresse 0x... », code 2.
 
 ### Relais (`-l`)
 

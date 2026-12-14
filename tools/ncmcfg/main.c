@@ -15,7 +15,7 @@ static fakencm g_fake;
 #include "link_hel.h"
 static int g_linkno = 0;          /* -l : lien relie a ConfigIn */
 #elif defined(__DOS__)
-#include "link_dos.h"
+#include "link_c012.h"
 static unsigned g_base = 0x150;   /* -b : notes 18.9, defaut INMOS */
 static int g_relay = 0;           /* -l : lien du transputer de la carte (relais) */
 #endif
@@ -86,9 +86,9 @@ static int open_link(ncm_link *l, int mute, int nack)
     return link_hel_init(l, g_linkno);
 #elif defined(__DOS__)
     (void)mute; (void)nack;
-    if (link_dos_init(l, g_base) != 0) return -1;
+    if (link_c012_init(l, g_base) != 0) return -1;
     if (g_relay != 0) {
-        if (link_dos_relay(g_base, g_relay) != 0) return -1;
+        if (link_c012_relay(g_base, g_relay) != 0) return -1;
         if (!quiet)
             printf("relais charge : lien 0 <-> lien %d du transputer de la carte\n",
                    g_relay);

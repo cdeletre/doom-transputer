@@ -268,10 +268,7 @@ int main(int argc, char **argv)
     rc = dsc_read(f, &net, err, (int)sizeof err);
     fclose(f);
     if (rc != 0) {
-        if (rc > 0)
-            fprintf(stderr, "ncmcfg : %s ligne %d : %s\n", file, rc, err);
-        else
-            fprintf(stderr, "ncmcfg : %s : %s\n", file, err);
+        fprintf(stderr, "ncmcfg : %s : %s\n", file, err);   /* err cite la ligne */
         return 1;
     }
     if (plan_build(&net, user, exact, &plan, err, (int)sizeof err) != 0) {

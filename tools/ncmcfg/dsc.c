@@ -65,6 +65,7 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
     int i, k;
     long v[5];
     int hote_lie = 0;
+    int comm = 0;                           /* lignes de commentaire lues */
 
     n->nproc = 0;
     n->nlink = 0;
@@ -74,7 +75,11 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
         char *p;
         int len = (int)strlen(ligne);
         no++;
-        if (no <= 2) {                      /* 2 lignes de commentaire */
+        if (comm < 2) {                     /* 2 lignes de commentaire, */
+            for (p = ligne; *p == ' ' || *p == '\t' || *p == '\r'; p++)
+                ;
+            if (*p != '\n' && *p != '\0') /* les lignes vides avant */
+                comm++;                     /* ne comptent pas */
             while (len > 0 && ligne[len - 1] != '\n' && !feof(f)
                    && fgets(ligne, (int)sizeof ligne, f) != NULL)
                 len = (int)strlen(ligne);

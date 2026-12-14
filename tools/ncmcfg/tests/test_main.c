@@ -8,6 +8,7 @@ int t_fails = 0;
 void t_dsc_pipe3(void);
 void t_dsc_special(void);
 void t_dsc_crlf(void);
+void t_dsc_ligne_vide_en_tete(void);
 void t_dsc_lien_double(void);
 void t_dsc_proc_inconnu(void);
 void t_dsc_lien_4(void);
@@ -46,6 +47,7 @@ int main(void)
     RUN(t_dsc_pipe3);
     RUN(t_dsc_special);
     RUN(t_dsc_crlf);
+    RUN(t_dsc_ligne_vide_en_tete);
     RUN(t_dsc_lien_double);
     RUN(t_dsc_proc_inconnu);
     RUN(t_dsc_lien_4);

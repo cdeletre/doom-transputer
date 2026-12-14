@@ -80,6 +80,23 @@ void t_dsc_crlf(void)
     verif_pipe3(&n, r);
 }
 
+/* Huit des dix .dsc de Duncan (MYPIPE32.DSC...) commencent par une ligne
+ * vide : les 2 lignes de commentaire sont les 2 premieres lignes non vides.
+ * Les numeros de ligne des erreurs restent ceux du fichier. */
+void t_dsc_ligne_vide_en_tete(void)
+{
+    dsc_net n;
+    char err[100];
+    int r = lire_chaine(
+        "\r\nstandalone config  version 1.1\r\nCopyright (C) 1991, 1992 Parsytec\r\n"
+        "PROCESSOR 0 10000\r\nPROCESSOR 1 0\r\nPROCESSOR 2 1\r\nPROCESSOR 3 2\r\n"
+        "LINK 10000 2, 0 0\r\nLINK 0 2, 1 0\r\nLINK 1 2, 2 0\r\n",
+        &n, err, sizeof err);
+    verif_pipe3(&n, r);
+    r = lire_chaine("\n\n# c1\n# c2\nPROCESSOR 0 10000\nFOO 1\n", &n, err, sizeof err);
+    CHECK(r == 6);
+}
+
 void t_dsc_lien_double(void)
 {
     dsc_net n;

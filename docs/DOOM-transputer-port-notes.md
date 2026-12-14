@@ -1844,3 +1844,30 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
   - Les tests (`tests/test_relay.c`) utilisent un mini-émulateur de transputer : démarrage par lien, mots de descripteur, mots des liens, ordonnancement de deux processus. Ils vérifient les deux sens, pour les liens 1 à 3 et MemStart T4/T8. Quatre mutations du relais (sans `ajw`, sans `stlf`, mots d'entrée non initialisés, mauvais lien de sortie) sont détectées.
   - Utilisation sur la B004 : `boot_ncm …`, puis `ncmcfg -l 3 -v`.
   - **À confirmer au premier essai :** que le reset du transputer de la B004 n'efface pas le NCM. D'après le manuel B004 (§2.2.4), le verrou de sous-système n'est pas relié au reset de la carte. Sur la B008, en revanche, le reset du slot 0 se propage à la broche 33 du D37 (guide §2.3.1) : préférer la version Helios.
+
+### 18.16 `ncmcfg -l 3` fonctionne ; vérification dans MTOOL (2026-12-14)
+
+**Fait (Duncan, B004 sous DOS, `PIPE16.DSC`) :** les trois essais conseillés passent avec `-l 3` : `ncmcfg -l 3 -v`, `-n`, puis l'envoi.
+- Le relais de 18.15 fonctionne sur le vrai transputer de la B004.
+- Le reset du transputer de la B004 **n'efface pas** le NCM : chaque appel de `ncmcfg -l 3` le fait, et le NCM répond toujours. Le point « à confirmer » de 18.15 est levé pour la B004. Il reste ouvert pour la B008.
+
+**« 4 NCU » chargés par `boot_ncm` [déduit] :** chaque NCU a deux processeurs, un principal (commutateurs des liens) et un sous-processeur (niveau des resets) (manuel NCM p. 13). Les 4 processeurs chargés correspondent donc aux 2 NCU du MC2/32. C'est cohérent avec l'écran `S` du moniteur, qui montre un niveau « lien » et un niveau « reset » par NCU (p. 53-54).
+
+**Étape suivante : vérifier dans le moniteur du NCM (MTOOL) que les canaux commutés sont ceux du plan.**
+- Dans `NCM.control`, utiliser `M` (Start NCM monitor), **jamais `L`** : `L` recharge le NCM et efface la configuration (p. 47).
+- Commandes du moniteur qui ne font que lire : `S`, `U`, `V`, `X` (p. 53-56). Les autres modifient l'état (`C`, `D`, `R`, `N`, `A`, `F`, `Z`, `Y`, `B`, `G`, `O`) ou vérifient puis libèrent des processeurs (`P`).
+- Attendu pour `PIPE16.DSC` (sortie de `ncmcfg -n`) :
+  - `S`, NCU 0, niveau lien : les 16 paires `64 <> 0`, `2 <> 16`, `18 <> 32`, `34 <> 48`, `50 <> 1`, `3 <> 17`, `19 <> 33`, `35 <> 49`, `51 <> 4`, `6 <> 20`, `22 <> 36`, `38 <> 52`, `54 <> 5`, `7 <> 21`, `23 <> 37`, `39 <> 53`. L'ordre des paires et le sens dans une paire ne comptent pas. Un `->` ou un `==` signale un problème (p. 54).
+  - `S`, NCU 1 : aucune paire (le pipeline n'utilise que les liens 0 et 2, tous pairs).
+  - `S`, niveau reset : les mêmes paires [déduit : la commande `C` connecte les deux niveaux (p. 52) ; on suppose que le code 11 fait de même].
+  - `U` : processeurs 0 à 15 en `USR 1`, les autres en `--` (ou `syst.`).
+  - `X` : les 32 canaux des paires de la NCU 0 marqués occupés. Le marquage exact (`USR 1` ou `syst.`) n'est pas documenté pour le mode non interactif : à relever.
+- Si tout correspond, la table de canaux de `chan.c` (point non vérifié du README) est confirmée pour les liens 0 et 2.
+
+**Correction de `ncmcfg` (même jour) :** 8 des 10 fichiers `.dsc` de Duncan (`MYPIPE32.DSC`…) commencent par une ligne vide. L'outil prenait cette ligne pour un des deux commentaires d'en-tête, et refusait ensuite la ligne « standalone config ». Les lignes vides avant l'en-tête ne comptent plus.
+
+**Ce qu'il reste dans ces fichiers (pas encore traité) :**
+- `MYPIPE32.DSC` : les deux dernières lignes `LINK 30 2, 31 0` et `LINK 31 2, 32 0` visent des processeurs non déclarés (les processeurs logiques vont de 0 à 30). Le NCM ignore une telle connexion sans rien dire (p. 141). `ncmcfg` la refuse.
+- `Q.DSC` et `TWOPIPE.DSC` : l'hôte est numéroté 11000 et 20000, au lieu de 10000. `ncmcfg` ne connaît que 10000. Ces numéros désignent peut-être d'autres entrées USER (chapitre 3.3 du manuel, à lire).
+- `TRY.DSC` : des lignes commentées par `#`. Le NCM saute une ligne sans mot-clé, mais il n'est pas sûr qu'il ignore une ligne `# PROCESSOR …`.
+- `MYPIPE.DSC`, `PIPE60.DSC`, `PIPE64.DSC`, `PIPE68.DSC` : 61 à 65 processeurs, pour une machine plus grande que le MC2/32. Leur refus est normal.

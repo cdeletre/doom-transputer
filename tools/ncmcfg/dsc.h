@@ -1,6 +1,7 @@
 /* Lecture des fichiers de topologie Parsytec (.dsc).
- * Format deduit des fichiers .dsc de l'ami (notes §17) : 2 lignes de
- * commentaire, puis "PROCESSOR interne logique" et "LINK pa la, pb lb".
+ * Format deduit des fichiers .dsc de Duncan (notes §17) : 2 lignes de
+ * commentaire (les lignes vides avant ne comptent pas), puis
+ * "PROCESSOR interne logique" et "LINK pa la, pb lb".
  * Licence MIT (voir LICENSE). */
 #ifndef DSC_H
 #define DSC_H

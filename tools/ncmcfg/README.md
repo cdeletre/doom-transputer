@@ -27,6 +27,8 @@ ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] fichier.ds
 
 Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 lien ou NCM (carte absente, pas de réponse, refus, version invalide).
 
+Le fichier `.dsc` commence par deux lignes de commentaire ; les lignes vides avant elles ne comptent pas (8 des 10 fichiers de Duncan en ont une).
+
 Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une version plausible autre que 3 donne seulement un avertissement.
 
 ## Les trois essais conseillés, dans l'ordre
@@ -37,7 +39,13 @@ Sur une B004 câblée comme pour `boot_ncm -l 3`, sous DOS, après `boot_ncm` : 
    - Sans `-l`, sur une B004 câblée pour `boot_ncm -l 3`, l'outil répond « ouverture : erreur d'entree-sortie sur le lien » au bout de 5 s (premier essai de Duncan, 2026-12-14) : les octets partent vers le lien 0 du transputer de la carte, que personne ne lit. Rien n'est envoyé au NCM.
    - Avec `-l`, l'outil affiche d'abord « relais charge : lien 0 <-> lien 3 du transputer de la carte ». Si le NCM ne répond plus ensuite, alors qu'il répondait avant : le reset du transputer de la carte l'a peut-être réinitialisé (voir « Relais »). Relancer `boot_ncm` et le signaler.
 2. `ncmcfg -n fichier.dsc` : affiche la renumérotation des liens, les connexions par NCU et les processeurs réservés, sans rien envoyer. À relire.
-3. `ncmcfg fichier.dsc` : envoie la configuration. Vérifier ensuite dans le moniteur de MTOOL avec `S` (état) et `X` (connexions) que les canaux sont ceux affichés à l'étape 2.
+3. `ncmcfg fichier.dsc` : envoie la configuration. Ensuite, vérifier dans le moniteur du NCM, sous MTOOL, que les canaux sont ceux affichés à l'étape 2 :
+   - lancer MTOOL et `NCM.control` comme d'habitude, puis taper **`M`** (Start NCM monitor). **Jamais `L`** : `L` recharge le NCM et efface la configuration ;
+   - `S` (Show NCU status) : un écran par NCU et par niveau (lien, puis reset). Les paires `a <> b` doivent être celles des lignes `NCU 0 :` et `NCU 1 :` de l'étape 2, dans n'importe quel ordre et dans n'importe quel sens. Un `->` ou un `==` signale un problème ;
+   - `U` (processeurs) : ceux de la ligne `reserves :` en `USR 1` (ou l'utilisateur de `-u`) ;
+   - `X` (canaux) : les canaux des paires marqués occupés ;
+   - `Q` pour quitter. Seules `S`, `U`, `V`, `X` et `Q` sont sans effet sur la configuration.
+   - Charger MTOOL réinitialise le transputer de la B004 : c'est sans effet sur le NCM (constaté avec `-l 3`).
 
 ## Version DOS
 
@@ -60,8 +68,8 @@ Sur la B004, l'adaptateur du PC (C002) n'atteint que le lien 0 du transputer de 
 
 Le relais suit la convention de démarrage par lien du transputer (premier octet = longueur, code chargé à MemStart, Wptr = premier mot libre après le code, priorité basse ; annexe du jeu d'instructions et note technique 34 d'INMOS sur transputer.net). Il commence par déplacer son espace de travail (`ajw`), puis initialise les files de processus et les mots des liens, comme le programme de démarrage de la note 34. Il ne dépend ni de MemStart (T4 ou T8) ni de la taille du mot.
 
-**Effet du reset sur le NCM [déduit, à confirmer au premier essai] :**
-- **B004 :** le port de sous-système est un verrou commandé par logiciel, qui n'est pas relié au reset de la carte (manuel B004 §2.2.4). Le reset de ce câble ne bouge donc pas. En revanche, le **Down** recopie le reset de la carte : rien de ce qui doit survivre ne doit y être branché.
+**Effet du reset sur le NCM :**
+- **B004 : sans effet, constaté par Duncan le 2026-12-14** (`PIPE16.DSC`, les trois essais avec `-l 3`). Le port de sous-système est un verrou commandé par logiciel, qui n'est pas relié au reset de la carte (manuel B004 §2.2.4). En revanche, le **Down** recopie le reset de la carte : rien de ce qui doit survivre ne doit y être branché.
 - **B008 :** un TRAM qui possède un port de sous-système doit réinitialiser ce port quand il est lui-même réinitialisé (guide B008 §2.3.1). La broche 33 du D37 suit donc le reset du slot 0. Si le reset de ConfigIn est câblé sur cette broche, `-l` effacera le NCM. Sur la B008, préférer la version Helios.
 
 **Test sur PC :** `tests/test_relay.c` contient un petit émulateur de transputer. Il démarre le paquet comme après un reset (mémoire, files et mots de liens remplis d'octets quelconques), fait passer des octets dans les deux sens, et vérifie qu'aucun mot de descripteur n'écrase le code. Il est essayé pour les liens 1, 2, 3 et pour MemStart `#80000048` (T4) et `#80000070` (T8).

@@ -28,6 +28,7 @@ Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une versi
 ## Les trois essais conseillés, dans l'ordre
 
 1. `ncmcfg -v` : ouvre le mode non interactif et affiche la version. `NCM 3.0` est attendu. Aucun risque : rien n'est configuré. Si rien ne répond, vérifier le câble ConfigIn, que le NCM est démarré (`boot_ncm`) et l'adresse `-b`.
+   - **Limite de la version DOS (constatée le 2026-12-14) :** elle parle directement à l'adaptateur de lien (C002/C012) de la carte hôte. Elle ne marche donc que si **le lien de cet adaptateur** va à ConfigIn. Sur une B004 câblée comme pour `boot_ncm -l 3` (ConfigIn sur le lien 3 du transputer de la carte), les octets partent vers le lien 0 de ce transputer, que personne ne lit. Le premier mot n'est jamais acquitté et l'outil répond « ouverture : erreur d'entree-sortie sur le lien » au bout de 5 s. Rien n'a été envoyé au NCM. Même situation sur une B008 si le C012 est relié au TRAM du slot 0 (réglage d'usine).
 2. `ncmcfg -n fichier.dsc` : affiche la renumérotation des liens, les connexions par NCU et les processeurs réservés, sans rien envoyer. À relire.
 3. `ncmcfg fichier.dsc` : envoie la configuration. Vérifier ensuite dans le moniteur de MTOOL avec `S` (état) et `X` (connexions) que les canaux sont ceux affichés à l'étape 2.
 

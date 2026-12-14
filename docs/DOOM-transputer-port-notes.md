@@ -1824,3 +1824,17 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
 - **Précision de Duncan (même jour) :** son boîtier est fait maison. Les 4 liens passent par un couple 26LS31/32, les 4 resets par un autre (pas de mélange lien/reset par boîtier comme dans le LNK-CONV-4). Le document donne maintenant les broches de prélèvement pour cette répartition (section 3.1). Il signale deux points à contrôler :
   - la polarisation des paires LINKIN : le 26LS32A met sa sortie à l'état haut quand ses entrées sont en l'air, et un lien au repos doit être bas ;
   - le sens du reset vers le MC2.
+
+### 18.15 Premier essai de `ncmcfg` : erreur d'entrée-sortie à l'ouverture (2026-12-14)
+
+- **Essai de Duncan, sur la B004 sous DOS :** `boot_ncm` charge bien le NCM dans les 4 NCU. Ensuite, `ncmcfg -v` répond « ncmcfg : ouverture : erreur d'entree-sortie sur le lien ».
+- **Cause [vérifié dans le code et dans les fichiers de Duncan] :**
+  - Le `reset.bat` de Duncan dit « connect link 3 of B004 to Configuration IN on MC2 », et lance `boot_ncm -l 3`. `boot_ncm` est un programme hôte qui charge un code sur le **transputer de la B004** ; c'est ce code qui parle au NCM par le lien 3.
+  - Le lien de l'adaptateur du PC (C002) aboutit, par le cavalier « Link », au **lien 0 de ce transputer** (manuel B004, §1.7, p. 10).
+  - La couche DOS de `ncmcfg` (`link_dos.c`) écrit directement dans le C002. Les octets partent donc vers le lien 0 du transputer de la B004, où aucun programme ne lit. Le premier octet n'est jamais acquitté, l'état « prêt à émettre » reste à 0, et `dos_out` abandonne au bout de 5 s. C'est `NCM_EIO`, affiché « erreur d'entree-sortie ».
+  - **Erreur de conception de ma part** (18.1, 18.10) : j'ai supposé que le lien de l'adaptateur allait à ConfigIn. Sur la B008, c'est pareil avec le réglage d'usine : le C012 est relié au lien 0 du TRAM du slot 0.
+  - Rien n'a été envoyé au NCM : l'essai est sans conséquence.
+- **Pistes :**
+  1. `ncmcfg` DOS charge lui-même sur le transputer de la carte un **relais** de quelques dizaines d'octets, qui recopie le lien 0 vers le lien N et inversement, puis parle au NCM à travers lui. C'est ce que font `boot_ncm` et `saconfig`, qui tournent sur ce transputer. Il faut réinitialiser ce transputer (registre `base+0x10`). Sur la B004, ce reset ne touche pas le port de sous-système : c'est un verrou commandé par logiciel, inactif à la mise sous tension (manuel B004, §2.2.4). Le NCM ne devrait donc pas être réinitialisé [déduit]. La convention de démarrage par lien (adresse de chargement, pointeur d'espace de travail) est à vérifier dans la fiche INMOS du T414/T800.
+  2. La version Helios de `ncmcfg` avec `-l 3`, si Helios tourne sur la B004 : elle utilise le lien du transputer, donc elle est correcte. Il faut la compiler sur la machine.
+  3. Relier directement le connecteur PCLink de la B004 à ConfigIn, sans le cavalier « Link » : déconseillé. Il faudrait tirer NotLink (b6) à la masse, et `boot_ncm` ne marcherait plus avec ce câblage.

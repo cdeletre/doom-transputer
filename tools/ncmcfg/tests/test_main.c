@@ -56,6 +56,10 @@ void t_journal_ecrit(void);
 void t_journal_16(void);
 void t_journal_rejoue(void);
 void t_journal_aller_retour(void);
+void t_journal_malforme(void);
+void t_journal_lignes_vides(void);
+void t_journal_mot_negatif_et_x(void);
+void t_journal_epuise(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -112,6 +116,10 @@ int main(void)
     RUN(t_journal_16);
     RUN(t_journal_rejoue);
     RUN(t_journal_aller_retour);
+    RUN(t_journal_malforme);
+    RUN(t_journal_lignes_vides);
+    RUN(t_journal_mot_negatif_et_x);
+    RUN(t_journal_epuise);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

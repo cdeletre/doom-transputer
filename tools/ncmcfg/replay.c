@@ -19,6 +19,7 @@ static long g_pos;      /* octets deja rendus dans l'evenement courant */
 static unsigned char *g_data;
 static long g_ndata;
 static int g_lastline;
+static char g_msg[64];
 
 static void seterr(char *err, int errlen, const char *fmt, int line)
 {
@@ -33,7 +34,12 @@ static void seterr(char *err, int errlen, const char *fmt, int line)
 static void diverge(void)
 {
     int line = g_cur < g_nev ? g_ev[g_cur].line : g_lastline + 1;
-    fprintf(stderr, "divergence avec le journal (ligne %d)\n", line);
+    sprintf(g_msg, "divergence avec le journal (ligne %d)", line);
+}
+
+const char *replay_error(void)
+{
+    return g_msg;
 }
 
 static int rp_out(ncm_link *l, const unsigned char *b, int n)
@@ -154,6 +160,7 @@ int replay_open(ncm_link *l, const char *path, char *err, int errlen)
     g_nev = g_cur = 0;
     g_pos = g_ndata = 0;
     g_lastline = 0;
+    g_msg[0] = '\0';
     if (!g_ev || !g_data) { fclose(f); seterr(err, errlen, "memoire insuffisante (%d)", nl); return -1; }
     while (fgets(line, (int)sizeof line, f)) {
         char *p;

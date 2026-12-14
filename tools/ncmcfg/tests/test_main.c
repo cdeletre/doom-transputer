@@ -39,6 +39,20 @@ void t_relay_liens(void);
 void t_relay_refus(void);
 void t_relay_stable(void);
 
+void t_tt_chaine(void);
+void t_tt_goto(void);
+void t_tt_coupe(void);
+void t_tt_entier(void);
+void t_tt_beep_term(void);
+void t_tt_effacements(void);
+void t_tt_inconnu(void);
+void t_tt_longueur_absurde(void);
+void t_tt_setpoll(void);
+void t_tt_inschar(void);
+void t_tt_crlf_defilement(void);
+void t_vs_long(void);
+void t_vs_find(void);
+
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
 
@@ -77,6 +91,19 @@ int main(void)
     RUN(t_relay_liens);
     RUN(t_relay_refus);
     RUN(t_relay_stable);
+    RUN(t_tt_chaine);
+    RUN(t_tt_goto);
+    RUN(t_tt_coupe);
+    RUN(t_tt_entier);
+    RUN(t_tt_beep_term);
+    RUN(t_tt_effacements);
+    RUN(t_tt_inconnu);
+    RUN(t_tt_longueur_absurde);
+    RUN(t_tt_setpoll);
+    RUN(t_tt_inschar);
+    RUN(t_tt_crlf_defilement);
+    RUN(t_vs_long);
+    RUN(t_vs_find);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

@@ -1,4 +1,4 @@
-/* Tests du mode interactif du faux NCM (menu, pages S, injections). */
+/* Tests du mode interactif du faux NCM (menu, pages S, injections). Licence MIT (voir LICENSE). */
 #include <string.h>
 #include <stdio.h>
 #include "test_main.h"

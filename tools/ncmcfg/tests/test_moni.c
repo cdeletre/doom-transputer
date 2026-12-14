@@ -1,4 +1,4 @@
-/* Tests de la boucle du moniteur (faux NCM, console simulee). */
+/* Tests de la boucle du moniteur (faux NCM, console simulee). Licence MIT (voir LICENSE). */
 #include <string.h>
 #include <stdio.h>
 #include "test_main.h"

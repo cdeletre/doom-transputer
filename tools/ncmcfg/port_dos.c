@@ -1,4 +1,4 @@
-/* Ports d'E/S sous DOS : inp/outp d'OpenWatcom. Licence MIT. */
+/* Ports d'E/S sous DOS : inp/outp d'OpenWatcom. Licence MIT (voir LICENSE). */
 #include <conio.h>
 #include "port.h"
 

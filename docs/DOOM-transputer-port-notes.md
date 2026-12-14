@@ -1936,3 +1936,4 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
   - l'ordre de numérotation des processeurs par `pa_c.d` [déduit du désassemblage] ;
   - (ajout) si les vraies pages `S` effacent l'écran (tag 0), et si `S` ou n'importe quelle touche les fait avancer ;
   - (ajout) le texte exact de l'écran du niveau reset.
+  - (ajout) après une sortie par `F10`, le menu du NCM répond-il à 13 (sinon le moniteur dira « pas de contact » et `-c` ne pourra pas fermer le mode) ?

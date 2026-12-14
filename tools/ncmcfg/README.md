@@ -9,10 +9,12 @@ Licence MIT (voir `LICENSE`).
 ## Options
 
 ```
-ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] [-j journal] [-h] [fichier.dsc]
+ncmcfg [-v] [-n] [-c] [-r sortie.dsc] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] [-j journal] [-h] [fichier.dsc]
   (sans fichier : moniteur interactif du NCM)
   -v      version du NCM seulement (aucune configuration)
-  -n      afficher le plan sans rien envoyer
+  -n      afficher le plan sans rien envoyer (demande un fichier .dsc)
+  -c      comparer la configuration du NCM au .dsc (lecture seule, voir plus bas)
+  -r f    relire la configuration du NCM et l'écrire en .dsc (voir plus bas)
   -u n    utilisateur 1..8 (1)
   -x      garder les liens exacts du fichier (sinon renumérotation pair/impair)
   -k      pas de remise à zéro (14)
@@ -28,7 +30,7 @@ ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] [-j journa
             du PC doit être relié directement à ConfigIn.
 ```
 
-Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 lien ou NCM (carte absente, pas de réponse, refus, version invalide).
+Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 lien ou NCM (carte absente, pas de réponse, refus, version invalide), 3 écarts trouvés par `-c`.
 
 Le fichier `.dsc` commence par deux lignes de commentaire ; les lignes vides avant elles ne comptent pas (8 des 10 fichiers de Duncan en ont une).
 
@@ -38,13 +40,15 @@ Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une versi
 
 `ncmcfg` sans fichier `.dsc` ouvre le moniteur du NCM (mot 13, comme `M` sous MTOOL) : l'écran du NCM, 80 × 25, est décodé puis recopié sur la console, et les touches sont transmises au NCM. Le menu du NCM s'affiche (`S` état des NCU, `U` processeurs, `X` canaux, `Q` quitter). `Q` rend le NCM à son état normal. **`F10`** quitte `ncmcfg` seul, sans `Q` : le NCM reste alors en mode interactif ; relancer `ncmcfg` puis taper `Q`. `Ctrl-C` fait de même.
 
+**Le moniteur n'a jamais été essayé sur un vrai NCM (livraison 2) ; pour les premiers essais, continuer à vérifier dans MTOOL (`M`, jamais `L` ; `S`, pages, `Q`).**
+
 Sous Helios, le moniteur n'existe pas (code 1).
 
 Sans contact au bout de 3 s : « pas de contact avec le NCM », code 2. Sous DOS, sur une B004 câblée pour `boot_ncm -l 3`, il faut le relais : `ncmcfg -l 3`, ou une fois pour toutes `SET NCMCFG=-l 3`.
 
 **Variable `NCMCFG`** : ses mots (séparés par des blancs ou des tabulations, 32 au plus, 255 caractères au plus) sont placés avant ceux de la ligne de commande, qui l'emportent. Un nom de fichier y est refusé. Vide ou faite de blancs, elle est ignorée.
 
-**`-j fichier`** : journal du trafic du lien, une ligne par mot envoyé (`ms > mot`) et par groupe d'octets reçus (`ms < octets`), vidé à chaque ligne : il survit à un blocage du PC.
+**`-j fichier`** : journal du trafic du lien, une ligne par mot envoyé (`ms > mot`) et par groupe d'octets reçus (`ms < octets`), complet après `Q`, `F10` ou `Ctrl-C` ; sous DOS il est validé sur le disque à chaque touche envoyée (fonction 68h du DOS), ailleurs il est seulement vidé à chaque ligne. Le fichier du journal ne peut être ni le `.dsc` ni la sortie `-r` (code 1).
 
 ## Les essais conseillés, dans l'ordre
 
@@ -105,8 +109,8 @@ make -C tools/ncmcfg win     # -> build/ncmcfg/ncmcfgw.exe
 
 `port_win.c` et `con_win.c` incluent `windows.h`, que `-za` refuse : ces deux fichiers sont compilés à part, sans `-za`. Le reste est en C89 strict.
 
-- **Windows NT, 2000, XP** : l'accès direct aux ports est interdit. Il faut `inpout32.dll` (fonctions `Inp32` et `Out32`), à placer à côté de `ncmcfgw.exe`, et probablement des droits d'administrateur pour son pilote. Sans elle, l'outil s'arrête avec « acces aux ports impossible sans inpout32.dll ».
-- **Windows 95, 98, Me** : accès direct aux ports (`inp`/`outp`), sans DLL ; `inpout32.dll` est utilisée si elle est présente.
+- **Windows NT, XP (2000 : déduit)** : l'accès direct aux ports est interdit. Il faut `inpout32.dll` (fonctions `Inp32` et `Out32`), à placer à côté de `ncmcfgw.exe`, et probablement des droits d'administrateur pour son pilote. Sans elle, l'outil s'arrête avec « acces aux ports impossible sans inpout32.dll ».
+- **Windows 98 (95 et Me : déduit)** : accès direct aux ports (`inp`/`outp`), sans DLL ; `inpout32.dll` est utilisée si elle est présente.
 - Même ligne de commande que sous DOS (`-b`, `-l`, `NCMCFG`). Le moniteur occupe les 25 premières lignes de la console ; `F10` le quitte.
 - **Jamais essayée** : cette version n'a été que compilée (PE32 console), sur le PC de développement sous Linux, sans machine Windows ni carte. À essayer par Duncan.
 
@@ -116,13 +120,13 @@ make -C tools/ncmcfg win     # -> build/ncmcfg/ncmcfgw.exe
 ncmcfg -c [-u n] [-x] [-t ms] [-j journal] fichier.dsc
 ```
 
-Compare la configuration commutée du NCM au plan du `.dsc` (mêmes `-u` et `-x` qu'à l'envoi), en lecture seule. Le pilote automatique n'envoie au NCM que 13 (ouverture du moniteur), `S` (pages d'état des NCU) et `Q` (retour à l'état normal) : rien ne modifie la configuration. `Ctrl-C` pendant la lecture interrompt (code 2) ; `Q` est envoyé avant de sortir. Le délai de lecture est `-t` (5000 ms par défaut). Sous Helios aussi, sans console. Incompatible avec `-n` ; sans fichier `.dsc`, l'aide s'affiche (code 1).
+Compare la configuration commutée du NCM au plan du `.dsc` (mêmes `-u` et `-x` qu'à l'envoi), en lecture seule. Le pilote automatique n'envoie au NCM que 13 (ouverture du moniteur), `S` (pages d'état des NCU) et `Q` (retour à l'état normal) : rien ne modifie la configuration. `Ctrl-C` : l'outil tente de quitter le moniteur du NCM (`Q`) ; sous DOS, le code de sortie n'est pas garanti. Le délai de lecture est `-t` (5000 ms par défaut). Sous Helios aussi, sans console. Incompatible avec `-n` ; sans fichier `.dsc`, l'aide s'affiche (code 1).
 
 Codes de sortie : 0 conforme au plan, 3 différences au niveau lien (paire absente, en trop, à sens unique ou en erreur), 2 erreur de lien, pas de réponse du NCM, page d'écran non reconnue (voir le journal `-j`) ou interruption, 1 fichier, plan ou options.
 
 Les lignes « attention : ... » concernent le niveau reset : l'attente y est déduite (manuel p. 52, à confirmer) et ces écarts ne changent pas le code de sortie.
 
-En secours, la vérification à la main sous MTOOL reste valable : `M` (jamais `L`), puis `S`, parcourir les pages, puis `Q`.
+**`-c` n'a jamais été essayé sur un vrai NCM (livraison 2) ; pour les premiers essais, continuer à vérifier dans MTOOL (`M`, jamais `L` ; `S`, pages, `Q`).** La vérification à la main sous MTOOL reste la référence : `M`, puis `S`, parcourir les pages, puis `Q`.
 
 ## Relire la configuration (-r)
 
@@ -138,12 +142,14 @@ Lit la configuration commutée du NCM par les écrans `S` du moniteur (lecture s
 - Avec un `.dsc` et `-c`, le fichier est écrit puis la configuration est comparée au plan (code de sortie de `-c`). Un `.dsc` sans `-c` est refusé (code 1) ; `-r` est incompatible avec `-n`.
 - La sortie est ouverte avant le lien (échec : code 1). Un fichier existant n'est remplacé qu'après une lecture réussie, et le `.dsc` lu par `-c` ne peut pas être la sortie (code 1). Si la lecture échoue, un fichier créé par `-r` est effacé et un fichier préexistant reste intact : jamais de `.dsc` tronqué. Mêmes codes de sortie 2 que `-c`. Sous Helios aussi.
 
+**`-r` n'a jamais été essayé sur un vrai NCM (livraison 2) ; pour les premiers essais, continuer à vérifier dans MTOOL (`M`, jamais `L` ; `S`, pages, `Q`).**
+
 ## Version Helios
 
 À compiler sur la machine, avec le compilateur C d'Helios :
 
 ```
-c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c relay.c vscr.c tt.c journal.c intr.c verif.c link_hel.c
+c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c relay.c vscr.c tt.c journal.c intr.c verif.c path.c link_hel.c
 ```
 
 La couche Helios (`link_hel.c`) suit le listing 13 du *Helios Application Guide* (p. 70-72, notes §18.7) : `LinkData`, puis `Configure` en `Link_Mode_Dumb` si besoin, puis `LinkIn` / `LinkOut` avec délai (en microsecondes). Elle refuse un lien qui porte le réseau Helios. À la fin, le lien reste en mode dumb (il est relié à ConfigIn).
@@ -166,9 +172,9 @@ dsc2rm [-h nom:lien] [-o options] [-t gabarit.rm] fichier.dsc sortie.rm
 
 Lien avec `tools/helios-rm/b008mc2.rm` : cette carte est celle d'un essai de `pa_c.d` depuis une B008. Pour la générer, remplacer dans `b008mc2.rm` les lignes intérieures `Reset`, `Configure` et `processor 01` à `04` (le bloc `\t{` ... `\t}` qui suit `processor IO`) par une seule ligne `#NCMCFG`, et passer ce fichier avec `-t`. Le bloc produit pour le `.dsc` à 4 nœuds est celui de `b008mc2.rm`, aux lignes de commentaire près (avec `-o "debug inmos MC2/32-2"` pour la ligne `Configure` de cette carte).
 
-Exécutables : `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows), dans `build/ncmcfg/` (`make dos`, `make win`). Ils ont été construits mais jamais lancés, ni sous DOS ni sous Windows. Le gabarit est lu en deux passes, sans tampon ni limite de taille ; tout est vérifié avant d'ouvrir la sortie, donc un échec ne touche pas à une carte existante.
+Exécutables : `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows), dans `build/ncmcfg/` (`make dos`, `make win`). Ils ont été construits mais jamais lancés, ni sous DOS ni sous Windows. Le gabarit est lu en deux passes, sans tampon ni limite de taille ; tout est vérifié avant d'ouvrir la sortie, donc un échec de validation ne touche pas à une carte existante. La sortie ne peut être ni le gabarit ni le `.dsc` (code 1) ; un fichier de sortie préexistant n'est jamais effacé par `dsc2rm` (seul un fichier qu'il a créé l'est, après un échec d'écriture).
 
-Sous Helios : `c -o dsc2rm dsc2rm.c rm.c dsc.c`.
+Sous Helios : `c -o dsc2rm dsc2rm.c rm.c dsc.c path.c`.
 
 ## Tests sur PC
 
@@ -182,7 +188,8 @@ make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exes DO
 - **GDS-II et processeurs spéciaux** (1100-1800) : la table de la p. 128 est en désaccord avec notes §17.3. On suit §18.5.
 - **Code 22** du protocole : non utilisé ; seul le code 17 réserve les processeurs.
 - Valeur de retour de `LinkIn` / `LinkOut` (0 = réussite) : déduite du listing 13, à confirmer sous Helios.
-- Relais (`-l`) : jamais essayé sur un vrai transputer. L'émulateur suit la convention de démarrage publiée par INMOS, mais pas le détail du matériel des liens.
+- Relais (`-l 3`) : confirmé par Duncan le 2026-12-14 sur sa B004 (notes §18.16). Les liens 1 et 2 n'ont pas été essayés ; l'émulateur de `tests/test_relay.c` suit la convention de démarrage publiée par INMOS, mais pas le détail du matériel des liens.
+- Moniteur, `-c` et `-r` (livraison 2) : jamais essayés sur un vrai NCM. À régler sur le premier journal de Duncan (notes §18.19) : le format exact des écrans `S` (en-têtes, légende, `Hit any key`), le texte de l'écran du niveau reset, la touche qui passe à la page suivante, et si le menu du NCM répond à 13 après une sortie par `F10` (sinon le moniteur dira « pas de contact » et `-c` ne pourra pas fermer le mode).
 - Bits 1-7 des registres d'état du C012 : non documentés ; la détection « carte absente » suppose qu'ils lisent 0 sur une vraie carte.
 - Sous Helios, délai et erreur de `LinkIn` ne se distinguent pas : en cas de « pas de reponse » douteux, réessayer avec un `-t` plus grand.
 

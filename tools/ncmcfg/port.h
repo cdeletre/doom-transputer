@@ -1,4 +1,4 @@
-/* Acces aux ports d'E/S (DOS : inp/outp ; Windows : pilote). Licence MIT. */
+/* Acces aux ports d'E/S (DOS : inp/outp ; Windows : pilote). Licence MIT (voir LICENSE). */
 #ifndef NCMCFG_PORT_H
 #define NCMCFG_PORT_H
 /* 0 ; -1 avec message sur stderr */

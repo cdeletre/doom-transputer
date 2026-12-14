@@ -3,6 +3,9 @@
  * Licence MIT (voir LICENSE). */
 #include <stdio.h>
 #include <time.h>
+#ifdef __DOS__
+#include <dos.h>
+#endif
 #include "journal.h"
 
 #define JN_LINE 16
@@ -12,6 +15,22 @@ static FILE *g_fp;
 static clock_t g_t0;
 static unsigned char g_pend[JN_LINE];
 static int g_npend;
+
+/* Apres un envoi : fflush, puis sous DOS validation du fichier sur le disque
+ * (int 21h AH=68h, BX = handle) : la taille du fichier n'est ecrite dans le
+ * repertoire qu'a la fermeture ou a la validation. */
+static void jn_sync(void)
+{
+    fflush(g_fp);
+#ifdef __DOS__
+    {
+        union REGS r;
+        r.h.ah = 0x68;
+        r.x.bx = (unsigned)fileno(g_fp);
+        intdos(&r, &r);
+    }
+#endif
+}
 
 static long now_ms(void)
 {
@@ -57,7 +76,7 @@ static int jn_out(ncm_link *l, const unsigned char *b, int n)
             for (i = 0; i < n; i++) fprintf(g_fp, " %02X", (unsigned)b[i]);
             fputc('\n', g_fp);
         }
-        fflush(g_fp);
+        jn_sync();
     }
     return g_inner->out(g_inner, b, n);
 }

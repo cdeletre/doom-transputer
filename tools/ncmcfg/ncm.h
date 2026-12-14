@@ -17,6 +17,8 @@ typedef struct { int ncu, a, b; } ncm_conn;
 int ncm_open(ncm_link *l, long timeout_ms, long *major, long *minor);
 /* ! 99 ? 0 */
 int ncm_close(ncm_link *l);
+/* Envoie un mot de 32 bits : NCM_OK ou NCM_EIO. */
+int ncm_send_word(ncm_link *l, long v);
 /* ! 14 ? ack */
 int ncm_reset_all(ncm_link *l);
 /* ! 11 ? ack, NCU, (a, b, NCU suivant)..., dernier suivant = -1 ; n == 0 : rien */

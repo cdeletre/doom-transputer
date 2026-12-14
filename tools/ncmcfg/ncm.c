@@ -7,7 +7,7 @@
 static long g_timeout = 5000L;  /* ms ; defaut 5 s (choix de conception) */
 
 /* Serialise un mot de 32 bits, petit-boutiste, sans hypothese sur sizeof(long). */
-static int put_word(ncm_link *l, long v)
+int ncm_send_word(ncm_link *l, long v)
 {
     unsigned char b[4];
     unsigned long u = (unsigned long)v;  /* modulo 2^N : complement a deux */
@@ -37,7 +37,7 @@ static int get_word(ncm_link *l, long *v)
 /* Envoie un code de commande et lit l'ack ; NCM_ENACK si ack < 0. */
 static int command(ncm_link *l, long code, long *ack)
 {
-    int rc = put_word(l, code);
+    int rc = ncm_send_word(l, code);
     if (rc != NCM_OK) return rc;
     rc = get_word(l, ack);
     if (rc != NCM_OK) return rc;
@@ -49,7 +49,7 @@ int ncm_open(ncm_link *l, long timeout_ms, long *major, long *minor)
     long x, y;
     int rc;
     g_timeout = timeout_ms;
-    rc = put_word(l, (long)NCM_MAGIC);
+    rc = ncm_send_word(l, (long)NCM_MAGIC);
     if (rc != NCM_OK) return rc;
     rc = get_word(l, &x);
     if (rc != NCM_OK) return rc;
@@ -81,12 +81,12 @@ int ncm_connect(ncm_link *l, const ncm_conn *c, int n)
     if (n <= 0) return NCM_OK;
     rc = command(l, 11L, &ack);
     if (rc != NCM_OK) return rc;
-    rc = put_word(l, (long)c[0].ncu);
+    rc = ncm_send_word(l, (long)c[0].ncu);
     for (i = 0; rc == NCM_OK && i < n; i++) {
-        rc = put_word(l, (long)c[i].a);
-        if (rc == NCM_OK) rc = put_word(l, (long)c[i].b);
+        rc = ncm_send_word(l, (long)c[i].a);
+        if (rc == NCM_OK) rc = ncm_send_word(l, (long)c[i].b);
         if (rc == NCM_OK)
-            rc = put_word(l, i + 1 < n ? (long)c[i + 1].ncu : -1L);
+            rc = ncm_send_word(l, i + 1 < n ? (long)c[i + 1].ncu : -1L);
     }
     return rc;
 }
@@ -96,8 +96,8 @@ int ncm_alloc(ncm_link *l, const int *procs, int n)
     long ack;
     int i, rc = command(l, 17L, &ack);
     for (i = 0; rc == NCM_OK && i < n; i++)
-        rc = put_word(l, (long)procs[i]);
-    if (rc == NCM_OK) rc = put_word(l, -1L);
+        rc = ncm_send_word(l, (long)procs[i]);
+    if (rc == NCM_OK) rc = ncm_send_word(l, -1L);
     return rc;
 }
 

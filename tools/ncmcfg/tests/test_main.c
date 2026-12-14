@@ -5,6 +5,12 @@
 int t_checks = 0;
 int t_fails = 0;
 
+void t_moni_q(void);
+void t_moni_pages(void);
+void t_moni_f10(void);
+void t_moni_ctrl_c(void);
+void t_moni_filtre(void);
+void t_moni_muet(void);
 void t_dsc_pipe3(void);
 void t_dsc_special(void);
 void t_dsc_crlf(void);
@@ -132,6 +138,12 @@ int main(void)
     RUN(t_fake_autre_touche);
     RUN(t_fake_injections);
     RUN(t_fake_touches);
+    RUN(t_moni_q);
+    RUN(t_moni_pages);
+    RUN(t_moni_f10);
+    RUN(t_moni_ctrl_c);
+    RUN(t_moni_filtre);
+    RUN(t_moni_muet);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

@@ -229,20 +229,42 @@ static int read_screens(ncm_link *lk, long timeout)
     }
 }
 
-/* Ecrit le .dsc relu (-r) et ferme la sortie ; 0, ou 2 (fichier efface). */
-static int finish_dsc(FILE *o, int rcread)
+static int g_rexisted = 0;             /* la sortie -r existait avant */
+
+/* Avant le lien : la sortie est-elle ecrivable ? Sans la tronquer. */
+static int prepare_out(void)
+{
+    FILE *t = fopen(g_rpath, "r");
+    if (t != NULL) { g_rexisted = 1; fclose(t); }
+    t = fopen(g_rpath, "a");
+    if (t == NULL) {
+        fprintf(stderr, "ncmcfg : %s impossible a creer\n", g_rpath);
+        return -1;
+    }
+    fclose(t);
+    return 0;
+}
+
+static void drop_out(void)
+{
+    if (!g_rexisted) remove(g_rpath);  /* un fichier ancien reste intact */
+}
+
+/* Apres la lecture : ecrit le .dsc relu (-r) ; 0, ou rcread, ou 2. */
+static int finish_dsc(int rcread)
 {
     int un = 0, rc = 0;
-    if (rcread == 0) {
-        if (vf_write_dsc(o, &g_vf, &un) != 0) rc = 2;
-    } else {
-        rc = rcread;
+    FILE *o;
+    if (rcread != 0) {
+        drop_out();
+        return rcread;
     }
-    if (fclose(o) != 0 && rc == 0) rc = 2;
+    o = fopen(g_rpath, "w");
+    if (o == NULL || vf_write_dsc(o, &g_vf, &un) != 0) rc = 2;
+    if (o != NULL && fclose(o) != 0) rc = 2;
     if (rc != 0) {
-        remove(g_rpath);               /* jamais de .dsc tronque */
-        if (rcread == 0)
-            fprintf(stderr, "ncmcfg : ecriture de %s impossible\n", g_rpath);
+        drop_out();
+        fprintf(stderr, "ncmcfg : ecriture de %s impossible\n", g_rpath);
         return rc;
     }
     if (un > 0)
@@ -468,6 +490,10 @@ static int run_main(int argc, char **argv, int nenv)
             fprintf(stderr, "ncmcfg : -r et -n incompatibles\n");
             return 1;
         }
+        if (file != NULL && strcmp(file, g_rpath) == 0) {
+            fprintf(stderr, "ncmcfg : -r et le .dsc lu sont le meme fichier\n");
+            return 1;
+        }
         if (file != NULL && !check) {
             fprintf(stderr, "ncmcfg : avec -r, un .dsc n'est permis qu'avec -c\n");
             return 1;
@@ -512,17 +538,12 @@ static int run_main(int argc, char **argv, int nenv)
     }
 #endif
     if (file == NULL && g_rpath != NULL) {      /* -r seul */
-        FILE *o = fopen(g_rpath, "w");
-        if (o == NULL) {
-            fprintf(stderr, "ncmcfg : %s impossible a creer\n", g_rpath);
-            return 1;
-        }
+        if (prepare_out() != 0) return 1;
         if (open_link(&lk, mute, nack) != 0) {
-            fclose(o);
-            remove(g_rpath);
+            drop_out();
             return 2;
         }
-        rc = finish_dsc(o, read_screens(&lk, timeout));
+        rc = finish_dsc(read_screens(&lk, timeout));
         if (rc == 0 && !quiet) printf("configuration ecrite dans %s\n", g_rpath);
         return rc;
     }
@@ -548,20 +569,13 @@ static int run_main(int argc, char **argv, int nenv)
     }
     if (check) {
         vf_diff d;
-        FILE *o = NULL;
-        if (g_rpath != NULL) {
-            o = fopen(g_rpath, "w");
-            if (o == NULL) {
-                fprintf(stderr, "ncmcfg : %s impossible a creer\n", g_rpath);
-                return 1;
-            }
-        }
+        if (g_rpath != NULL && prepare_out() != 0) return 1;
         if (open_link(&lk, mute, nack) != 0) {
-            if (o != NULL) { fclose(o); remove(g_rpath); }
+            if (g_rpath != NULL) drop_out();
             return 2;
         }
         rc = read_screens(&lk, timeout);
-        if (o != NULL && (rc = finish_dsc(o, rc)) != 0) return rc;
+        if (g_rpath != NULL) rc = finish_dsc(rc);
         if (rc != 0) return rc;
         return vf_compare(stdout, &g_vf, &plan, &d) > 0 ? 3 : 0;
     }

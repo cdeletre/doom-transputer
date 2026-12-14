@@ -98,7 +98,15 @@ run t_main_r_refus 1 'impossible a creer' -r /nonexistent/x/y -P $D/pipe3.dsc
 run t_main_rc 0 'conforme au plan' -r $T.r -c -P $D/pipe3.dsc $D/pipe3.dsc
 run t_main_rc_ecart 3 'absente' -r $T.r -c -P $D/pipe3.dsc $D/special.dsc
 run t_main_r_page 2 'non reconnue' -r $T.r -E page -P $D/pipe3.dsc
-[ ! -e $T.r ] && ok t_main_r_efface || ko t_main_r_efface
 rm -f $T.r
+run t_main_r_efface_lien 2 'pas de reponse' -r $T.r -F -P $D/pipe3.dsc
+[ ! -e $T.r ] && ok t_main_r_efface || ko t_main_r_efface
+cp $D/pipe3.dsc $T.c
+run t_main_r_meme 1 'meme fichier' -c -P $D/pipe3.dsc -r $T.c $T.c
+cmp -s $D/pipe3.dsc $T.c && ok t_main_r_meme_intact || ko t_main_r_meme_intact
+printf 'contenu\n' > $T.r
+run t_main_r_garde 2 'pas de reponse' -r $T.r -F -P $D/pipe3.dsc
+[ "$(cat $T.r)" = contenu ] && ok t_main_r_garde_intact || ko t_main_r_garde_intact
+rm -f $T.r $T.c
 [ $fails = 0 ] || { echo "test_main.sh : $fails echec(s)"; exit 1; }
 echo "test_main.sh : OK"

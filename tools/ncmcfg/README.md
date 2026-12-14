@@ -136,7 +136,7 @@ Lit la configuration commutée du NCM par les écrans `S` du moniteur (lecture s
 - Seules les paires `<>` du niveau lien sont écrites. Une entrée utilisateur devient `PROCESSOR 0 10000`, lien 0 ; pour un utilisateur autre que 1, un commentaire indique le `-u` à employer au rejeu.
 - Ce qui ne se traduit pas (canal inconnu, paire à sens unique `->`, paire en erreur `==`, deuxième utilisateur) devient une ligne de commentaire `-- NCU ... non traduite`, et `ncmcfg` le signale sur `stderr` avec le nombre de paires. Les lignes `--` sont ignorées à la lecture (manuel NCM p. 115) ; les deux premières lignes non vides d'un `.dsc` restent des commentaires quoi qu'elles contiennent.
 - Avec un `.dsc` et `-c`, le fichier est écrit puis la configuration est comparée au plan (code de sortie de `-c`). Un `.dsc` sans `-c` est refusé (code 1) ; `-r` est incompatible avec `-n`.
-- La sortie est ouverte avant le lien (échec : code 1). Si la lecture échoue, le fichier est effacé : jamais de `.dsc` tronqué. Mêmes codes de sortie 2 que `-c`. Sous Helios aussi.
+- La sortie est ouverte avant le lien (échec : code 1). Un fichier existant n'est remplacé qu'après une lecture réussie, et le `.dsc` lu par `-c` ne peut pas être la sortie (code 1). Si la lecture échoue, un fichier créé par `-r` est effacé et un fichier préexistant reste intact : jamais de `.dsc` tronqué. Mêmes codes de sortie 2 que `-c`. Sous Helios aussi.
 
 ## Version Helios
 

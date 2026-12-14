@@ -1899,3 +1899,22 @@ Le manuel NCM (p. 71) dit que le mode interactif parle le « protocole du serveu
 - Côté clavier, d'après la note technique 28 d'INMOS (§2.1), les touches de fonction du TDS sont des entiers ≥ 200. Leur table n'a pas été trouvée.
 - Copie du guide : `~/ref/manuels/inmos-tds-276-02-otdsug2.pdf` (hors dépôt).
 - Usage : moniteur interactif de `ncmcfg` 2, voir `docs/superpowers/specs/2026-12-14-ncmcfg-moniteur-design.md`.
+
+### 18.18 `ncmcfg` 2 : livraison 1, moniteur et version Windows (2026-12-14)
+
+Première livraison de `ncmcfg` 2 à Duncan. Le moniteur interactif du NCM est écrit et testé contre un faux NCM ; jamais encore contre le vrai.
+
+- **Fichiers livrés :**
+  - `build/ncmcfg/ncmcfg.exe` : DOS 16 bits ;
+  - `build/ncmcfg/ncmcfgw.exe` : console Windows 32 bits (nouvelle) ;
+  - `tools/ncmcfg/README.md`, livré sous le nom `ncmcfg-README.md`. `ncmcfg-1.0.exe` reste à côté.
+- **À essayer par Duncan (DOS)**, après `boot_ncm` :
+  1. `SET NCMCFG=-l 3` (une fois pour toutes, B004 câblée pour `boot_ncm -l 3`) ;
+  2. `ncmcfg -j s.txt` : le moniteur s'ouvre et affiche le menu du NCM ;
+  3. `S`, puis les pages une à une ;
+  4. `Q` pour rendre le NCM à son état normal (`F10` quitte `ncmcfg` seul) ;
+  5. renvoyer `s.txt` : le journal contient l'écran du NCM octet par octet, ce qui permet de régler le décodeur (§18.17) sur un vrai écran.
+- **Windows : jamais essayé.** `ncmcfgw.exe` n'a été que compilé (OpenWatcom `wcl386 -bt=nt`, PE32 console), sans machine Windows ni carte.
+  - Sous NT, 2000 et XP, il faut `inpout32.dll` à côté de l'exécutable : sans elle, l'outil s'arrête avec un message qui le dit.
+  - Sous 98 et Me, accès direct aux ports, sans DLL.
+  - `windows.h` ne passe pas sous `-za` (champs de bits) : `port_win.c` et `con_win.c` sont compilés à part, sans `-za`.

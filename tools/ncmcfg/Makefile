@@ -5,10 +5,10 @@ CC     ?= cc
 CFLAGS ?= -std=c89 -pedantic -Wall -Wextra -Werror -O2
 OUT    := build
 
-CORE   := dsc.c chan.c route.c ncm.c plan.c relay.c vscr.c tt.c journal.c intr.c
+CORE   := dsc.c chan.c route.c ncm.c plan.c relay.c vscr.c tt.c journal.c intr.c verif.c
 SIM    := link_sim.c fakencm.c replay.c con_sim.c
 MONI   := moni.c
-TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c tests/test_ncm.c tests/test_relay.c tests/test_tt.c tests/test_journal.c tests/test_fakemoni.c tests/test_moni.c
+TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c tests/test_ncm.c tests/test_relay.c tests/test_tt.c tests/test_journal.c tests/test_fakemoni.c tests/test_moni.c tests/test_verif.c
 
 # OpenWatcom v2 (hors depot) pour l'executable DOS 16 bits.
 WATCOM ?= $(HOME)/opt/openwatcom
@@ -22,11 +22,11 @@ WINSRC := $(WINC89) port_win.c con_win.c
 
 all: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 
-$(OUT)/ncmcfg_sim: main.c $(CORE) $(MONI) $(SIM) dsc.h chan.h route.h ncmlink.h ncm.h fakencm.h plan.h relay.h journal.h replay.h intr.h con.h moni.h vscr.h tt.h
+$(OUT)/ncmcfg_sim: main.c $(CORE) $(MONI) $(SIM) dsc.h chan.h route.h ncmlink.h ncm.h fakencm.h plan.h relay.h journal.h replay.h intr.h con.h moni.h vscr.h tt.h verif.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -DNCMCFG_SIM -o $@ main.c $(CORE) $(MONI) $(SIM)
 
-$(OUT)/test_ncmcfg: $(CORE) $(MONI) $(SIM) $(TESTS) dsc.h chan.h route.h ncmlink.h ncm.h fakencm.h plan.h relay.h vscr.h tt.h journal.h replay.h intr.h con.h moni.h vscr.h tt.h tests/test_main.h
+$(OUT)/test_ncmcfg: $(CORE) $(MONI) $(SIM) $(TESTS) dsc.h chan.h route.h ncmlink.h ncm.h fakencm.h plan.h relay.h vscr.h tt.h journal.h replay.h intr.h con.h moni.h vscr.h tt.h verif.h tests/test_main.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $(CORE) $(MONI) $(SIM) $(TESTS)
 

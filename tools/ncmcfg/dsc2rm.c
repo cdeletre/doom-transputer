@@ -6,6 +6,7 @@
 #include <string.h>
 #include "dsc.h"
 #include "rm.h"
+#include "path.h"
 
 static int usage(void)
 {
@@ -33,7 +34,7 @@ int main(int argc, char **argv)
     static char root[16] = "00";
     const char *opts = "inmos MC2/32-2", *tname = NULL;
     const char *files[2];
-    int nf = 0, rootlink = 3, i, r;
+    int nf = 0, rootlink = 3, i, r, existed = 0;
     char err[200];
     FILE *fi, *fo, *ft = NULL;
 
@@ -90,6 +91,14 @@ int main(int argc, char **argv)
         }
     }
     if (nf != 2) return usage();
+    if (tname != NULL && path_same(files[1], tname)) {
+        fprintf(stderr, "dsc2rm : la sortie ne doit pas etre %s\n", tname);
+        return 1;
+    }
+    if (path_same(files[1], files[0])) {
+        fprintf(stderr, "dsc2rm : la sortie ne doit pas etre %s\n", files[0]);
+        return 1;
+    }
 
     fi = fopen(files[0], "r");
     if (fi == NULL) {
@@ -120,6 +129,8 @@ int main(int argc, char **argv)
         if (ft != NULL) fclose(ft);
         return 1;
     }
+    fo = fopen(files[1], "rb");
+    if (fo != NULL) { existed = 1; fclose(fo); }
     fo = fopen(files[1], "wb");
     if (fo == NULL) {
         fprintf(stderr, "dsc2rm : impossible de creer %s\n", files[1]);
@@ -135,7 +146,7 @@ int main(int argc, char **argv)
     }
     if (r != 0) {
         fprintf(stderr, "dsc2rm : %s\n", err);
-        remove(files[1]);
+        if (!existed) remove(files[1]);   /* un fichier ancien reste */
         return 1;
     }
     return 0;

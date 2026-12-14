@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tests du programme dsc2rm. Usage : test_dsc2rm.sh binaire
+# Tests du programme dsc2rm. Licence MIT (voir LICENSE).
+# Usage : test_dsc2rm.sh binaire
 B=${1:-build/dsc2rm}
 D=$(dirname "$0")/data
 T=${TMPDIR:-/tmp}/dsc2rm_t.$$
@@ -56,6 +57,19 @@ cmp -s $T.rm $T.ref && ok t_d2r_echec_lien0_intact || ko t_d2r_echec_lien0_intac
 printf '# a\n# b\nPROCESSOR 0 10000\nPROCESSOR 1 0\n' > $T.d
 run t_d2r_sans_hote 1 "aucune liaison" $T.d $T.rm
 cmp -s $T.rm $T.ref && ok t_d2r_sans_hote_intact || ko t_d2r_sans_hote_intact
+# la sortie ne doit etre ni le gabarit ni le .dsc
+printf 'network /X {\r\n\tprocessor 00\t{ ~IO, , , ~01; }\r\n#NCMCFG\r\n}\r\n' > $T.t
+cp $T.t $T.ref
+run t_d2r_meme_gabarit 1 'la sortie ne doit pas etre' -t $T.t $D/pipe3.dsc $T.t
+cmp -s $T.t $T.ref && ok t_d2r_meme_gabarit_intact || ko t_d2r_meme_gabarit_intact
+cp $D/pipe3.dsc $T.d; cp $D/pipe3.dsc $T.ref
+run t_d2r_meme_entree 1 'la sortie ne doit pas etre' $T.d $T.d
+cmp -s $T.d $T.ref && ok t_d2r_meme_entree_intact || ko t_d2r_meme_entree_intact
+# un echec tardif ne supprime pas une sortie existante
+printf 'a\r\n#NCMCFG\r\n#NCMCFG\r\n' > $T.t
+printf 'ancienne carte\r\n' > $T.rm; cp $T.rm $T.ref
+run t_d2r_echec_existant 1 'une seule ligne' -t $T.t $D/pipe3.dsc $T.rm
+cmp -s $T.rm $T.ref && ok t_d2r_echec_existant_intact || ko t_d2r_echec_existant_intact
 rm -f $T.t $T.rm $T.ref $T.d
 if [ $fails = 0 ]; then echo "dsc2rm : OK"; exit 0; fi
 echo "dsc2rm : $fails echec(s)"; exit 1

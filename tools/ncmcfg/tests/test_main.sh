@@ -107,6 +107,17 @@ cmp -s $D/pipe3.dsc $T.c && ok t_main_r_meme_intact || ko t_main_r_meme_intact
 printf 'contenu\n' > $T.r
 run t_main_r_garde 2 'pas de reponse' -r $T.r -F -P $D/pipe3.dsc
 [ "$(cat $T.r)" = contenu ] && ok t_main_r_garde_intact || ko t_main_r_garde_intact
+run t_main_n_sans_fichier 1 'usage' -n
+out=$(NCMCFG=-j "$B" $D/pipe3.dsc 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q 'sans valeur'; then ok t_main_env_sans_valeur_j; else ko "t_main_env_sans_valeur_j (code $rc) : $out"; fi
+cp $D/pipe3.dsc $T.c
+out=$(NCMCFG=-r "$B" $T.c 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q 'sans valeur'; then ok t_main_env_sans_valeur_r; else ko "t_main_env_sans_valeur_r (code $rc) : $out"; fi
+cmp -s $D/pipe3.dsc $T.c && ok t_main_env_sans_valeur_r_intact || ko t_main_env_sans_valeur_r_intact
+run t_main_j_meme_dsc 1 'meme fichier' -j $T.c -c -P $D/pipe3.dsc $T.c
+cmp -s $D/pipe3.dsc $T.c && ok t_main_j_meme_dsc_intact || ko t_main_j_meme_dsc_intact
+run t_main_j_meme_r 1 'meme fichier' -j $T.c -r $T.c -P $D/pipe3.dsc
+cmp -s $D/pipe3.dsc $T.c && ok t_main_j_meme_r_intact || ko t_main_j_meme_r_intact
 rm -f $T.r $T.c
 [ $fails = 0 ] || { echo "test_main.sh : $fails echec(s)"; exit 1; }
 echo "test_main.sh : OK"

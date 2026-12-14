@@ -1,5 +1,5 @@
 # Topologie de test avec deux processeurs logiques speciaux (1200, 1300)
-# ecrite pour ncmcfg, distincte des fichiers de l ami
+# ecrite pour ncmcfg, distincte des fichiers de Duncan
 PROCESSOR 0 10000
 PROCESSOR 1 0
 PROCESSOR 2 1

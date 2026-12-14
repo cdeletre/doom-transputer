@@ -1,6 +1,7 @@
 /* ncmcfg : configure le reseau d'un MultiCluster-2 par le NCM 3.0 a partir
  * d'un .dsc Parsytec. Licence MIT (voir LICENSE).
- * Codes de sortie : 0 ok, 1 fichier/plan/options, 2 NCM. */
+ * Codes de sortie : 0 ok, 1 fichier/plan/options, 2 NCM,
+ * 3 ecarts trouves par -c. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@
 #include "vscr.h"
 #include "verif.h"
 #include "intr.h"
+#include "path.h"
 #ifndef __TRAN
 #include "con.h"
 #include "moni.h"
@@ -341,6 +343,17 @@ static int run_main(int argc, char **argv, int nenv)
 #define plan g_plan
 #define err g_err
 
+    /* La valeur d'une option : mot suivant. Une option qui termine NCMCFG
+     * ne doit pas prendre le premier mot de la ligne de commande. */
+#define NEEDVAL(opt) \
+    do { \
+        if (i < nenv && i + 1 >= nenv) { \
+            fprintf(stderr, "ncmcfg : NCMCFG : %s sans valeur\n", opt); \
+            return 1; \
+        } \
+        if (++i >= argc) { usage(); return 1; } \
+    } while (0)
+
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (a[0] == '-' && a[1] != '\0' && a[2] == '\0') {
@@ -350,14 +363,14 @@ static int run_main(int argc, char **argv, int nenv)
                 usage_to(stdout);
                 return 0;
             case 'j':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 g_jpath = argv[i];
                 break;
             case 'v': verOnly = 1; break;
             case 'n': plan_only = 1; break;
             case 'c': check = 1; break;
             case 'r':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 g_rpath = argv[i];
                 break;
             case 'x': exact = 1; break;
@@ -366,20 +379,20 @@ static int run_main(int argc, char **argv, int nenv)
 #ifdef NCMCFG_SIM
             case 'F': mute = 1; break;
             case 'K':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 g_keys = argv[i];
                 break;
             case 'D': g_dump = 1; break;
             case 'P':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 g_seedpath = argv[i];
                 break;
             case 'J':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 g_replay = argv[i];
                 break;
             case 'E':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 if (strcmp(argv[i], "sens") == 0) g_inject = FAKE_INJ_SENS;
                 else if (strcmp(argv[i], "erreur") == 0) g_inject = FAKE_INJ_ERREUR;
                 else if (strcmp(argv[i], "reset") == 0) g_inject = FAKE_INJ_RESET;
@@ -393,7 +406,7 @@ static int run_main(int argc, char **argv, int nenv)
             case 'V':
                 {
                     char *end;
-                    if (++i >= argc) { usage(); return 1; }
+                    NEEDVAL(a);
                     g_vmaj = strtol(argv[i], &end, 10);
                     if (*end != '.') { usage(); return 1; }
                     g_vmin = strtol(end + 1, &end, 10);
@@ -401,7 +414,7 @@ static int run_main(int argc, char **argv, int nenv)
                 }
                 break;
             case 'N':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 if (num(argv[i], 1, 1000, &v) != 0) {
                     fprintf(stderr, "ncmcfg : code invalide pour -N\n");
                     return 1;
@@ -411,7 +424,7 @@ static int run_main(int argc, char **argv, int nenv)
 #endif
 #if defined(__TRAN) && !defined(NCMCFG_SIM)
             case 'l':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 if (num(argv[i], 0, 3, &v) != 0) {
                     fprintf(stderr, "ncmcfg : lien hors de 0..3\n");
                     return 1;
@@ -421,7 +434,7 @@ static int run_main(int argc, char **argv, int nenv)
 #endif
 #if (defined(__DOS__) || defined(__NT__)) && !defined(NCMCFG_SIM) && !defined(__TRAN)
             case 'l':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 if (num(argv[i], 1, 3, &v) != 0) {
                     fprintf(stderr, "ncmcfg : lien hors de 1..3 (le lien 0 "
                             "est relie au PC)\n");
@@ -430,7 +443,7 @@ static int run_main(int argc, char **argv, int nenv)
                 g_relay = (int)v;
                 break;
             case 'b':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 {
                     char *end;
                     unsigned long b = strtoul(argv[i], &end, 0);
@@ -443,7 +456,7 @@ static int run_main(int argc, char **argv, int nenv)
                 break;
 #endif
             case 'u':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 if (num(argv[i], 1, 8, &v) != 0) {
                     fprintf(stderr, "ncmcfg : utilisateur hors de 1..8\n");
                     return 1;
@@ -451,7 +464,7 @@ static int run_main(int argc, char **argv, int nenv)
                 user = (int)v;
                 break;
             case 't':
-                if (++i >= argc) { usage(); return 1; }
+                NEEDVAL(a);
                 if (num(argv[i], 1, 2000000000L, &timeout) != 0) {
                     fprintf(stderr, "ncmcfg : delai invalide (> 0 attendu)\n");
                     return 1;
@@ -490,12 +503,24 @@ static int run_main(int argc, char **argv, int nenv)
             fprintf(stderr, "ncmcfg : -r et -n incompatibles\n");
             return 1;
         }
-        if (file != NULL && strcmp(file, g_rpath) == 0) {
+        if (file != NULL && path_same(file, g_rpath)) {
             fprintf(stderr, "ncmcfg : -r et le .dsc lu sont le meme fichier\n");
             return 1;
         }
         if (file != NULL && !check) {
             fprintf(stderr, "ncmcfg : avec -r, un .dsc n'est permis qu'avec -c\n");
+            return 1;
+        }
+    }
+
+    if (!verOnly && plan_only && file == NULL) { usage(); return 1; }
+
+    if (g_jpath != NULL) {
+        const char *same = NULL;
+        if (file != NULL && path_same(g_jpath, file)) same = file;
+        else if (g_rpath != NULL && path_same(g_jpath, g_rpath)) same = g_rpath;
+        if (same != NULL) {
+            fprintf(stderr, "ncmcfg : -j et %s sont le meme fichier\n", same);
             return 1;
         }
     }

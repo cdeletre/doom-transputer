@@ -106,6 +106,12 @@ int vf_parse_page(const vscr *v, vf_state *s)
     rs = findci(row, "reset");
     if (lk < 0 && rs < 0) return VF_EPAGE;
     level = (lk >= 0 && (rs < 0 || lk < rs)) ? 0 : 1;
+    for (y = 0; y < s->nncu_pages && s->ncu_pages[y] != ncu; y++)
+        ;
+    if (y == s->nncu_pages && y < 64) {
+        s->ncu_pages[y] = ncu;
+        s->nncu_pages++;
+    }
     for (y = hy + 1; y < VS_H; y++) {
         vs_row(v, y, row);
         if (findci(row, "channel") >= 0) continue;
@@ -158,6 +164,7 @@ int vf_read(ncm_link *l, vscr *v, long timeout_ms, vf_state *s)
     tt_init(&d);
     s->npair = 0;
     s->npage = 0;
+    s->nncu_pages = 0;
     if (send_key(l, 13L) != 0) return VF_EIO;
     for (;;) {
         if (intr_hit()) { res = VF_EINT; break; }
@@ -166,8 +173,7 @@ int vf_read(ncm_link *l, vscr *v, long timeout_ms, vf_state *s)
             opened = 1; since = 1; idle = 0;
             if (tt_byte(&d, v, b) == TT_TERM) {
                 /* le NCM a quitte de lui-meme : fin sans Q */
-                res = (finished && s->npage > 0) ? VF_OK : VF_EPAGE;
-                return res;
+                return VF_EPAGE;
             }
             continue;
         }
@@ -302,14 +308,10 @@ static void level_cmp(FILE *f, const vf_state *s, const ncm_plan *p,
 
 int vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d)
 {
-    int ncus[MAXNCU], nn = 0, nread = 0, i, j, t, r[4];
-    int rd[MAXNCU];
+    int ncus[MAXNCU], nn = 0, i, j, t, r[4];
 
     for (i = 0; i < p->nconn; i++) add_ncu(ncus, &nn, p->conn[i].ncu);
-    for (i = 0; i < s->npair; i++) {
-        add_ncu(ncus, &nn, s->pair[i].ncu);
-        add_ncu(rd, &nread, s->pair[i].ncu);
-    }
+    for (i = 0; i < s->npair; i++) add_ncu(ncus, &nn, s->pair[i].ncu);
     for (i = 1; i < nn; i++)            /* tri par insertion */
         for (j = i; j > 0 && ncus[j - 1] > ncus[j]; j--) {
             t = ncus[j]; ncus[j] = ncus[j - 1]; ncus[j - 1] = t;
@@ -320,7 +322,7 @@ int vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d)
     level_cmp(f, s, p, 1, ncus, nn, r);
     d->rmissing = r[0]; d->rextra = r[1]; d->roneway = r[2]; d->rerror = r[3];
     d->npairs = p->nconn;
-    d->nncu = nread;
+    d->nncu = s->nncu_pages;
     t = d->missing + d->extra + d->oneway + d->error;
     if (t == 0)
         fprintf(f, "configuration conforme au plan (%d paires sur %d NCU)\n",

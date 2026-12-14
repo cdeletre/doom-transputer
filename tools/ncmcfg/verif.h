@@ -17,7 +17,10 @@
 /* level 0 lien, 1 reset ; kind '=' (<>), '>' (->), '!' (== ; b = -1 si
  * non numerique) */
 typedef struct { int ncu, level, a, b; char kind; } vf_pair;
-typedef struct { int npair; vf_pair pair[512]; int npage; } vf_state;
+typedef struct {
+    int npair; vf_pair pair[512]; int npage;
+    int nncu_pages; int ncu_pages[64];   /* NCU distincts des en-tetes lus */
+} vf_state;
 typedef struct { int missing, extra, oneway, error;      /* niveau lien */
                  int rmissing, rextra, roneway, rerror;  /* niveau reset */
                  int npairs, nncu; } vf_diff;

@@ -1,4 +1,5 @@
-/* Tests de la lecture des ecrans S et de la comparaison au plan. */
+/* Tests de la lecture des ecrans S et de la comparaison au plan.
+ * Licence MIT (voir LICENSE). */
 #include <stdio.h>
 #include <string.h>
 #include "test_main.h"
@@ -7,6 +8,8 @@
 #include "../verif.h"
 #include "../dsc.h"
 #include "../plan.h"
+#include "../intr.h"
+#include <signal.h>
 
 #ifndef DATA_DIR
 #define DATA_DIR "tests/data"
@@ -66,7 +69,7 @@ void t_vf_conforme(void)
         rewind(o);
         n = fread(buf, 1, sizeof buf - 1, o);
         buf[n] = 0;
-        CHECK(strstr(buf, "configuration conforme au plan (3 paires sur 1 NCU)")
+        CHECK(strstr(buf, "configuration conforme au plan (3 paires sur 2 NCU)")
               != NULL);
         fclose(o);
     }
@@ -142,6 +145,7 @@ void t_vf_pages_vides(void)
     CHECK(run_read() == VF_OK);
     CHECK(run_cmp() == 3);
     CHECK(d.missing == 3);
+    CHECK(d.nncu == 2);
     CHECK(f.q_seen == 1);
 }
 
@@ -198,4 +202,148 @@ void t_vf_page_reelle(void)
     CHECK(q.pair[0].kind == '=' && q.pair[0].a == 12 && q.pair[0].b == 34);
     CHECK(q.pair[1].kind == '=' && q.pair[1].a == 14 && q.pair[1].b == 45);
     CHECK(q.pair[0].ncu == 0 && q.pair[0].level == 0);
+}
+
+/* ---- lien scripte : octets, -2 (silence), -1 (erreur) ---- */
+
+typedef struct {
+    int script[512]; int n, pos;
+    int tail;           /* 1 : apres le script, octet 0 puis -2, sans fin */
+    int ncalls, sig_at; /* raise(SIGINT) au sig_at-ieme in() (0 = jamais) */
+    int out_fail;       /* le out_fail-ieme out() echoue (0 = jamais) */
+    int nout; long words[64];
+} stub;
+
+static stub sb;
+
+static int stub_out(ncm_link *lk, const unsigned char *b, int n)
+{
+    (void)lk;
+    sb.nout++;
+    if (n == 4 && sb.nout <= 64)
+        sb.words[sb.nout - 1] = (long)b[0] | ((long)b[1] << 8)
+                              | ((long)b[2] << 16) | ((long)b[3] << 24);
+    return (sb.out_fail && sb.nout == sb.out_fail) ? -1 : 0;
+}
+
+static int stub_in(ncm_link *lk, unsigned char *b, int n, long ms)
+{
+    int it;
+    (void)lk; (void)n; (void)ms;
+    sb.ncalls++;
+    if (sb.sig_at && sb.ncalls == sb.sig_at) raise(SIGINT);
+    if (sb.pos < sb.n) it = sb.script[sb.pos++];
+    else if (sb.tail) it = (sb.ncalls & 1) ? 0 : -2;
+    else it = -2;
+    if (it < 0) return it;
+    b[0] = (unsigned char)it;
+    return 0;
+}
+
+static void push(int v) { sb.script[sb.n++] = v; }
+/* ecran : effacement, puis le texte (tag 18 + caractere) */
+static void push_screen(const char *t)
+{
+    push(0);
+    while (*t) { push(18); push((unsigned char)*t++); }
+}
+
+static void stub_init(void)
+{
+    intr_arm(); intr_disarm();   /* efface le drapeau */
+    memset(&sb, 0, sizeof sb);
+    l.out = stub_out;
+    l.in = stub_in;
+    l.priv = &sb;
+}
+
+static int nwords_q(int from)
+{
+    int i, k = 0;
+    for (i = from; i < sb.nout; i++) if (sb.words[i] == 'Q') k++;
+    return k;
+}
+
+void t_vf_term_spontane(void)
+{
+    stub_init();
+    push(0); push(15);
+    CHECK(vf_read(&l, &v, 600L, &st) == VF_EPAGE);
+    CHECK(sb.nout == 1 && sb.words[0] == 13L);
+}
+
+void t_vf_q_sans_octet(void)
+{
+    stub_init();
+    push(0); push(-2); push(-2);
+    CHECK(vf_read(&l, &v, 600L, &st) == VF_ETIMEOUT);
+    CHECK(sb.nout == 2 && sb.words[0] == 13L && sb.words[1] == 'Q');
+    CHECK(sb.ncalls == 7);   /* 3 + 1000 ms comptes (4 x 300) */
+}
+
+void t_vf_q_deux_fois(void)
+{
+    stub_init();
+    push(0); push(-2); push(-2);    /* delai apres ouverture */
+    push(0); push(-2);              /* des octets sans TERM : 2e Q */
+    CHECK(vf_read(&l, &v, 600L, &st) == VF_ETIMEOUT);
+    CHECK(sb.nout == 3 && sb.words[0] == 13L);
+    CHECK(sb.words[1] == 'Q' && sb.words[2] == 'Q');
+}
+
+void t_vf_q_huit_max(void)
+{
+    stub_init();
+    push(0); push(-2); push(-2);
+    sb.tail = 1;
+    CHECK(vf_read(&l, &v, 600L, &st) == VF_ETIMEOUT);
+    CHECK(sb.nout == 9 && sb.words[0] == 13L);
+    CHECK(nwords_q(1) == 8);
+}
+
+void t_vf_eint_ouvert(void)
+{
+    stub_init();
+    push(0); push(-2); push(0); push(15);
+    sb.sig_at = 2;
+    intr_arm();
+    CHECK(vf_read(&l, &v, 3000L, &st) == VF_EINT);
+    intr_disarm();
+    CHECK(sb.nout == 2 && sb.words[0] == 13L && sb.words[1] == 'Q');
+    CHECK(sb.ncalls == 4);   /* le TERM a clos la sequence */
+}
+
+void t_vf_eio_ouvert(void)
+{
+    stub_init();
+    push(0); push(-1);
+    CHECK(vf_read(&l, &v, 3000L, &st) == VF_EIO);
+    CHECK(sb.nout == 2 && sb.words[0] == 13L && sb.words[1] == 'Q');
+}
+
+void t_vf_eio_sortie(void)
+{
+    stub_init();
+    sb.out_fail = 1;
+    CHECK(vf_read(&l, &v, 3000L, &st) == VF_EIO);
+    CHECK(sb.nout == 1 && sb.words[0] == 13L);
+}
+
+void t_vf_eio_jamais_ouvert(void)
+{
+    stub_init();
+    push(-1);
+    CHECK(vf_read(&l, &v, 3000L, &st) == VF_EIO);
+    CHECK(sb.nout == 1 && sb.words[0] == 13L);
+}
+
+void t_vf_q_normal_sans_term(void)
+{
+    stub_init();
+    push_screen("Enter command:"); push(-2);
+    push_screen("Enter command:"); push(-2);
+    CHECK(vf_read(&l, &v, 600L, &st) == VF_ETIMEOUT);
+    CHECK(sb.nout == 4);
+    CHECK(sb.words[0] == 13L && sb.words[1] == 'S');
+    CHECK(sb.words[2] == 'Q' && sb.words[3] == 'Q');
 }

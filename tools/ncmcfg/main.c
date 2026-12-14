@@ -20,7 +20,7 @@ static fakencm g_fake;
 #elif defined(__TRAN)
 #include "link_hel.h"
 static int g_linkno = 0;          /* -l : lien relie a ConfigIn */
-#elif defined(__DOS__)
+#elif (defined(__DOS__) || defined(__NT__))
 #include "link_c012.h"
 static unsigned g_base = 0x150;   /* -b : notes 18.9, defaut INMOS */
 static int g_relay = 0;           /* -l : lien du transputer de la carte (relais) */
@@ -102,7 +102,7 @@ static int open_raw(ncm_link *l, int mute, int nack)
 #elif defined(__TRAN)
     (void)mute; (void)nack;
     return link_hel_init(l, g_linkno);
-#elif defined(__DOS__)
+#elif (defined(__DOS__) || defined(__NT__))
     (void)mute; (void)nack;
     if (link_c012_init(l, g_base) != 0) return -1;
     if (g_relay != 0) {
@@ -136,7 +136,7 @@ static void usage_to(FILE *o)
         " [-F] [-N code] [-D] [-V maj.min] [-K touches]"
 #elif defined(__TRAN)
         " [-l lien]"
-#elif defined(__DOS__)
+#elif (defined(__DOS__) || defined(__NT__))
         " [-b adresse] [-l lien]"
 #endif
         " [fichier.dsc]\n"
@@ -149,7 +149,7 @@ static void usage_to(FILE *o)
         "  -t ms delai d'attente (5000)\n"
 #if defined(__TRAN)
         "  -l lien 0..3 relie a ConfigIn (0)\n"
-#elif defined(__DOS__)
+#elif (defined(__DOS__) || defined(__NT__))
         "  -b adresse de la carte hote, ex. 0x150 (0x150)\n"
         "  -l lien 1..3 du transputer de la carte relie a ConfigIn : charge\n"
         "     un relais sur ce transputer (B004 : -l 3 comme boot_ncm) ;\n"
@@ -166,7 +166,7 @@ static void usage(void)
 static int fail_ncm(const char *what, int rc)
 {
     fprintf(stderr, "ncmcfg : %s : %s\n", what, ncm_strerror(rc));
-#if defined(__DOS__) && !defined(NCMCFG_SIM) && !defined(__TRAN)
+#if (defined(__DOS__) || defined(__NT__)) && !defined(NCMCFG_SIM) && !defined(__TRAN)
     if (g_relay == 0 && strcmp(what, "ouverture") == 0)
         fprintf(stderr, "ncmcfg : si ConfigIn est relie a un lien du transputer "
                 "de la carte, ajouter -l <lien> (ex. -l 3 comme boot_ncm)\n");
@@ -216,7 +216,7 @@ static int monitor(int mute, int nack)
         return 0;
     case MONI_NOCONTACT:
         fprintf(stderr, "ncmcfg : pas de contact avec le NCM\n");
-#if defined(__DOS__) && !defined(NCMCFG_SIM)
+#if (defined(__DOS__) || defined(__NT__)) && !defined(NCMCFG_SIM)
         if (g_relay == 0)
             fprintf(stderr, "ncmcfg : si ConfigIn est relie a un lien du "
                     "transputer de la carte, ajouter -l 3 (ou SET NCMCFG=-l 3)\n");
@@ -295,7 +295,7 @@ static int run_main(int argc, char **argv, int nenv)
                 g_linkno = (int)v;
                 break;
 #endif
-#if defined(__DOS__) && !defined(NCMCFG_SIM) && !defined(__TRAN)
+#if (defined(__DOS__) || defined(__NT__)) && !defined(NCMCFG_SIM) && !defined(__TRAN)
             case 'l':
                 if (++i >= argc) { usage(); return 1; }
                 if (num(argv[i], 1, 3, &v) != 0) {

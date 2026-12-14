@@ -38,17 +38,19 @@ Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une versi
 
 `ncmcfg` sans fichier `.dsc` ouvre le moniteur du NCM (mot 13, comme `M` sous MTOOL) : l'écran du NCM, 80 × 25, est décodé puis recopié sur la console, et les touches sont transmises au NCM. Le menu du NCM s'affiche (`S` état des NCU, `U` processeurs, `X` canaux, `Q` quitter). `Q` rend le NCM à son état normal. **`F10`** quitte `ncmcfg` seul, sans `Q` : le NCM reste alors en mode interactif ; relancer `ncmcfg` puis taper `Q`. `Ctrl-C` fait de même.
 
+Sous Helios, le moniteur n'existe pas (code 1).
+
 Sans contact au bout de 3 s : « pas de contact avec le NCM », code 2. Sous DOS, sur une B004 câblée pour `boot_ncm -l 3`, il faut le relais : `ncmcfg -l 3`, ou une fois pour toutes `SET NCMCFG=-l 3`.
 
 **Variable `NCMCFG`** : ses mots (séparés par des blancs ou des tabulations, 32 au plus, 255 caractères au plus) sont placés avant ceux de la ligne de commande, qui l'emportent. Un nom de fichier y est refusé. Vide ou faite de blancs, elle est ignorée.
 
-**`-j fichier`** : journal du trafic du lien, une ligne par mot envoyé (`ms > mot`) et par groupe d'octets reçus (`ms < octets`), vidé à chaque ligne : il survit à un blocage du PC. Sous Helios, le moniteur n'existe pas (code 1).
+**`-j fichier`** : journal du trafic du lien, une ligne par mot envoyé (`ms > mot`) et par groupe d'octets reçus (`ms < octets`), vidé à chaque ligne : il survit à un blocage du PC.
 
 ## Les essais conseillés, dans l'ordre
 
-Essai du moniteur : `ncmcfg -j s.txt`, puis `S`, une page, puis `Q`, et renvoyer `s.txt` (le journal contient l'écran du NCM octet par octet).
-
 Sur une B004 câblée comme pour `boot_ncm -l 3`, sous DOS, après `boot_ncm` : ajouter `-l 3` à chaque commande.
+
+Essai du moniteur : `ncmcfg -j s.txt`, puis `S`, une page, puis `Q`, et renvoyer `s.txt` (le journal contient l'écran du NCM octet par octet).
 
 1. `ncmcfg -v` (B004 : `ncmcfg -l 3 -v`) : ouvre le mode non interactif et affiche la version. `NCM 3.0` est attendu. Rien n'est configuré. Si rien ne répond, vérifier le câble ConfigIn, que le NCM est démarré (`boot_ncm`), l'adresse `-b` et le lien `-l`.
    - Sans `-l`, sur une B004 câblée pour `boot_ncm -l 3`, l'outil répond « ouverture : erreur d'entree-sortie sur le lien » au bout de 5 s (premier essai de Duncan, 2026-12-14) : les octets partent vers le lien 0 du transputer de la carte, que personne ne lit. Rien n'est envoyé au NCM.
@@ -93,6 +95,21 @@ Le relais suit la convention de démarrage par lien du transputer (premier octet
 
 Sous DOSBox 0.74 (sans carte), `ncmcfg.exe -n pipe3.dsc` donne exactement la même sortie que la version simulée. `-v` y détecte l'absence de carte et sort avec le code 2.
 
+## Version Windows
+
+L'exécutable `ncmcfgw.exe` (programme console 32 bits pour Windows 98, NT et XP) partage avec la version DOS le code du lien C012 : seuls l'accès aux ports (`port_win.c`) et la console (`con_win.c`) changent. Il est produit avec OpenWatcom v2 :
+
+```
+make -C tools/ncmcfg win     # -> build/ncmcfg/ncmcfgw.exe
+```
+
+`port_win.c` et `con_win.c` incluent `windows.h`, que `-za` refuse : ces deux fichiers sont compilés à part, sans `-za`. Le reste est en C89 strict.
+
+- **Windows NT, 2000, XP** : l'accès direct aux ports est interdit. Il faut `inpout32.dll` (fonctions `Inp32` et `Out32`), à placer à côté de `ncmcfgw.exe`, et probablement des droits d'administrateur pour son pilote. Sans elle, l'outil s'arrête avec « acces aux ports impossible sans inpout32.dll ».
+- **Windows 95, 98, Me** : accès direct aux ports (`inp`/`outp`), sans DLL ; `inpout32.dll` est utilisée si elle est présente.
+- Même ligne de commande que sous DOS (`-b`, `-l`, `NCMCFG`). Le moniteur occupe les 25 premières lignes de la console ; `F10` le quitte.
+- **Jamais essayée** : cette version n'a été que compilée (PE32 console), sur le PC de développement sous Linux, sans machine Windows ni carte. À essayer par Duncan.
+
 ## Version Helios
 
 À compiler sur la machine, avec le compilateur C d'Helios :
@@ -108,7 +125,7 @@ Le dossier `fake_helios/` contient des en-têtes minimaux écrits ici, qui serve
 ## Tests sur PC
 
 ```
-make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exe DOS si OpenWatcom est là
+make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exes DOS et Windows si OpenWatcom est là
 ```
 
 ## Points non vérifiés

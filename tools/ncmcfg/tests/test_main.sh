@@ -76,5 +76,18 @@ out=$(NCMCFG=$(printf 'a%.0s' $(seq 300)) "$B" -v 2>&1); rc=$?
 if [ "$rc" = 1 ] && echo "$out" | grep -q 'NCMCFG trop long'; then ok t_main_env_long; else ko "t_main_env_long (code $rc) : $out"; fi
 out=$(NCMCFG=$(printf -- '-q %.0s' $(seq 33)) "$B" -v 2>&1); rc=$?
 if [ "$rc" = 1 ] && echo "$out" | grep -q 'NCMCFG trop long'; then ok t_main_env_mots; else ko "t_main_env_mots (code $rc) : $out"; fi
+run t_main_c_conforme 0 'conforme au plan' -c -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_c_absente 3 'absente' -c -P $D/pipe3.dsc $D/special.dsc
+run t_main_c_sens 3 'sens unique' -c -E sens -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_c_reset 0 'attention' -c -E reset -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_c_page 2 'non reconnue' -c -E page -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_c_muet 2 'pas de reponse' -c -F $D/pipe3.dsc
+run t_main_c_touches 0 'autres_touches=0 q=1' -D -c -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_c_page_q 2 'q=1' -D -c -E page -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_c_sans_fichier 1 'usage' -c
+run t_main_c_n 1 'incompatibles' -c -n $D/pipe3.dsc
+"$B" -j $T.j -c -P $D/pipe3.dsc $D/pipe3.dsc >/dev/null 2>&1
+run t_main_c_rejoue 0 'conforme au plan' -J $T.j -c $D/pipe3.dsc
+rm -f $T.j
 [ $fails = 0 ] || { echo "test_main.sh : $fails echec(s)"; exit 1; }
 echo "test_main.sh : OK"

@@ -8,14 +8,17 @@
 #include "plan.h"
 #include "ncm.h"
 #include "journal.h"
-#ifndef __TRAN
 #include "vscr.h"
+#include "verif.h"
+#include "intr.h"
+#ifndef __TRAN
 #include "con.h"
 #include "moni.h"
 #endif
 
 #if defined(NCMCFG_SIM)
 #include "fakencm.h"
+#include "replay.h"
 static fakencm g_fake;
 #elif defined(__TRAN)
 #include "link_hel.h"
@@ -30,9 +33,8 @@ static int quiet = 0;
 static const char *g_jpath = NULL;    /* -j : journal du trafic */
 static int g_jopen = 0;
 static ncm_link g_inner;              /* lien enveloppe par le journal */
-#ifndef __TRAN
-static vscr g_vs;                     /* ecran virtuel du moniteur */
-#endif
+static vscr g_vs;                     /* ecran virtuel (moniteur, -c) */
+static vf_state g_vf;                 /* paires lues par -c */
 #define ENV_BUF 256
 #define ENV_WORDS 32
 static char g_envbuf[ENV_BUF];
@@ -40,6 +42,11 @@ static char g_envbuf[ENV_BUF];
 static int g_dump = 0;
 static const char *g_keys = "";       /* -K : touches du moniteur */
 static long g_vmaj = 3, g_vmin = 0;   /* -V : version du faux NCM */
+static const char *g_seedpath = NULL; /* -P : plan qui amorce le faux NCM */
+static int g_inject = 0;              /* -E : injection FAKE_INJ_* */
+static const char *g_replay = NULL;   /* -J : journal rejoue au lieu du faux NCM */
+static ncm_conn g_seed[DSC_MAXLINK];
+static int g_nseed = 0;
 #endif
 /* Gros objets en statique : la pile du DOS 16 bits est petite. */
 static dsc_net g_net;
@@ -92,7 +99,18 @@ static int check_version(ncm_link *l, long major, long minor)
 static int open_raw(ncm_link *l, int mute, int nack)
 {
 #if defined(NCMCFG_SIM)
+    if (g_replay != NULL) {
+        static char rerr[200];
+        (void)mute; (void)nack;
+        if (replay_open(l, g_replay, rerr, (int)sizeof rerr) != 0) {
+            fprintf(stderr, "ncmcfg : %s\n", rerr);
+            return -1;
+        }
+        return 0;
+    }
     fakencm_init(&g_fake);
+    g_fake.inject = g_inject;
+    if (g_nseed > 0) fakencm_seed(&g_fake, g_seed, g_nseed);
     if (mute) g_fake.mute_after = 0;
     g_fake.nack_code = nack;
     g_fake.version_major = (int)g_vmaj;
@@ -131,19 +149,24 @@ static int open_link(ncm_link *l, int mute, int nack)
 static void usage_to(FILE *o)
 {
     fprintf(o,
-        "usage : ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-j journal] [-h]"
+        "usage : ncmcfg [-v] [-n] [-c] [-u n] [-x] [-k] [-q] [-t ms] [-j journal] [-h]"
 #ifdef NCMCFG_SIM
-        " [-F] [-N code] [-D] [-V maj.min] [-K touches]"
+        " [-F] [-N code] [-D] [-V maj.min] [-K touches]\n"
+        "         [-P plan.dsc] [-E sens|erreur|reset|plus|page] [-J journal]"
 #elif defined(__TRAN)
         " [-l lien]"
 #elif (defined(__DOS__) || defined(__NT__))
         " [-b adresse] [-l lien]"
 #endif
-        " [fichier.dsc]\n"
+        " [fichier.dsc]\n");
+    fprintf(o,
         "  sans fichier : moniteur du NCM\n"
         "  -j fichier journal du trafic du lien  -h cette aide\n"
         "  la variable NCMCFG donne des options placees avant celles de la ligne\n"
         "  -v version seulement (ignore le reste)  -n afficher le plan sans envoyer\n"
+        "  -c verifier la configuration commutee (lecture seule, code 3 si ecart)\n"
+        );
+    fprintf(o,
         "  -u n utilisateur 1..8 (1)     -x liens exacts du fichier\n"
         "  -k pas de remise a zero (14)  -q silencieux\n"
         "  -t ms delai d'attente (5000)\n"
@@ -233,7 +256,7 @@ static int run_main(int argc, char **argv, int nenv)
 {
     const char *file = NULL;
     int verOnly = 0, plan_only = 0, user = 1, exact = 0, keep = 0;
-    int mute = 0, nack = 0, i, rc;
+    int mute = 0, nack = 0, check = 0, i, rc;
     long timeout = 5000, major, minor;
     long v;
     FILE *f;
@@ -256,6 +279,7 @@ static int run_main(int argc, char **argv, int nenv)
                 break;
             case 'v': verOnly = 1; break;
             case 'n': plan_only = 1; break;
+            case 'c': check = 1; break;
             case 'x': exact = 1; break;
             case 'k': keep = 1; break;
             case 'q': quiet = 1; break;
@@ -266,6 +290,26 @@ static int run_main(int argc, char **argv, int nenv)
                 g_keys = argv[i];
                 break;
             case 'D': g_dump = 1; break;
+            case 'P':
+                if (++i >= argc) { usage(); return 1; }
+                g_seedpath = argv[i];
+                break;
+            case 'J':
+                if (++i >= argc) { usage(); return 1; }
+                g_replay = argv[i];
+                break;
+            case 'E':
+                if (++i >= argc) { usage(); return 1; }
+                if (strcmp(argv[i], "sens") == 0) g_inject = FAKE_INJ_SENS;
+                else if (strcmp(argv[i], "erreur") == 0) g_inject = FAKE_INJ_ERREUR;
+                else if (strcmp(argv[i], "reset") == 0) g_inject = FAKE_INJ_RESET;
+                else if (strcmp(argv[i], "plus") == 0) g_inject = FAKE_INJ_PLUS;
+                else if (strcmp(argv[i], "page") == 0) g_inject = FAKE_INJ_PAGE;
+                else {
+                    fprintf(stderr, "ncmcfg : injection inconnue pour -E\n");
+                    return 1;
+                }
+                break;
             case 'V':
                 {
                     char *end;
@@ -353,6 +397,14 @@ static int run_main(int argc, char **argv, int nenv)
         }
     }
 
+    if (!verOnly && check) {
+        if (file == NULL) { usage(); return 1; }
+        if (plan_only) {
+            fprintf(stderr, "ncmcfg : -c et -n incompatibles\n");
+            return 1;
+        }
+    }
+
     if (g_jpath != NULL && (verOnly || file == NULL || !plan_only)) {
         if (jn_open(g_jpath) != 0) {
             fprintf(stderr, "ncmcfg : journal %s impossible a creer\n", g_jpath);
@@ -373,6 +425,24 @@ static int run_main(int argc, char **argv, int nenv)
     }
 
     if (file == NULL) return monitor(mute, nack);
+#ifdef NCMCFG_SIM
+    if (g_seedpath != NULL) {          /* -P : memes -u et -x que le plan */
+        f = fopen(g_seedpath, "r");
+        if (f == NULL) {
+            fprintf(stderr, "ncmcfg : impossible d'ouvrir %s\n", g_seedpath);
+            return 1;
+        }
+        rc = dsc_read(f, &net, err, (int)sizeof err);
+        fclose(f);
+        if (rc != 0 || plan_build(&net, user, exact, &plan, err,
+                                  (int)sizeof err) != 0) {
+            fprintf(stderr, "ncmcfg : %s : %s\n", g_seedpath, err);
+            return 1;
+        }
+        g_nseed = plan.nconn;
+        memcpy(g_seed, plan.conn, sizeof(ncm_conn) * (size_t)plan.nconn);
+    }
+#endif
     f = fopen(file, "r");
     if (f == NULL) {
         fprintf(stderr, "ncmcfg : impossible d'ouvrir %s\n", file);
@@ -391,6 +461,35 @@ static int run_main(int argc, char **argv, int nenv)
     if (plan_only) {
         plan_print(stdout, &net, &plan);
         return 0;
+    }
+    if (check) {
+        vf_diff d;
+        if (open_link(&lk, mute, nack) != 0) return 2;
+        intr_arm();
+        rc = vf_read(&lk, &g_vs, timeout, &g_vf);
+        intr_disarm();
+        dump_sim();
+        switch (rc) {
+        case VF_OK:
+            break;
+        case VF_ETIMEOUT:
+            fprintf(stderr, "ncmcfg : lecture : pas de reponse du NCM\n");
+            return 2;
+        case VF_EPAGE:
+            fprintf(stderr, "ncmcfg : page d'ecran non reconnue, voir le journal (-j)\n");
+            return 2;
+        case VF_EINT:
+            fprintf(stderr, "ncmcfg : interrompu\n");
+            return 2;
+        default:
+            fprintf(stderr, "ncmcfg : erreur de lien\n");
+#ifdef NCMCFG_SIM
+            if (g_replay != NULL && replay_error()[0] != '\0')
+                fprintf(stderr, "ncmcfg : %s\n", replay_error());
+#endif
+            return 2;
+        }
+        return vf_compare(stdout, &g_vf, &plan, &d) > 0 ? 3 : 0;
     }
     if (!quiet) plan_print(stdout, &net, &plan);
 

@@ -110,12 +110,26 @@ make -C tools/ncmcfg win     # -> build/ncmcfg/ncmcfgw.exe
 - Même ligne de commande que sous DOS (`-b`, `-l`, `NCMCFG`). Le moniteur occupe les 25 premières lignes de la console ; `F10` le quitte.
 - **Jamais essayée** : cette version n'a été que compilée (PE32 console), sur le PC de développement sous Linux, sans machine Windows ni carte. À essayer par Duncan.
 
+## Vérifier avec -c
+
+```
+ncmcfg -c [-u n] [-x] [-t ms] [-j journal] fichier.dsc
+```
+
+Compare la configuration commutée du NCM au plan du `.dsc` (mêmes `-u` et `-x` qu'à l'envoi), en lecture seule. Le pilote automatique n'envoie au NCM que 13 (ouverture du moniteur), `S` (pages d'état des NCU) et `Q` (retour à l'état normal) : rien ne modifie la configuration. `Ctrl-C` pendant la lecture interrompt (code 2) ; `Q` est envoyé avant de sortir. Le délai de lecture est `-t` (5000 ms par défaut). Sous Helios aussi, sans console. Incompatible avec `-n` ; sans fichier `.dsc`, l'aide s'affiche (code 1).
+
+Codes de sortie : 0 conforme au plan, 3 différences au niveau lien (paire absente, en trop, à sens unique ou en erreur), 2 erreur de lien, pas de réponse du NCM, page d'écran non reconnue (voir le journal `-j`) ou interruption, 1 fichier, plan ou options.
+
+Les lignes « attention : ... » concernent le niveau reset : l'attente y est déduite (manuel p. 52, à confirmer) et ces écarts ne changent pas le code de sortie.
+
+En secours, la vérification à la main sous MTOOL reste valable : `M` (jamais `L`), puis `S`, parcourir les pages, puis `Q`.
+
 ## Version Helios
 
 À compiler sur la machine, avec le compilateur C d'Helios :
 
 ```
-c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c relay.c vscr.c tt.c journal.c intr.c link_hel.c
+c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c relay.c vscr.c tt.c journal.c intr.c verif.c link_hel.c
 ```
 
 La couche Helios (`link_hel.c`) suit le listing 13 du *Helios Application Guide* (p. 70-72, notes §18.7) : `LinkData`, puis `Configure` en `Link_Mode_Dumb` si besoin, puis `LinkIn` / `LinkOut` avec délai (en microsecondes). Elle refuse un lien qui porte le réseau Helios. À la fin, le lien reste en mode dumb (il est relié à ConfigIn).

@@ -1996,9 +1996,11 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
   - si la compilation est bien plus longue que la copie, la répartition vaut l'essai : quatre compilations avec `^^` sur le MC2 câblé, puis comparer.
 
 **Nouvelle de Duncan sur Helios-NG (2026-12-14) :** Duncan connaît l'auteur du projet, qui tient aussi le site geekdot. Il y travaille encore, et lui a dit qu'une première version utilisable de « Helios-Sköll » devrait arriver bientôt, avec par exemple X11 passé de R4 à R5.
-- **Ce que cela changerait pour nous :** Sköll est la phase qui recompile les sources d'Helios 1.31 sur un hôte Solaris (plan de geekdot, mars 2014). Si sa chaîne de compilation tourne sur un hôte qu'on peut faire tourner ici, directement ou dans une machine virtuelle, on aurait enfin un compilateur croisé pour Helios [déduit, à confirmer avec l'auteur].
+- **Précision de l'auteur** (échange transmis par Duncan, 2026-12-14) : il termine Sköll. Sköll compile Helios sur un Linux 64 bits moderne avec gcc, au lieu de SPARC/Solaris, et ajoute X11R5 (au lieu de R4) avec les bibliothèques nécessaires pour porter des applications X11 des années 90. Le plan de geekdot de 2014 parlait de Solaris : il est dépassé.
+- **Ce que cela changerait pour nous :** la chaîne de compilation d'Helios tournerait sur un Linux 64 bits, comme ce serveur (Debian 13, x86-64). On pourrait enfin compiler et lier pour Helios ici, et envoyer à Duncan des binaires au lieu de sources [déduit, à confirmer à la sortie]. Il faudrait toujours le vrai matériel pour les faire tourner. La règle « personne ne peut compiler pour Helios ici » (CLAUDE.md) changerait alors.
 - **À demander à l'auteur, par Duncan :**
-  - sur quel hôte tourne la chaîne de compilation de Sköll : Solaris SPARC, Solaris x86, Linux ?
+  - ~~sur quel hôte tourne la chaîne de compilation de Sköll~~ : réglé, Linux 64 bits avec gcc ;
   - la version publiée contiendra-t-elle le compilateur C, l'assembleur et l'éditeur de liens pour cet hôte ?
   - les programmes produits tournent-ils sous l'Helios 1.31 d'origine, avec ses bibliothèques ? Ou faut-il passer tout le MC2 à Sköll ?
-  - dans ce dernier cas, les ajouts Parsytec (`pa_c.d`, `pa_rboot`, outils du NCM, pilotes de la GDS-II) marchent-ils encore ?
+  - plus précisément : les bibliothèques résidentes (Kernel, SysLib, ServLib, Util, Posix, Clib, FpLib) gardent-elles les mêmes numéros de module et les mêmes versions qu'en 1.31 ? Un programme Helios les référence par nom, numéro dans la table des modules et version (`ResRef`, `module.h`) : si ces valeurs sont identiques, un programme lié par Sköll devrait se charger sur l'Helios 1.31 de Duncan [déduit] ;
+  - si tout le MC2 doit passer à Sköll, les ajouts Parsytec (`pa_c.d`, `pa_rboot`, outils du NCM, pilotes de la GDS-II) marchent-ils encore ?

@@ -70,9 +70,10 @@ void t_fake_pages(void)
     CHECK(vs_find(&v, "64 <> 0") < 0);
     pages(1);
     CHECK(vs_find(&v, "Enter command") >= 0);
-    CHECK(f.nkeys == 5);
-    CHECK(f.keys[0] == 'S');
+    CHECK(f.nkeys == 6);
+    CHECK(f.keys[0] == 13 && f.keys[1] == 'S');
     CHECK(f.keys_other == 4);
+    CHECK(f.violations == 0);
 }
 
 void t_fake_quitte(void)
@@ -134,4 +135,15 @@ void t_fake_injections(void)
     CHECK(strcmp(row, "??? 0") == 0);
     pages(1);
     CHECK(vs_find(&v, "???") < 0);
+}
+
+void t_fake_touches(void)
+{
+    start(0, 0, 0);
+    send(8L); send(13L); send('x'); send('Q');
+    CHECK(f.nkeys == 5);
+    CHECK(f.keys[0] == 13 && f.keys[1] == 8 && f.keys[2] == 13);
+    CHECK(f.keys[3] == 'x' && f.keys[4] == 'Q');
+    CHECK(f.keys_other == 2);   /* 8 et 'x' ; les 13 n'en sont pas */
+    CHECK(f.q_seen == 1);
 }

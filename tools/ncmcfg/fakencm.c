@@ -102,10 +102,15 @@ static void show_page(fakencm *f, int page)
     f->state = S_PAGE;
 }
 
-static void key(fakencm *f, long v)
+static void rec_key(fakencm *f, long v)
 {
     if (f->nkeys < 64) f->keys[f->nkeys] = v;
     f->nkeys++;
+}
+
+static void key(fakencm *f, long v)
+{
+    rec_key(f, v);
     if (v != 13L && v != 'S' && v != 's' && v != 'Q' && v != 'q')
         f->keys_other++;
     if (f->state == S_PAGE) {
@@ -139,6 +144,7 @@ static void word(fakencm *f, long v)
             f->state = S_CMD;
         } else if (v == 13L) {
             f->interactive = 1;
+            rec_key(f, v);
             show_menu(f);
         } else f->violations++;
         break;

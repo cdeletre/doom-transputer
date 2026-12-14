@@ -65,6 +65,7 @@ void t_fake_pages(void);
 void t_fake_quitte(void);
 void t_fake_autre_touche(void);
 void t_fake_injections(void);
+void t_fake_touches(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -130,6 +131,7 @@ int main(void)
     RUN(t_fake_quitte);
     RUN(t_fake_autre_touche);
     RUN(t_fake_injections);
+    RUN(t_fake_touches);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

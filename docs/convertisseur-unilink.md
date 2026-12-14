@@ -1,10 +1,10 @@
 # Convertisseur INMOS <-> UniLink : schéma complet et voyants
 
-Document pour Duncan (2026-12-14). Il répond à deux questions :
+Document pour Duncan (2026-12-14, mis à jour le même jour pour son boîtier fait maison). Il répond à deux questions :
 - peut-on ajouter des LED sur les resets et sur les liens (Link In, Link Out) du convertisseur INMOS <-> UniLink, et où, avec quelles résistances ?
 - refaire un schéma complet du convertisseur.
 
-**Réponse courte :** oui, mais pas en branchant une LED directement sur les signaux. Il faut un petit circuit par voie : deux boîtiers logiques (un 74HCT123 et un 74HCT14), quelques résistances et condensateurs, quatre LED. Les sections 4 à 6 donnent le schéma, les valeurs et la liste du matériel.
+**Réponse courte :** oui, mais pas en branchant une LED directement sur les signaux. Il faut un petit circuit par voie : deux boîtiers logiques (un 74HCT123 et un 74HCT14), quelques résistances et condensateurs, quatre LED. Les sections 4 à 6 donnent le schéma, les valeurs et la liste du matériel ; la section 3.1 donne les points de prélèvement dans le boîtier de Duncan.
 
 Notation des valeurs : 1k = 1 kilohm, 470R = 470 ohms, 100n = 100 nF.
 
@@ -13,6 +13,7 @@ Notation des valeurs : 1k = 1 kilohm, 470R = 470 ohms, 100n = 100 nF.
 - Le schéma du convertisseur vient du manuel Parsytec « Cables and Connectors », section 12 « Converter Box LNK-CONV-4 », p. 23-24 (`par-cable2.pdf`, pages 26-27 du PDF).
   - Le boîtier LNK-CONV-4 convertit **quatre voies**. Chaque voie porte un lien et les deux resets.
   - Dans le sens TTL -> UniLink, ce sont des **26LS31** (pilotes différentiels). Dans le sens UniLink -> TTL, des **26LS32** (récepteurs différentiels). L'alimentation passe par un transformateur, un pont et un régulateur 7805.
+- **Le boîtier de Duncan est fait maison** (message de Duncan, 2026-12-14). Les quatre liens passent par un couple 26LS31/26LS32, et les quatre resets par un autre couple. Le LNK-CONV-4 d'origine, lui, mélange un lien et un reset dans chaque boîtier. Le schéma de la section 3 reste valable signal par signal ; seule la répartition sur les boîtiers change (section 3.1).
 - Duncan parle de « 26LM31 et 26LM32 ». Aucun circuit ne porte cette référence. Ce sont très probablement des **26LS31 / 26LS32** (AM26LS31, AM26LS32A chez TI, ou DS26LS31/32 chez National), dont le brochage est le même chez tous les fabricants. **À vérifier : le marquage exact des boîtiers.**
 - Les numéros de broches viennent du schéma Parsytec. Je les ai vérifiés sur les fiches techniques TI AM26LS31 et AM26LS32A.
 - **Sens des signaux.** Les noms du côté TTL sont donnés du point de vue du convertisseur :
@@ -90,14 +91,40 @@ Ce que font les résistances :
 - **100R en série sur Link Out :** amortit la ligne vers la carte INMOS.
 - **Sens des resets :** /Reset In bas (reset demandé) donne RESETOUT+ haut. RESETIN+ haut donne /Reset Out bas. Le pilote 2 utilise sa sortie inversée Z pour RESETOUT+, et le récepteur 2 a ses entrées croisées.
 
-**Autres voies.** Un 26LS31 contient quatre pilotes et un 26LS32 quatre récepteurs : un couple de boîtiers sert deux voies. Le manuel ne dessine qu'une voie. La répartition des autres voies sur les sections 3 et 4 est **à relever sur la carte**. Broches des sections (fiches TI) :
+**Autres voies du LNK-CONV-4.** Un 26LS31 contient quatre pilotes et un 26LS32 quatre récepteurs : dans le boîtier d'origine, un couple de boîtiers sert deux voies. Le manuel ne dessine qu'une voie. Broches des sections (fiches TI) :
 
 | Section | 26LS31 : entrée A, sortie Y, sortie Z | 26LS32 : entrée A, entrée B, sortie Y |
 |---|---|---|
-| 1 | 1, 2, 3 | 2, 1, 3 |
-| 2 | 7, 6, 5 | 6, 7, 5 |
-| 3 | 9, 10, 11 | 10, 9, 11 |
-| 4 | 15, 14, 13 | 14, 15, 13 |
+| section 1 | 1, 2, 3 | 2, 1, 3 |
+| section 2 | 7, 6, 5 | 6, 7, 5 |
+| section 3 | 9, 10, 11 | 10, 9, 11 |
+| section 4 | 15, 14, 13 | 14, 15, 13 |
+
+### 3.1 Le boîtier de Duncan : un couple de circuits pour les liens, un autre pour les resets
+
+Les quatre boîtiers se répartissent ainsi :
+
+| Boîtier | Contenu | Section n (n = 1 à 4) |
+|---|---|---|
+| 26LS31 « liens » | les 4 Link In (TTL -> UniLink) | entrée A = Link In de la voie n |
+| 26LS32 « liens » | les 4 Link Out (UniLink -> TTL) | sortie Y = Link Out de la voie n |
+| 26LS31 « resets » | les 4 /Reset In | entrée A = /Reset In de la voie n |
+| 26LS32 « resets » | les 4 /Reset Out | sortie Y = /Reset Out de la voie n |
+
+Points de prélèvement pour les voyants, en supposant que la section n sert la voie n (**à vérifier sur la carte**) :
+
+| Voie | Link In : 26LS31 « liens » | Link Out : 26LS32 « liens » | /Reset In : 26LS31 « resets » | /Reset Out : 26LS32 « resets » |
+|---|---|---|---|---|
+| voie 1 | broche 1 | broche 3 | broche 1 | broche 3 |
+| voie 2 | broche 7 | broche 5 | broche 7 | broche 5 |
+| voie 3 | broche 9 | broche 11 | broche 9 | broche 11 |
+| voie 4 | broche 15 | broche 13 | broche 15 | broche 13 |
+
+Prélever les sorties Link Out directement sur la broche du 26LS32, **avant** une éventuelle résistance série.
+
+Deux points à contrôler dans un montage maison, parce qu'ils comptent pour la sonnerie du NCM :
+- **Polarisation des paires reçues côté UniLink.** Le 26LS32A met sa sortie à l'état **haut** quand ses entrées sont en l'air (fiche TI, « open input fail-safe »). Pour un reset, c'est sans danger : haut veut dire « pas de reset ». Pour un lien, c'est gênant : un lien au repos est **bas**. Sans les 1k / 120R / 1k du montage Parsytec (LINKIN+ tiré vers la masse, LINKIN- vers VCC), une voie dont le câble UniLink est débranché envoie un niveau haut permanent au transputer, qui le prend pour un début de paquet.
+- **Sens des resets.** Il faut que /Reset In bas (la B008 demande un reset) donne RESETOUT+ haut et RESETOUT- bas, comme dans le montage Parsytec (pilote branché par sa sortie inversée Z sur RESETOUT+). Si les fils + et - sont inversés, le MC2 voit un reset permanent quand la B008 n'en demande pas. Le voyant /Reset In montre ce que la B008 envoie ; un voltmètre sur les broches 1 et 2 du Lemo UniLink montre ce qui part vers le MC2.
 
 **Alimentation** (même page) : transformateur (primaire 220 V, ou deux fois 110 V), pont de diodes, condensateur de filtrage, régulateur **7805**, condensateur de sortie. Le 5 V régulé alimente tous les 26LS31/32 et alimentera aussi les voyants.
 
@@ -113,7 +140,7 @@ On prend la famille **HCT** (et non HC) parce que la sortie du 26LS32 est au niv
 
 ## 5. Schéma des voyants (pour une voie)
 
-Il faut quatre voyants par voie :
+Il faut quatre voyants par voie. Le tableau donne les broches pour une voie du montage Parsytec ; pour le boîtier de Duncan, prendre les broches de la section 3.1.
 
 | Voyant | Signal | Sens | Point de prélèvement | Entrée du circuit à LED |
 |---|---|---|---|---|
@@ -141,14 +168,14 @@ Chaque front montant du lien (chaque paquet commence par un bit à 1) relance un
                          |
                         GND
 
- 26LS31 broche 1 >-------------------------  2  1B   (front montant)
+ Link In (prélèvement) >-------------------  2  1B   (front montant)
  GND --------------------------------------  1  1A
  VCC --------------------------------------  3  /1RD
                                              4  /1Q ---[K  LED  A]---[1k]--- VCC
                                             13  1Q  (non connectée)
 
  Monostable 2 : voyant Link Out, même montage avec les broches
-   10 (2B) <- 26LS32 broche 3,  9 (2A) -> GND,  11 (/2RD) -> VCC,
+   10 (2B) <- Link Out,  9 (2A) -> GND,  11 (/2RD) -> VCC,
    12 (/2Q) -> LED,  7 (2Rext/Cext),  6 (2Cext) -> GND,  5 (2Q) non connectée.
 
  74HCT123 : VCC broche 16, GND broche 8, 100n entre 16 et 8.
@@ -167,7 +194,7 @@ Le voyant doit rester allumé **tant que le reset dure**, et encore un peu aprè
 ```
  Voyant /Reset In (portes 1 et 2 du 74HCT14)
 
- 26LS31 broche 7
+ /Reset In (prélèvement)
       |
       v                    1N4148
       1 |>o 2 ---------[A      K]---[470R]---+--------+------ 3 |>o 4 ---+
@@ -179,7 +206,7 @@ Le voyant doit rester allumé **tant que le reset dure**, et encore un peu aprè
                                                                         VCC
 
  Voyant /Reset Out : même montage avec les portes 3 et 4
-   26LS32 broche 5 -> broche 5,  broche 6 -> diode -> 470R -> RC -> broche 9,
+   /Reset Out -> broche 5,  broche 6 -> diode -> 470R -> RC -> broche 9,
    broche 8 -> LED.
 
  74HCT14 : VCC broche 14, GND broche 7, 100n entre 14 et 7.
@@ -223,9 +250,10 @@ Pour les quatre voies du LNK-CONV-4 : multiplier par quatre.
 
 ## 7. Montage
 
+- Dans le boîtier de Duncan, le plus simple est de faire deux plaquettes : une près du couple « liens » (quatre 74HCT123, un par voie), une près du couple « resets » (quatre 74HCT14, un par voie ; trois suffiraient, à raison de trois resets par boîtier, mais le câblage serait moins lisible).
 - Monter les voyants sur une petite plaquette, près des 26LS31/32. Prélever les signaux sur les broches indiquées avec des fils **courts (moins de 5 cm)**. Une pince DIP 16 broches, ou un support empilé, évite de souder sur les boîtiers.
 - **Ne rien brancher côté UniLink.** Les paires différentielles sont adaptées et polarisées : toute charge ajoutée les déséquilibre.
-- Prélever Link Out **sur la sortie du 26LS32** (broche 3), avant la 100R série, pour que la 100R reste entre la ligne et tout le reste.
+- Prélever Link Out **sur la sortie du 26LS32**, avant une éventuelle résistance série, pour que celle-ci reste entre la ligne et tout le reste.
 - Alimentation : le 5 V et la masse du convertisseur. Un condensateur 100n au plus près de chaque boîtier ajouté.
 - Les entrées inutilisées du 74HCT14 vont à la masse ; une entrée CMOS ne doit jamais rester en l'air.
 
@@ -239,8 +267,9 @@ Pour les quatre voies du LNK-CONV-4 : multiplier par quatre.
 ## 9. À vérifier sur le convertisseur de Duncan
 
 - Le marquage exact des circuits (« 26LM31 » n'existe pas ; 26LS31 probable).
-- S'il s'agit d'un LNK-CONV-4 Parsytec ou d'un montage maison : comparer son câblage au schéma de la section 3, en particulier les résistances 1k / 120R / 1k.
-- Pour chaque voie, quelle section des 26LS31/32 porte le lien et laquelle porte le reset.
+- Le boîtier est fait maison : comparer son câblage au schéma de la section 3, en particulier les résistances 1k / 120R / 1k sur les paires reçues (section 3.1).
+- Le sens des resets : RESETOUT+ doit monter quand /Reset In descend.
+- Quelle section des 26LS31/32 sert quelle voie (quel Lemo).
 - La marge du régulateur 7805 pour 50 mA de plus.
 
 Fiches techniques utilisées : Philips 74HC/HCT123 rév. 03 (2004), TI SN74HCT14 (SCLS225G), TI AM26LS31 (SLLS114M), TI AM26LS32A.

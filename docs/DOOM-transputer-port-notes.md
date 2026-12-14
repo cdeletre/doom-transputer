@@ -1821,3 +1821,6 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
   - les voyants : jamais de LED directement sur les lignes. Chaque lien a un monostable 74HCT123 (45 ms) ; chaque reset a un allongeur d'impulsion à 74HCT14 (allumé pendant le reset, puis 50 à 95 ms) ;
   - la liste du matériel et les essais. Les voyants montreront où s'arrête la sonnerie de `pa_c.d` : reset, 15 octets reçus, renvoi.
 - **À vérifier par Duncan :** le marquage des circuits, la répartition des voies sur les sections des 26LS31/32, et la marge du 7805.
+- **Précision de Duncan (même jour) :** son boîtier est fait maison. Les 4 liens passent par un couple 26LS31/32, les 4 resets par un autre (pas de mélange lien/reset par boîtier comme dans le LNK-CONV-4). Le document donne maintenant les broches de prélèvement pour cette répartition (section 3.1). Il signale deux points à contrôler :
+  - la polarisation des paires LINKIN : le 26LS32A met sa sortie à l'état haut quand ses entrées sont en l'air, et un lien au repos doit être bas ;
+  - le sens du reset vers le MC2.

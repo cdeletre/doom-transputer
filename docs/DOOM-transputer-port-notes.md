@@ -1918,3 +1918,21 @@ Première livraison de `ncmcfg` 2 à Duncan. Le moniteur interactif du NCM est �
   - Sous NT, 2000 et XP, il faut `inpout32.dll` à côté de l'exécutable : sans elle, l'outil s'arrête avec un message qui le dit.
   - Sous 98 et Me, accès direct aux ports, sans DLL.
   - `windows.h` ne passe pas sous `-za` (champs de bits) : `port_win.c` et `con_win.c` sont compilés à part, sans `-za`.
+
+### 18.19 `ncmcfg` 2 : livraison 2, `-c`, `-r` et `dsc2rm` (2026-12-14)
+
+Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relecture (`-r`) et le convertisseur `dsc2rm`. Rien de cela n'a été essayé sur le matériel : tout est testé contre le faux NCM, contre des journaux rejoués et par des tests unitaires.
+
+- **Fichiers livrés :**
+  - `ncmcfg.exe` (DOS) et `ncmcfgw.exe` (Windows), avec `-c` et `-r` ;
+  - `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows) : `.dsc` vers carte de ressources Helios, avec la ligne `Configure` de `pa_c.d` (gabarit `#NCMCFG`, voir le README) ;
+  - `README.md`, livré sous le nom `ncmcfg-README.md`.
+- **À régler sur le premier vrai journal de Duncan** (liste de « Points non vérifiés » de la conception, plus deux ajouts) :
+  - le texte exact des écrans `S` : en-tête du niveau reset, légende, `Hit any key`, et la touche qui fait passer à la page suivante ;
+  - la casse attendue par le menu (`S` ou `s`) ;
+  - le code des touches non ASCII (retour arrière : 8 ou 127 ?) ;
+  - le niveau reset doit avoir les mêmes paires que le niveau lien [déduit, p. 52] ;
+  - le fonctionnement sous Windows 98 du code produit par OpenWatcom 2, et `inpout32.dll` sous NT et XP ;
+  - l'ordre de numérotation des processeurs par `pa_c.d` [déduit du désassemblage] ;
+  - (ajout) si les vraies pages `S` effacent l'écran (tag 0), et si `S` ou n'importe quelle touche les fait avancer ;
+  - (ajout) le texte exact de l'écran du niveau reset.

@@ -52,6 +52,10 @@ void t_tt_inschar(void);
 void t_tt_crlf_defilement(void);
 void t_vs_long(void);
 void t_vs_find(void);
+void t_journal_ecrit(void);
+void t_journal_16(void);
+void t_journal_rejoue(void);
+void t_journal_aller_retour(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -104,6 +108,10 @@ int main(void)
     RUN(t_tt_crlf_defilement);
     RUN(t_vs_long);
     RUN(t_vs_find);
+    RUN(t_journal_ecrit);
+    RUN(t_journal_16);
+    RUN(t_journal_rejoue);
+    RUN(t_journal_aller_retour);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

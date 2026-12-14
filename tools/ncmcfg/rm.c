@@ -6,7 +6,6 @@
 #include "rm.h"
 
 #define NOM_MAX   9     /* 8 caracteres + NUL */
-#define TMPL_MAX  65536L
 #define MARQUE    "#NCMCFG"
 
 typedef struct {
@@ -31,9 +30,11 @@ static void ligne(FILE *o, const char *s)
 /* dst : "~nom" (nom : 8 caracteres au plus) */
 static void champ(char *dst, const char *nom)
 {
+    size_t k = strlen(nom);
+    if (k > NOM_MAX - 1) k = NOM_MAX - 1;
     dst[0] = '~';
-    strncpy(dst + 1, nom, NOM_MAX - 1);
-    dst[NOM_MAX] = '\0';
+    memcpy(dst + 1, nom, k);
+    dst[1 + k] = '\0';
 }
 
 static int est_special(int logical)
@@ -68,25 +69,79 @@ static void bloc(FILE *o, const rm_proc *p, int np, const char *opts)
     ligne(o, "\t}");
 }
 
-/* Ligne dont le contenu, sans blancs, vaut MARQUE ? */
-static int est_marque(const char *s, const char *fin)
+/* Passe 1 du gabarit, octet par octet (aucun tampon, aucune taille
+ * limite) : compte les lignes qui valent MARQUE (blancs de tete et de
+ * queue ignores), note leur position, et cherche tok comme mot entier
+ * (le caractere suivant n'est pas alphanumerique). */
+typedef struct {
+    int marques;
+    long debut, fin;   /* de la derniere marque : [debut, fin[ */
+    int tok;           /* tok trouve en entier */
+} scan_t;
+
+static int alnum(int c)
 {
-    size_t k = strlen(MARQUE);
-    while (s < fin && (*s == ' ' || *s == '\t' || *s == '\r')) s++;
-    while (fin > s && (fin[-1] == ' ' || fin[-1] == '\t' || fin[-1] == '\r'))
-        fin--;
-    return (size_t)(fin - s) == k && memcmp(s, MARQUE, k) == 0;
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z');
 }
 
-int rm_write(FILE *out, const dsc_net *n, const char *root, int rootlink,
-             const char *opts, FILE *tmpl, char *err, int errlen)
+static void scanne(FILE *t, const char *tok, scan_t *r)
 {
-    static rm_proc p[DSC_MAXPROC];
-    static char tbuf[TMPL_MAX + 1];
-    int np = 0, i, j, k, a, b, host = -1, first;
-    size_t tl = 0, debut = 0, fin = 0, pos;
-    int marques = 0;
-    char buf[200], nom[20];
+    int c, phase = 0, k = 0, m = 0, attente = 0;
+    int lt = (int)strlen(tok), lm = (int)strlen(MARQUE);
+    long pos = 0, ldebut = 0;
+
+    r->marques = 0;
+    r->debut = r->fin = 0;
+    r->tok = 0;
+    rewind(t);
+    for (;;) {
+        c = getc(t);
+        /* mot entier */
+        if (attente) {
+            attente = 0;
+            if (!alnum(c)) r->tok = 1;
+            m = 0;
+        }
+        if (c != EOF) {
+            if (m > 0 && tok[m] == (char)c) {
+                m++;
+                if (m == lt) { attente = 1; m = 0; }
+            } else {
+                m = (tok[0] == (char)c) ? 1 : 0;
+            }
+        }
+        /* ligne marque : phase 0 tete, 1 dans MARQUE, 2 queue, 3 non */
+        if (c == '\n' || c == EOF) {
+            if (phase == 2 || (phase == 1 && k == lm)) {
+                if (k == lm) {
+                    r->marques++;
+                    r->debut = ldebut;
+                    r->fin = (c == EOF) ? pos : pos + 1;
+                }
+            }
+            if (c == EOF) break;
+            phase = 0;
+            k = 0;
+            ldebut = pos + 1;
+        } else if (c == ' ' || c == '\t' || c == '\r') {
+            if (phase == 1) phase = 2;
+        } else if (phase == 0 || phase == 1) {
+            if (k < lm && MARQUE[k] == (char)c) { phase = 1; k++; }
+            else phase = 3;
+        } else {
+            phase = 3;
+        }
+        pos++;
+    }
+}
+
+/* Modele : noms, champs des liens ; first = processeur lie a l'hote. */
+static int modele(const dsc_net *n, const char *root, int rootlink,
+                  rm_proc *p, int *pnp, int *pfirst, char *err, int errlen)
+{
+    int np = 0, i, j, k = 0, a, b, first = -1, host;
+    char nom[20];
 
     if (root == NULL || root[0] == '\0' || strlen(root) > 8) {
         erreur(err, errlen, "nom de racine invalide");
@@ -98,8 +153,6 @@ int rm_write(FILE *out, const dsc_net *n, const char *root, int rootlink,
                : "lien de racine invalide (1 a 3)");
         return -1;
     }
-    /* noms, dans l'ordre des lignes PROCESSOR */
-    k = 0;
     for (i = 0; i < n->nproc; i++) {
         if (n->proc[i].logical == DSC_HOST) continue;
         if (np >= DSC_MAXPROC) break;
@@ -114,8 +167,6 @@ int rm_write(FILE *out, const dsc_net *n, const char *root, int rootlink,
         for (j = 0; j < 4; j++) p[np].f[j][0] = '\0';
         np++;
     }
-    /* liens */
-    first = -1;
     for (i = 0; i < n->nlink; i++) {
         const dsc_link *l = &n->link[i];
         int la = l->la, lb = l->lb;
@@ -150,57 +201,101 @@ int rm_write(FILE *out, const dsc_net *n, const char *root, int rootlink,
         erreur(err, errlen, "aucune liaison avec l'hote 10000");
         return -1;
     }
+    *pnp = np;
+    *pfirst = first;
+    return 0;
+}
 
-    if (tmpl == NULL) {
+static int opts_ok(const char *opts, char *err, int errlen)
+{
+    if (opts == NULL || strlen(opts) > 100 || strchr(opts, '\n') != NULL
+        || strchr(opts, '\r') != NULL) {
+        erreur(err, errlen, "options invalides (100 caracteres, une ligne)");
+        return -1;
+    }
+    return 0;
+}
+
+int rm_check(const dsc_net *n, const char *root, int rootlink,
+             const char *opts, FILE *tmpl, char *err, int errlen)
+{
+    static rm_proc p[DSC_MAXPROC];
+    int np, first;
+    char tok[20];
+    scan_t sc;
+
+    if (opts_ok(opts, err, errlen) != 0) return -1;
+    if (modele(n, root, rootlink, p, &np, &first, err, errlen) != 0)
+        return -1;
+    if (tmpl != NULL) {
+        champ(tok, p[first].name);
+        scanne(tmpl, tok, &sc);
+        if (sc.marques != 1) {
+            erreur(err, errlen, "gabarit : une seule ligne #NCMCFG attendue");
+            return -1;
+        }
+        fprintf(stderr,
+                "dsc2rm : la racine %s doit declarer ~%s vers le MC2\n",
+                root, p[first].name);
+        if (!sc.tok)
+            fprintf(stderr, "dsc2rm : attention, ~%s absent du gabarit\n",
+                    p[first].name);
+    }
+    return 0;
+}
+
+static void copie(FILE *t, FILE *o, long de, long a)
+{
+    long i;
+    int c;
+    fseek(t, de, SEEK_SET);
+    for (i = de; i < a || a < 0; i++) {
+        c = getc(t);
+        if (c == EOF) break;
+        putc(c, o);
+    }
+}
+
+int rm_write(FILE *out, const dsc_net *n, const char *root, int rootlink,
+             const char *opts, FILE *tmpl, char *err, int errlen)
+{
+    static rm_proc p[DSC_MAXPROC];
+    int np, first, j;
+    char buf[200], tok[20];
+    scan_t sc;
+
+    if (opts_ok(opts, err, errlen) != 0) return -1;
+    if (modele(n, root, rootlink, p, &np, &first, err, errlen) != 0)
+        return -1;
+    if (tmpl != NULL) {
+        champ(tok, p[first].name);
+        scanne(tmpl, tok, &sc);
+        if (sc.marques != 1) {
+            erreur(err, errlen, "gabarit : une seule ligne #NCMCFG attendue");
+            return -1;
+        }
+        copie(tmpl, out, 0L, sc.debut);
+        bloc(out, p, np, opts);
+        copie(tmpl, out, sc.fin, -1L);
+    } else {
+        char r[4][NOM_MAX + 2];
         ligne(out, "network /Cluster {");
         sprintf(buf, "\treset { driver; ~%s; tram_ra.d }", root);
         ligne(out, buf);
-        {
-            char r[4][NOM_MAX + 2];
-            for (j = 0; j < 4; j++) r[j][0] = '\0';
-            strcpy(r[0], "~IO");
-            sprintf(r[rootlink], "~%s", p[first].name);
-            sprintf(buf, "\tprocessor %s\t{ %s, %s, %s, %s; }", root,
-                    r[0], r[1], r[2], r[3]);
-            ligne(out, buf);
-        }
+        for (j = 0; j < 4; j++) r[j][0] = '\0';
+        strcpy(r[0], "~IO");
+        champ(r[rootlink], p[first].name);
+        sprintf(buf, "\tprocessor %s\t{ %s, %s, %s, %s; }", root,
+                r[0], r[1], r[2], r[3]);
+        ligne(out, buf);
         sprintf(buf, "\tprocessor IO\t{ ~%s ; IO; }", root);
         ligne(out, buf);
         bloc(out, p, np, opts);
         ligne(out, "}");
-        return ferror(out) ? (erreur(err, errlen, "erreur d'ecriture"), -1) : 0;
     }
-
-    /* gabarit */
-    tl = fread(tbuf, 1, (size_t)TMPL_MAX + 1, tmpl);
-    if (tl > (size_t)TMPL_MAX) {
-        erreur(err, errlen, "gabarit trop grand");
+    if (ferror(out)) {
+        erreur(err, errlen, "erreur d'ecriture");
         return -1;
     }
-    tbuf[tl] = '\0';
-    pos = 0;
-    while (pos < tl) {
-        size_t e = pos;
-        while (e < tl && tbuf[e] != '\n') e++;
-        if (est_marque(tbuf + pos, tbuf + e)) {
-            marques++;
-            debut = pos;
-            fin = (e < tl) ? e + 1 : e;
-        }
-        pos = (e < tl) ? e + 1 : e;
-    }
-    if (marques != 1) {
-        erreur(err, errlen, "gabarit : une seule ligne #NCMCFG attendue");
-        return -1;
-    }
-    fprintf(stderr, "dsc2rm : la racine %s doit declarer ~%s vers le MC2\n",
-            root, p[first].name);
-    sprintf(buf, "~%s", p[first].name);
-    if (strstr(tbuf, buf) == NULL)
-        fprintf(stderr, "dsc2rm : attention, ~%s absent du gabarit\n",
-                p[first].name);
-    fwrite(tbuf, 1, debut, out);
-    bloc(out, p, np, opts);
-    fwrite(tbuf + fin, 1, tl - fin, out);
-    return ferror(out) ? (erreur(err, errlen, "erreur d'ecriture"), -1) : 0;
+    return 0;
 }

@@ -105,6 +105,7 @@ void t_rm_symetrie(void);
 void t_rm_special(void);
 void t_rm_gabarit(void);
 void t_rm_crlf(void);
+void t_rm_gabarit_gros(void);
 void t_rm_sans_hote(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
@@ -210,6 +211,7 @@ int main(void)
     RUN(t_rm_special);
     RUN(t_rm_gabarit);
     RUN(t_rm_crlf);
+    RUN(t_rm_gabarit_gros);
     RUN(t_rm_sans_hote);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;

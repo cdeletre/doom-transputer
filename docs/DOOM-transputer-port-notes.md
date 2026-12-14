@@ -1925,7 +1925,7 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
 
 - **Fichiers livrés :**
   - `ncmcfg.exe` (DOS) et `ncmcfgw.exe` (Windows), avec `-c` et `-r` ;
-  - `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows) : `.dsc` vers carte de ressources Helios, avec la ligne `Configure` de `pa_c.d` (gabarit `#NCMCFG`, voir le README) ;
+  - `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows) : `.dsc` vers carte de ressources Helios, avec la ligne `Configure` de `pa_c.d` (gabarit `#NCMCFG`, voir le README ; construits mais jamais lancés, ni sous DOS ni sous Windows) ;
   - `README.md`, livré sous le nom `ncmcfg-README.md`.
 - **À régler sur le premier vrai journal de Duncan** (liste de « Points non vérifiés » de la conception, plus deux ajouts) :
   - le texte exact des écrans `S` : en-tête du niveau reset, légende, `Hit any key`, et la touche qui fait passer à la page suivante ;

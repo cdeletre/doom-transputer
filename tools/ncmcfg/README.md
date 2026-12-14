@@ -166,7 +166,7 @@ dsc2rm [-h nom:lien] [-o options] [-t gabarit.rm] fichier.dsc sortie.rm
 
 Lien avec `tools/helios-rm/b008mc2.rm` : cette carte est celle d'un essai de `pa_c.d` depuis une B008. Pour la générer, remplacer dans `b008mc2.rm` les lignes intérieures `Reset`, `Configure` et `processor 01` à `04` (le bloc `\t{` ... `\t}` qui suit `processor IO`) par une seule ligne `#NCMCFG`, et passer ce fichier avec `-t`. Le bloc produit pour le `.dsc` à 4 nœuds est celui de `b008mc2.rm`, aux lignes de commentaire près (avec `-o "debug inmos MC2/32-2"` pour la ligne `Configure` de cette carte).
 
-Exécutables : `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows), dans `build/ncmcfg/` (`make dos`, `make win`).
+Exécutables : `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows), dans `build/ncmcfg/` (`make dos`, `make win`). Ils ont été construits mais jamais lancés, ni sous DOS ni sous Windows. Le gabarit est lu en deux passes, sans tampon ni limite de taille ; tout est vérifié avant d'ouvrir la sortie, donc un échec ne touche pas à une carte existante.
 
 Sous Helios : `c -o dsc2rm dsc2rm.c rm.c dsc.c`.
 

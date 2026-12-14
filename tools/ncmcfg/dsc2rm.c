@@ -114,6 +114,12 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+    err[0] = '\0';
+    if (rm_check(&net, root, rootlink, opts, ft, err, (int)sizeof err) != 0) {
+        fprintf(stderr, "dsc2rm : %s\n", err);
+        if (ft != NULL) fclose(ft);
+        return 1;
+    }
     fo = fopen(files[1], "wb");
     if (fo == NULL) {
         fprintf(stderr, "dsc2rm : impossible de creer %s\n", files[1]);

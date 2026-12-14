@@ -252,3 +252,48 @@ void t_rm_sans_hote(void)
     CHECK(ecrire(&n, "00", 3, NULL, buf, (int)sizeof buf, err) == -1);
     CHECK(strstr(err, "aucune liaison avec l'hote 10000") != NULL);
 }
+
+/* Gabarit de plus de 64 Ko (limite d'un segment DOS), dont une ligne de
+ * 70000 caracteres sans fin de ligne avant la marque. */
+void t_rm_gabarit_gros(void)
+{
+    static dsc_net n;
+    static char src[1000], buf[4000], res[200000];
+    static char pre[80000], post[1000];
+    char err[200];
+    const char *b, *e;
+    size_t lb, lp, lq, k;
+    FILE *o, *t;
+    strcpy(src, EN_TETE);
+    strcat(src, BLOC4);
+    CHECK(lire_chaine(src, &n) == 0);
+    CHECK(ecrire(&n, "00", 3, NULL, buf, (int)sizeof buf, err) == 0);
+    b = strstr(buf, "\t{\r\n");
+    e = strstr(buf, "\t}\r\n");
+    CHECK(b != NULL && e != NULL);
+    if (b == NULL || e == NULL) return;
+    lb = (size_t)(e + 4 - b);
+    memset(pre, 'x', 70000);
+    memcpy(pre + 70000, "\r\n\tavant ~01\r\n", 14);
+    lp = 70014;
+    strcpy(post, "apres\r\n\xff\x00z");
+    lq = 11;
+    t = tmpfile();
+    o = tmpfile();
+    CHECK(t != NULL && o != NULL);
+    if (t == NULL || o == NULL) return;
+    fwrite(pre, 1, lp, t);
+    fwrite("  #NCMCFG\t\r\n", 1, 12, t);
+    fwrite(post, 1, lq, t);
+    rewind(t);
+    CHECK(rm_check(&n, "00", 3, "inmos MC2/32-2", t, err, 200) == 0);
+    CHECK(rm_write(o, &n, "00", 3, "inmos MC2/32-2", t, err, 200) == 0);
+    rewind(o);
+    k = fread(res, 1, sizeof res, o);
+    fclose(o);
+    fclose(t);
+    CHECK(k == lp + lb + lq);
+    CHECK(memcmp(res, pre, lp) == 0);
+    CHECK(memcmp(res + lp, b, lb) == 0);
+    CHECK(memcmp(res + lp + lb, post, lq) == 0);
+}

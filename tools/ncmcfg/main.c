@@ -17,6 +17,7 @@ static int g_linkno = 0;          /* -l : lien relie a ConfigIn */
 #elif defined(__DOS__)
 #include "link_dos.h"
 static unsigned g_base = 0x150;   /* -b : notes 18.9, defaut INMOS */
+static int g_relay = 0;           /* -l : lien du transputer de la carte (relais) */
 #endif
 
 static int quiet = 0;
@@ -85,7 +86,14 @@ static int open_link(ncm_link *l, int mute, int nack)
     return link_hel_init(l, g_linkno);
 #elif defined(__DOS__)
     (void)mute; (void)nack;
-    return link_dos_init(l, g_base);
+    if (link_dos_init(l, g_base) != 0) return -1;
+    if (g_relay != 0) {
+        if (link_dos_relay(g_base, g_relay) != 0) return -1;
+        if (!quiet)
+            printf("relais charge : lien 0 <-> lien %d du transputer de la carte\n",
+                   g_relay);
+    }
+    return 0;
 #else
     (void)l; (void)mute; (void)nack;
     fprintf(stderr, "ncmcfg : aucune couche lien dans cette version\n");
@@ -102,7 +110,7 @@ static void usage(void)
 #elif defined(__TRAN)
         " [-l lien]"
 #elif defined(__DOS__)
-        " [-b adresse]"
+        " [-b adresse] [-l lien]"
 #endif
         " fichier.dsc\n"
         "  -v version seulement (ignore le reste)  -n afficher le plan sans envoyer\n"
@@ -113,6 +121,9 @@ static void usage(void)
         "  -l lien 0..3 relie a ConfigIn (0)\n"
 #elif defined(__DOS__)
         "  -b adresse de la carte hote, ex. 0x150 (0x150)\n"
+        "  -l lien 1..3 du transputer de la carte relie a ConfigIn : charge\n"
+        "     un relais sur ce transputer (B004 : -l 3 comme boot_ncm) ;\n"
+        "     sans -l, l'adaptateur du PC doit etre relie a ConfigIn\n"
 #endif
         );
 }
@@ -120,6 +131,11 @@ static void usage(void)
 static int fail_ncm(const char *what, int rc)
 {
     fprintf(stderr, "ncmcfg : %s : %s\n", what, ncm_strerror(rc));
+#if defined(__DOS__) && !defined(NCMCFG_SIM) && !defined(__TRAN)
+    if (g_relay == 0 && strcmp(what, "ouverture") == 0)
+        fprintf(stderr, "ncmcfg : si ConfigIn est relie a un lien du transputer "
+                "de la carte, ajouter -l <lien> (ex. -l 3 comme boot_ncm)\n");
+#endif
     return 2;
 }
 
@@ -178,6 +194,15 @@ int main(int argc, char **argv)
                 break;
 #endif
 #if defined(__DOS__) && !defined(NCMCFG_SIM) && !defined(__TRAN)
+            case 'l':
+                if (++i >= argc) { usage(); return 1; }
+                if (num(argv[i], 1, 3, &v) != 0) {
+                    fprintf(stderr, "ncmcfg : lien hors de 1..3 (le lien 0 "
+                            "est relie au PC)\n");
+                    return 1;
+                }
+                g_relay = (int)v;
+                break;
             case 'b':
                 if (++i >= argc) { usage(); return 1; }
                 {

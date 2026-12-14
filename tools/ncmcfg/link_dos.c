@@ -7,13 +7,20 @@
  *   base+2 etat reception (bit 0 = octet present),
  *   base+3 etat emission (bit 0 = pret).
  * Init : 0 dans base+2 et base+3 = interruptions coupees (initC012,
- * annexe C p. 32-33). Jamais de reset ni d'analyse (base+0x10/0x11). */
+ * annexe C p. 32-33).
+ * Sans -l : jamais de reset ni d'analyse (base+0x10/0x11) ; l'adaptateur
+ * doit etre relie directement a ConfigIn.
+ * Avec -l n : ConfigIn est sur le lien n du transputer de la carte (B004
+ * cablee pour "boot_ncm -l 3"). link_dos_relay reinitialise ce transputer
+ * (doReset, annexe C p. 33 ; le C012 de la B008 est reinitialise avec lui,
+ * schema p. 49) et lui charge par le lien 0 le relais de relay.c. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 #include <conio.h>
 #include "ncmlink.h"
 #include "link_dos.h"
+#include "relay.h"
 
 static unsigned g_base;
 
@@ -53,6 +60,50 @@ static int dos_in(ncm_link *l, unsigned char *b, int n, long timeout_ms)
         while ((inp(g_base + 2) & 1) == 0)
             if (elapsed_ms(&t0) > timeout_ms) return -2;
         b[i] = (unsigned char)(inp(g_base) & 0xFF);
+    }
+    return 0;
+}
+
+/* attente active d'au moins ms millisecondes */
+static void wait_ms(long ms)
+{
+    clock_t t0 = clock();
+    while (elapsed_ms(&t0) < ms)
+        ;
+}
+
+int link_dos_relay(unsigned base, int link)
+{
+    unsigned char pkt[RELAY_MAX];
+    int n, i, k;
+    clock_t t0;
+    n = relay_boot(link, pkt, (int)sizeof pkt);
+    if (n < 0) {
+        fprintf(stderr, "ncmcfg : lien %d invalide pour le relais (1..3)\n", link);
+        return -1;
+    }
+    /* doReset (annexe C) : analyse a 0, reset a 1, puis a 0 ; les boucles
+     * de l'annexe deviennent des attentes de 100 ms (pas de clock() 55 ms) */
+    outp(base + 0x11, 0);
+    wait_ms(100L);
+    outp(base + 0x10, 1);
+    wait_ms(100L);
+    outp(base + 0x10, 0);
+    wait_ms(100L);
+    outp(base + 2, 0);
+    outp(base + 3, 0);
+    for (k = 0; k < 16 && (inp(base + 2) & 1); k++)   /* octets perimes */
+        (void)inp(base);
+    for (i = 0; i < n; i++) {
+        t0 = clock();
+        while ((inp(base + 3) & 1) == 0)
+            if (elapsed_ms(&t0) > 2000L) {
+                fprintf(stderr, "ncmcfg : le transputer de la carte n'accepte pas "
+                        "le relais (octet %d sur %d) ; cavalier Link de la B004 ?\n",
+                        i, n);
+                return -1;
+            }
+        outp(base + 1, pkt[i]);
     }
     return 0;
 }

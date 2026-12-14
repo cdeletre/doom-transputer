@@ -2,14 +2,14 @@
 
 `ncmcfg` lit un fichier `.dsc` Parsytec et configure en une fois le réseau d'un MC2/32 par le gestionnaire de réseau (NCM 3.0). Il passe par le lien **Config In**, en mode « non interactif » du NCM (manuel NCM p. 71-73, notes §18.1). C'est l'équivalent de ce que l'on fait à la main dans MTOOL, canal par canal, mais sans la « sonnerie » d'une entrée utilisateur, qui échoue avec `saconfig` / `hconfig` (notes §18.4).
 
-Séquence envoyée : ouverture (`#54494E49`, le NCM renvoie sa version), remise à zéro des NCU (14, sauf `-k`), connexions (11), réservation des processeurs (17), fermeture (99). L'outil ne touche **jamais** au reset ni à l'analyse de la carte hôte.
+Séquence envoyée : ouverture (`#54494E49`, le NCM renvoie sa version), remise à zéro des NCU (14, sauf `-k`), connexions (11), réservation des processeurs (17), fermeture (99). Sous DOS, l'outil ne touche au reset de la carte hôte qu'avec `-l` (relais, voir plus bas), et jamais à l'analyse.
 
 Licence MIT (voir `LICENSE`).
 
 ## Options
 
 ```
-ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse | -l lien] fichier.dsc
+ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] fichier.dsc
   -v      version du NCM seulement (aucune configuration)
   -n      afficher le plan sans rien envoyer
   -u n    utilisateur 1..8 (1)
@@ -18,7 +18,11 @@ ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse | -l lien] fichier.ds
   -q      silencieux
   -t ms   délai d'attente d'une réponse (5000)
   -b adr  DOS : adresse d'E/S de la carte hôte B004/B008 (0x150)
-  -l n    Helios : lien du transputer relié à ConfigIn (0)
+  -l n    lien du transputer relié à ConfigIn :
+            Helios : lien du transputer qui exécute ncmcfg, 0..3 (0)
+            DOS : lien du transputer de la carte hôte, 1..3 ; charge un relais
+            (B004 câblée pour boot_ncm -l 3 : -l 3). Sans -l, l'adaptateur
+            du PC doit être relié directement à ConfigIn.
 ```
 
 Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 lien ou NCM (carte absente, pas de réponse, refus, version invalide).
@@ -27,8 +31,11 @@ Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une versi
 
 ## Les trois essais conseillés, dans l'ordre
 
-1. `ncmcfg -v` : ouvre le mode non interactif et affiche la version. `NCM 3.0` est attendu. Aucun risque : rien n'est configuré. Si rien ne répond, vérifier le câble ConfigIn, que le NCM est démarré (`boot_ncm`) et l'adresse `-b`.
-   - **Limite de la version DOS (constatée le 2026-12-14) :** elle parle directement à l'adaptateur de lien (C002/C012) de la carte hôte. Elle ne marche donc que si **le lien de cet adaptateur** va à ConfigIn. Sur une B004 câblée comme pour `boot_ncm -l 3` (ConfigIn sur le lien 3 du transputer de la carte), les octets partent vers le lien 0 de ce transputer, que personne ne lit. Le premier mot n'est jamais acquitté et l'outil répond « ouverture : erreur d'entree-sortie sur le lien » au bout de 5 s. Rien n'a été envoyé au NCM. Même situation sur une B008 si le C012 est relié au TRAM du slot 0 (réglage d'usine).
+Sur une B004 câblée comme pour `boot_ncm -l 3`, sous DOS, après `boot_ncm` : ajouter `-l 3` à chaque commande.
+
+1. `ncmcfg -v` (B004 : `ncmcfg -l 3 -v`) : ouvre le mode non interactif et affiche la version. `NCM 3.0` est attendu. Rien n'est configuré. Si rien ne répond, vérifier le câble ConfigIn, que le NCM est démarré (`boot_ncm`), l'adresse `-b` et le lien `-l`.
+   - Sans `-l`, sur une B004 câblée pour `boot_ncm -l 3`, l'outil répond « ouverture : erreur d'entree-sortie sur le lien » au bout de 5 s (premier essai de Duncan, 2026-12-14) : les octets partent vers le lien 0 du transputer de la carte, que personne ne lit. Rien n'est envoyé au NCM.
+   - Avec `-l`, l'outil affiche d'abord « relais charge : lien 0 <-> lien 3 du transputer de la carte ». Si le NCM ne répond plus ensuite, alors qu'il répondait avant : le reset du transputer de la carte l'a peut-être réinitialisé (voir « Relais »). Relancer `boot_ncm` et le signaler.
 2. `ncmcfg -n fichier.dsc` : affiche la renumérotation des liens, les connexions par NCU et les processeurs réservés, sans rien envoyer. À relire.
 3. `ncmcfg fichier.dsc` : envoie la configuration. Vérifier ensuite dans le moniteur de MTOOL avec `S` (état) et `X` (connexions) que les canaux sont ceux affichés à l'étape 2.
 
@@ -44,7 +51,24 @@ make -C tools/ncmcfg dos     # -> build/ncmcfg/ncmcfg.exe
 
 La couche DOS (`link_dos.c`) parle au C012 de la carte hôte par scrutation (notes §18.9, guide IMS B008 tableau 7 p. 30) : données en `base+0` / `base+1`, état en `base+2` / `base+3` (bit 0). Au démarrage, elle écrit 0 dans `base+2` et `base+3` (interruptions coupées, comme `initC012`). Les délais sont mesurés avec `clock()` (pas de 55 ms). Si les deux registres d'état lisent `0xFF` (bus sans carte), l'outil s'arrête : « aucune carte a l'adresse 0x... », code 2.
 
-Essai en émulateur : sous DOSBox 0.74 (sans carte), `ncmcfg.exe -n pipe3.dsc` donne exactement la même sortie que la version simulée. `-v` y détecte l'absence de carte et sort avec le code 2.
+### Relais (`-l`)
+
+Sur la B004, l'adaptateur du PC (C002) n'atteint que le lien 0 du transputer de la carte (cavalier « Link », manuel B004 §1.7). Quand ConfigIn est sur un autre lien de ce transputer, `ncmcfg -l n` fait comme `boot_ncm` : il passe par ce transputer.
+1. Il réinitialise le transputer de la carte (`doReset` du guide B008, annexe C : analyse à 0, reset à 1 puis à 0 ; registres `base+0x11` et `base+0x10`). Sur la B008, le C012 est réinitialisé en même temps (signal `Mod0Reset`, schéma p. 49).
+2. Il lui envoie par le lien 0 un paquet de démarrage de 70 octets (`relay.c`) : deux processus qui recopient octet par octet le lien 0 vers le lien n et le lien n vers le lien 0.
+3. Le protocole du NCM passe ensuite à travers ce relais, sans autre changement.
+
+Le relais suit la convention de démarrage par lien du transputer (premier octet = longueur, code chargé à MemStart, Wptr = premier mot libre après le code, priorité basse ; annexe du jeu d'instructions et note technique 34 d'INMOS sur transputer.net). Il commence par déplacer son espace de travail (`ajw`), puis initialise les files de processus et les mots des liens, comme le programme de démarrage de la note 34. Il ne dépend ni de MemStart (T4 ou T8) ni de la taille du mot.
+
+**Effet du reset sur le NCM [déduit, à confirmer au premier essai] :**
+- **B004 :** le port de sous-système est un verrou commandé par logiciel, qui n'est pas relié au reset de la carte (manuel B004 §2.2.4). Le reset de ce câble ne bouge donc pas. En revanche, le **Down** recopie le reset de la carte : rien de ce qui doit survivre ne doit y être branché.
+- **B008 :** un TRAM qui possède un port de sous-système doit réinitialiser ce port quand il est lui-même réinitialisé (guide B008 §2.3.1). La broche 33 du D37 suit donc le reset du slot 0. Si le reset de ConfigIn est câblé sur cette broche, `-l` effacera le NCM. Sur la B008, préférer la version Helios.
+
+**Test sur PC :** `tests/test_relay.c` contient un petit émulateur de transputer. Il démarre le paquet comme après un reset (mémoire, files et mots de liens remplis d'octets quelconques), fait passer des octets dans les deux sens, et vérifie qu'aucun mot de descripteur n'écrase le code. Il est essayé pour les liens 1, 2, 3 et pour MemStart `#80000048` (T4) et `#80000070` (T8).
+
+### Essai en émulateur
+
+Sous DOSBox 0.74 (sans carte), `ncmcfg.exe -n pipe3.dsc` donne exactement la même sortie que la version simulée. `-v` y détecte l'absence de carte et sort avec le code 2.
 
 ## Version Helios
 
@@ -70,6 +94,7 @@ make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exe DOS
 - **GDS-II et processeurs spéciaux** (1100-1800) : la table de la p. 128 est en désaccord avec notes §17.3. On suit §18.5.
 - **Code 22** du protocole : non utilisé ; seul le code 17 réserve les processeurs.
 - Valeur de retour de `LinkIn` / `LinkOut` (0 = réussite) : déduite du listing 13, à confirmer sous Helios.
+- Relais (`-l`) : jamais essayé sur un vrai transputer. L'émulateur suit la convention de démarrage publiée par INMOS, mais pas le détail du matériel des liens.
 - Bits 1-7 des registres d'état du C012 : non documentés ; la détection « carte absente » suppose qu'ils lisent 0 sur une vraie carte.
 - Sous Helios, délai et erreur de `LinkIn` ne se distinguent pas : en cas de « pas de reponse » douteux, réessayer avec un `-t` plus grand.
 
@@ -77,4 +102,6 @@ make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exe DOS
 
 - *MultiCluster-2 Network Configuration Manager* (Parsytec), p. 16-23, 69-73, 128-141 : notes §18.1-18.6.
 - *Helios Application Guide* (Helios 1.15), p. 70-72 : notes §18.7 ; en-têtes `link.h`, `config.h`, `helios.h` d'Helios.
-- *IMS B008 User Guide and Reference Manual*, tableau 7 p. 30, annexe C p. 32-33 : notes §18.9.
+- *IMS B008 User Guide and Reference Manual*, tableau 7 p. 30, annexe C p. 32-33 : notes §18.9 ; schéma p. 49 (reset du C012).
+- *IMS B004 user manual*, §1.7 (cavalier Link) et §2.2.4 (verrou de sous-système).
+- INMOS, note technique 34 et annexe du jeu d'instructions (transputer.net) : démarrage par lien.

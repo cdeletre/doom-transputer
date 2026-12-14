@@ -34,6 +34,9 @@ void t_proto_timeout_milieu(void);
 void t_proto_close_ack(void);
 void t_proto_flux_brut(void);
 void t_proto_ack_negatif(void);
+void t_relay_liens(void);
+void t_relay_refus(void);
+void t_relay_stable(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -69,6 +72,9 @@ int main(void)
     RUN(t_proto_close_ack);
     RUN(t_proto_flux_brut);
     RUN(t_proto_ack_negatif);
+    RUN(t_relay_liens);
+    RUN(t_relay_refus);
+    RUN(t_relay_stable);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

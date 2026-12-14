@@ -150,6 +150,26 @@ La couche Helios (`link_hel.c`) suit le listing 13 du *Helios Application Guide*
 
 Le dossier `fake_helios/` contient des en-têtes minimaux écrits ici, qui servent seulement à vérifier la syntaxe sur PC (`make check`).
 
+## dsc2rm : du .dsc à la carte de ressources Helios
+
+`dsc2rm` est un programme à part, qui convertit un `.dsc` en carte de ressources Helios (`.rm`) dont le bloc intérieur porte la ligne `Configure { driver; ...; pa_c.d }`. Le MC2 décrit par le `.dsc` peut alors être démarré depuis Helios.
+
+```
+dsc2rm [-h nom:lien] [-o options] [-t gabarit.rm] fichier.dsc sortie.rm
+```
+
+- `-h nom:lien` : nom du processeur racine (1 à 8 caractères alphanumériques) et son lien vers le MC2 (1 à 3). Défaut `00:3`. Le lien 0 est refusé : il va au serveur d'E/S.
+- `-o options` : options de `pa_c.d`. Défaut `inmos MC2/32-2`.
+- `-t gabarit.rm` : carte existante, recopiée telle quelle (octet pour octet) sauf la ligne qui, sans blancs, vaut `#NCMCFG` : elle est remplacée par le bloc, de `\t{` à `\t}`. Il faut exactement une telle ligne (sinon erreur). Sans gabarit, une carte minimale est écrite.
+- Les processeurs du MC2 s'appellent `01`, `02`... dans l'ordre des lignes `PROCESSOR` ; un processeur spécial (1100 à 1800) porte son numéro logique. Le premier processeur relié à l'hôte 10000 est celui que la racine doit déclarer (`~01` par défaut) : la racine reçoit `~01` sur son lien, et ce processeur reçoit `~<racine>` sur son lien vers l'hôte. Avec un gabarit, `dsc2rm` rappelle sur `stderr` ce que la racine doit déclarer, et avertit si `~01` n'apparaît nulle part dans le gabarit.
+- Le fichier est écrit en CRLF, sur toutes les plateformes. Un `.dsc` écrit par `ncmcfg -r` est accepté. Codes de sortie : 0 ou 1.
+
+Lien avec `tools/helios-rm/b008mc2.rm` : cette carte est celle d'un essai de `pa_c.d` depuis une B008. Pour la générer, remplacer dans `b008mc2.rm` les lignes intérieures `Reset`, `Configure` et `processor 01` à `04` (le bloc `\t{` ... `\t}` qui suit `processor IO`) par une seule ligne `#NCMCFG`, et passer ce fichier avec `-t`. Le bloc produit pour le `.dsc` à 4 nœuds est celui de `b008mc2.rm`, aux lignes de commentaire près (avec `-o "debug inmos MC2/32-2"` pour la ligne `Configure` de cette carte).
+
+Exécutables : `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows), dans `build/ncmcfg/` (`make dos`, `make win`).
+
+Sous Helios : `c -o dsc2rm dsc2rm.c rm.c dsc.c`.
+
 ## Tests sur PC
 
 ```

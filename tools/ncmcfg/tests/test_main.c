@@ -99,6 +99,14 @@ void t_fake_autre_touche(void);
 void t_fake_injections(void);
 void t_fake_touches(void);
 
+void t_rm_bloc4(void);
+void t_rm_hote_3e(void);
+void t_rm_symetrie(void);
+void t_rm_special(void);
+void t_rm_gabarit(void);
+void t_rm_crlf(void);
+void t_rm_sans_hote(void);
+
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
 
@@ -196,6 +204,13 @@ int main(void)
     RUN(t_vf_aller_retour);
     RUN(t_vf_aller_retour_u2);
     RUN(t_vf_non_traduite);
+    RUN(t_rm_bloc4);
+    RUN(t_rm_hote_3e);
+    RUN(t_rm_symetrie);
+    RUN(t_rm_special);
+    RUN(t_rm_gabarit);
+    RUN(t_rm_crlf);
+    RUN(t_rm_sans_hote);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

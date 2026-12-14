@@ -1871,3 +1871,31 @@ Une consigne Parsytec peut donc être juste pour Helios 1.1 et fausse sous 1.31.
 - `Q.DSC` et `TWOPIPE.DSC` : l'hôte est numéroté 11000 et 20000, au lieu de 10000. `ncmcfg` ne connaît que 10000. Ces numéros désignent peut-être d'autres entrées USER (chapitre 3.3 du manuel, à lire).
 - `TRY.DSC` : des lignes commentées par `#`. Le NCM saute une ligne sans mot-clé, mais il n'est pas sûr qu'il ignore une ligne `# PROCESSOR …`.
 - `MYPIPE.DSC`, `PIPE60.DSC`, `PIPE64.DSC`, `PIPE68.DSC` : 61 à 65 processeurs, pour une machine plus grande que le MC2/32. Leur refus est normal.
+
+### 18.17 Protocole d'écran du moniteur du NCM : la table officielle (2026-12-14)
+
+Le manuel NCM (p. 71) dit que le mode interactif parle le « protocole du serveur MultiTool ». Le guide TDS d'INMOS, partie 2 (72 TDS 276 02, mars 1991, annexe C.2 p. 183, `streamio.inc`), définit le protocole `SS` comme « le même que le protocole d'écran du TDS d'INMOS ». C'est un `CASE` occam : les tags sont numérotés dans l'ordre, à partir de 0, sur un octet.
+
+| Tag | Nom | Arguments |
+|---|---|---|
+| 0 | reset | — |
+| 1-4 | up, down, left, right | — |
+| 5 | goto | x, y (INT32 ; origine (0,0) en haut à gauche, d'après `ss.goto.xy`) |
+| 6 | ins.char | 1 octet |
+| 7 | del.char | — |
+| 8 | out.string | longueur INT32, puis les octets |
+| 9, 10 | clear.eol, clear.eos | — |
+| 11, 12 | ins.line, del.line | — |
+| 13 | beep | — |
+| 14 | spare | — |
+| 15 | terminate | — |
+| 16, 17 | help, initialise | — |
+| 18 | out.byte | 1 octet |
+| 19 | out.int | INT32 |
+| 20-24 | key.raw, key.cooked, release, claim, endstream | — |
+| 25 | set.poll | INT32 |
+
+- **Vérifié :** cette table correspond exactement à ce que décode `NCMCTRLM.CEX` (§17.2). Les sens « probables » de §17.2 sont donc confirmés.
+- Côté clavier, d'après la note technique 28 d'INMOS (§2.1), les touches de fonction du TDS sont des entiers ≥ 200. Leur table n'a pas été trouvée.
+- Copie du guide : `~/ref/manuels/inmos-tds-276-02-otdsug2.pdf` (hors dépôt).
+- Usage : moniteur interactif de `ncmcfg` 2, voir `docs/superpowers/specs/2026-12-14-ncmcfg-moniteur-design.md`.

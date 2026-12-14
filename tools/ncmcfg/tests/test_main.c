@@ -60,6 +60,11 @@ void t_journal_malforme(void);
 void t_journal_lignes_vides(void);
 void t_journal_mot_negatif_et_x(void);
 void t_journal_epuise(void);
+void t_fake_menu(void);
+void t_fake_pages(void);
+void t_fake_quitte(void);
+void t_fake_autre_touche(void);
+void t_fake_injections(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-24s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -120,6 +125,11 @@ int main(void)
     RUN(t_journal_lignes_vides);
     RUN(t_journal_mot_negatif_et_x);
     RUN(t_journal_epuise);
+    RUN(t_fake_menu);
+    RUN(t_fake_pages);
+    RUN(t_fake_quitte);
+    RUN(t_fake_autre_touche);
+    RUN(t_fake_injections);
     printf("%d verifications, %d echecs\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

@@ -7,7 +7,7 @@ OUT    := build
 
 CORE   := dsc.c chan.c route.c ncm.c plan.c relay.c vscr.c tt.c journal.c
 SIM    := link_sim.c fakencm.c replay.c
-TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c tests/test_ncm.c tests/test_relay.c tests/test_tt.c tests/test_journal.c
+TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.c tests/test_ncm.c tests/test_relay.c tests/test_tt.c tests/test_journal.c tests/test_fakemoni.c
 
 # OpenWatcom v2 (hors depot) pour l'executable DOS 16 bits.
 WATCOM ?= $(HOME)/opt/openwatcom

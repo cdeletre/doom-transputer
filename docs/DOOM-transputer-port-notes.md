@@ -1967,3 +1967,30 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
   - a-t-il le D7314 (ou un D7214), avec ses disquettes et sa licence ?
   - a-t-il le *C Toolset User Guide* et le *Reference Manual* ? Le manuel de livraison ne décrit ni les bibliothèques ni `icconf` ;
   - ce qui le pousse vers `icc`, est-ce surtout de compiler sur le PC plutôt que sous Helios ?
+
+**Réponse de Duncan (2026-12-14) :**
+- il cherchait surtout à compiler des binaires Helios sur un ordinateur moderne : la réponse est non avec le toolset INMOS ;
+- les disquettes des toolsets INMOS ont été sauvegardées par la communauté et sont disponibles ;
+- DOOM sans Helios n'est **pas** le but : la piste ci-dessus est abandonnée ;
+- sa vision à très long terme : un MC2 totalement autonome, sans PC hôte (interfaces clavier, SCSI et vidéo, démarrage autonome). Hors sujet pour l'instant.
+
+**Autres pistes pour compiler sur un ordinateur moderne** (recherche du 2026-12-14) :
+- **Helios-NG** (github.com/axelmuhr/Helios-NG, sources d'Helios 1.31, GPL v3) : la compilation documentée vise toujours un hôte Sun4 (`HOWTO_MAKE.txt`, `makeinc/makesun4`) ; dernier commit sur `master` : décembre 2021.
+- **Phase « Hati »** (geekdot.com/hati, 19 mars 2014) : compiler ces sources sous Linux, toujours pour le transputer. Le compilateur Norcroft `nc` compilait dans l'arbre modifié de l'auteur, mais ces modifications ne sont pas publiées ; la branche `hati` bloque sur les outils de l'hôte. Personne ne dit avoir fait tourner sous Helios un programme produit ainsi.
+- **Émulateur :** aucun émulateur de transputer capable de faire tourner Helios sur un PC n'a été trouvé.
+- **Bilan :** pas de compilateur croisé utilisable aujourd'hui. En construire un à partir de Helios-NG est un projet à part, avec une inconnue de taille : la compatibilité de ses objets avec les bibliothèques d'Helios 1.31 et le C 2.08 de Duncan.
+
+**Question subsidiaire de Duncan : le compilateur C d'Helios répartit-il le travail sur le réseau ?** Compiler sur tout le MC2 est-il plus rapide que sur la B008 seule ?
+- **Pas tout seul.** Le pilote `c` enchaîne le compilateur, l'assembleur et l'éditeur de liens, et `make` lance le pilote « one by one », un fichier après l'autre (*The Helios Operating System*, §3.1.4, p. 102-103).
+- **Le shell peut répartir.** En mode Unix, les commandes tournent sur le processeur du shell. En mode CDL (`set cdl`), le shell envoie toutes les commandes au Task Force Manager, qui répartit la charge sur le réseau. Exemple du livre : dans `cc test.c | asm -p -o test.o`, le compilateur et l'assembleur tournent sur deux processeurs en parallèle (§4.2.1, p. 170).
+- **Compilations parallèles :** le constructeur parallèle `^^` (p. 171) devrait permettre de lancer plusieurs compilations à la fois, chacune sur un nœud du domaine : `c -c a.c ^^ c -c b.c ^^ c -c c.c` [déduit, à essayer].
+- **Conditions :**
+  - les nœuds doivent être dans le domaine de l'utilisateur (`domain get`, p. 25-26) ;
+  - le réseau doit être démarré et le NCM configuré.
+- **Limites :**
+  - tous les fichiers (sources, en-têtes, objets) passent par le serveur d'E/S et l'unique lien vers le disque du PC. Si la compilation attend surtout le disque, la répartition ne gagne presque rien ;
+  - chaque nœud a 4 Mo, comme le TRAM du slot 0 de la B008 (T805, 4 Mo, §18.13) : aucun gain de mémoire par compilation.
+- **Mesure proposée à Duncan :**
+  - chronométrer `c -c` d'un gros fichier de DOOM (par exemple `p_enemy.c`) sur la B008 seule ;
+  - chronométrer la copie d'un fichier de même taille ;
+  - si la compilation est bien plus longue que la copie, la répartition vaut l'essai : quatre compilations avec `^^` sur le MC2 câblé, puis comparer.

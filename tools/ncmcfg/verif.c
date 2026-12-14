@@ -1,6 +1,9 @@
 /* Lecture des ecrans S du moniteur du NCM et comparaison au plan.
  * Licence MIT (voir LICENSE). */
 #include <string.h>
+#include <time.h>
+#include "chan.h"
+#include "dsc.h"
 #include "verif.h"
 #include "ncm.h"
 #include "tt.h"
@@ -328,4 +331,101 @@ int vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d)
         fprintf(f, "configuration conforme au plan (%d paires sur %d NCU)\n",
                 d->npairs, d->nncu);
     return t;
+}
+
+/* ---- ecriture .dsc (-r) ---- */
+
+typedef struct { int pa, la, pb, lb; } wlink;   /* numeros physiques */
+
+static int w_dup(const vf_state *s, int i)
+{
+    const vf_pair *q = &s->pair[i];
+    int j;
+    for (j = 0; j < i; j++) {
+        const vf_pair *r = &s->pair[j];
+        if (r->level != 0 || r->ncu != q->ncu || r->kind != q->kind)
+            continue;
+        if (r->a == q->a && r->b == q->b) return 1;
+        if (q->kind != '>' && r->a == q->b && r->b == q->a) return 1;
+    }
+    return 0;
+}
+
+static void w_comment(FILE *f, const vf_pair *q, int *un)
+{
+    (*un)++;
+    if (q->kind == '=')
+        fprintf(f, "-- NCU %d : %d <> %d non traduite\n", q->ncu, q->a, q->b);
+    else if (q->kind == '>')
+        fprintf(f, "-- NCU %d : %d -> %d non traduite\n", q->ncu, q->a, q->b);
+    else if (q->b >= 0)
+        fprintf(f, "-- NCU %d : %d == %d non traduite\n", q->ncu, q->a, q->b);
+    else
+        fprintf(f, "-- NCU %d : %d == xx non traduite\n", q->ncu, q->a);
+}
+
+int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
+{
+    static wlink lk[512];
+    static char bad[512];
+    int procs[48], nproc = 0, nlk = 0;
+    int i, j, u = 0, un = 0, k;
+    time_t t;
+
+    for (i = 0; i < s->npair; i++) {
+        const vf_pair *q = &s->pair[i];
+        int pa, la, pb, lb, ra, rb;
+        bad[i] = 0;
+        if (q->level != 0 || w_dup(s, i)) { bad[i] = 2; continue; }
+        if (q->kind != '=') { bad[i] = 1; continue; }
+        ra = chan_inv(q->ncu, q->a, &pa, &la);
+        rb = chan_inv(q->ncu, q->b, &pb, &lb);
+        if (ra < 0 || rb < 0 || (ra == 1 && rb == 1)
+            || (ra == 1 && u != 0 && u != pa)
+            || (rb == 1 && u != 0 && u != pb)
+            || nlk >= DSC_MAXLINK) { bad[i] = 1; continue; }
+        if (ra == 1) { u = pa; pa = DSC_HOST; la = 0; }
+        if (rb == 1) { u = pb; pb = DSC_HOST; lb = 0; }
+        lk[nlk].pa = pa; lk[nlk].la = la; lk[nlk].pb = pb; lk[nlk].lb = lb;
+        nlk++;
+        for (k = 0; k < 2; k++) {
+            int p = k ? pb : pa;
+            if (p == DSC_HOST) continue;
+            for (j = 0; j < nproc && procs[j] != p; j++)
+                ;
+            if (j == nproc && nproc < 48) procs[nproc++] = p;
+        }
+    }
+    for (i = 1; i < nproc; i++)             /* tri par insertion */
+        for (j = i; j > 0 && procs[j - 1] > procs[j]; j--) {
+            k = procs[j]; procs[j] = procs[j - 1]; procs[j - 1] = k;
+        }
+
+    fprintf(f, "-- ncmcfg : configuration relue du NCM\n");
+    fprintf(f, "-- liens physiques ; rejouer avec ncmcfg -x");
+    t = time(NULL);
+    if (t != (time_t)-1) {
+        const char *c = ctime(&t);
+        if (c != NULL) {
+            char d[64];
+            size_t n = strlen(c);
+            if (n > 0 && n < sizeof d) {
+                strcpy(d, c);
+                if (d[n - 1] == '\n') d[n - 1] = '\0';
+                fprintf(f, " (%s)", d);
+            }
+        }
+    }
+    fprintf(f, "\n");
+    if (u > 1)
+        fprintf(f, "-- entree utilisateur %d : rejouer avec -u %d\n", u, u);
+    fprintf(f, "PROCESSOR 0 %d\n", DSC_HOST);
+    for (i = 0; i < nproc; i++) fprintf(f, "PROCESSOR %d %d\n", i + 1, procs[i]);
+    for (i = 0; i < nlk; i++)
+        fprintf(f, "LINK %d %d, %d %d\n", lk[i].pa, lk[i].la, lk[i].pb, lk[i].lb);
+    for (i = 0; i < s->npair; i++)
+        if (bad[i] == 1) w_comment(f, &s->pair[i], &un);
+    if (untranslated != NULL) *untranslated = un;
+    if (fflush(f) != 0 || ferror(f)) return -1;
+    return 0;
 }

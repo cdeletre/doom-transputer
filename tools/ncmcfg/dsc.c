@@ -95,6 +95,7 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
         p = ligne;
         while (*p == ' ' || *p == '\t') p++;
         if (*p == '\0') continue;           /* ligne vide */
+        if (p[0] == '-' && p[1] == '-') continue;   /* commentaire "--" */
 
         if (strlen(p) >= 4 && minuscule(p[0]) == 'p' && minuscule(p[1]) == 'r'
             && minuscule(p[2]) == 'o' && minuscule(p[3]) == 'c') {

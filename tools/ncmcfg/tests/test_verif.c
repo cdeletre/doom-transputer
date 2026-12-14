@@ -347,3 +347,103 @@ void t_vf_q_normal_sans_term(void)
     CHECK(sb.words[0] == 13L && sb.words[1] == 'S');
     CHECK(sb.words[2] == 'Q' && sb.words[3] == 'Q');
 }
+
+/* ---- -r : ecriture .dsc ---- */
+static int ncu_cmp_pair(const ncm_conn *x, const ncm_conn *y)
+{
+    return x->ncu == y->ncu
+        && ((x->a == y->a && x->b == y->b) || (x->a == y->b && x->b == y->a));
+}
+
+static int meme_plan(const ncm_plan *p, const ncm_plan *q)
+{
+    int i, j, ok;
+    if (p->nconn != q->nconn) return 0;
+    for (i = 0; i < p->nconn; i++) {
+        ok = 0;
+        for (j = 0; j < q->nconn; j++)
+            if (ncu_cmp_pair(&p->conn[i], &q->conn[j])) ok = 1;
+        if (!ok) return 0;
+    }
+    return 1;
+}
+
+static ncm_plan plan2;
+static dsc_net net2;
+
+/* plan (sans -x) -> graine -> vf_read -> .dsc -> dsc_read -> plan exact */
+static void aller_retour(const char *chaine, const char *nom, int user)
+{
+    FILE *fp, *o;
+    char err[128];
+    int un = -1;
+    static char txt[4096];
+    size_t n;
+
+    if (nom != NULL) fp = fopen(nom, "r");
+    else { fp = tmpfile(); if (fp) { fputs(chaine, fp); rewind(fp); } }
+    CHECK(fp != NULL);
+    if (fp == NULL) return;
+    CHECK(dsc_read(fp, &net, err, sizeof err) == 0);
+    fclose(fp);
+    CHECK(plan_build(&net, user, 0, &plan, err, sizeof err) == 0);
+    fakencm_init(&f);
+    fakencm_seed(&f, plan.conn, plan.nconn);
+    link_sim_init(&l, &f);
+    CHECK(vf_read(&l, &v, 3000L, &st) == VF_OK);
+    o = tmpfile();
+    CHECK(o != NULL);
+    if (o == NULL) return;
+    CHECK(vf_write_dsc(o, &st, &un) == 0);
+    CHECK(un == 0);
+    rewind(o);
+    n = fread(txt, 1, sizeof txt - 1, o);
+    txt[n] = '\0';
+    if (user == 2) CHECK(strstr(txt, "-u 2") != NULL);
+    else CHECK(strstr(txt, "rejouer avec -u") == NULL);
+    rewind(o);
+    CHECK(dsc_read(o, &net2, err, sizeof err) == 0);
+    fclose(o);
+    CHECK(plan_build(&net2, user, 1, &plan2, err, sizeof err) == 0);
+    CHECK(meme_plan(&plan, &plan2));
+}
+
+static const char *anneau4 =
+    "#\n#\nPROCESSOR 0 0\nPROCESSOR 1 1\nPROCESSOR 2 2\nPROCESSOR 3 3\n"
+    "LINK 0 0, 1 1\nLINK 0 1, 1 0\nLINK 1 2, 2 3\nLINK 1 3, 2 2\n"
+    "LINK 2 0, 3 1\nLINK 2 1, 3 0\nLINK 3 2, 0 3\nLINK 3 3, 0 2\n";
+
+void t_vf_aller_retour(void)
+{
+    aller_retour(NULL, DATA_DIR "/pipe3.dsc", 1);
+    aller_retour(NULL, DATA_DIR "/special.dsc", 1);
+    aller_retour(anneau4, NULL, 1);
+}
+
+void t_vf_aller_retour_u2(void)
+{
+    aller_retour(NULL, DATA_DIR "/pipe3.dsc", 2);
+}
+
+void t_vf_non_traduite(void)
+{
+    FILE *o = tmpfile();
+    char err[128];
+    int un = 0;
+    CHECK(o != NULL);
+    if (o == NULL) return;
+    memset(&st, 0, sizeof st);
+    st.npair = 3;
+    st.pair[0].ncu = 0; st.pair[0].level = 0;
+    st.pair[0].a = 90; st.pair[0].b = 91; st.pair[0].kind = '=';
+    st.pair[1].ncu = 0; st.pair[1].level = 0;
+    st.pair[1].a = 64; st.pair[1].b = 0; st.pair[1].kind = '=';
+    st.pair[2].ncu = 0; st.pair[2].level = 1;     /* reset : ignore */
+    st.pair[2].a = 1; st.pair[2].b = 2; st.pair[2].kind = '=';
+    CHECK(vf_write_dsc(o, &st, &un) == 0);
+    CHECK(un == 1);
+    rewind(o);
+    CHECK(dsc_read(o, &net, err, sizeof err) == 0);
+    CHECK(net.nlink == 1);
+    fclose(o);
+}

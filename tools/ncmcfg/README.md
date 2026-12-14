@@ -124,6 +124,20 @@ Les lignes « attention : ... » concernent le niveau reset : l'attente y est d�
 
 En secours, la vérification à la main sous MTOOL reste valable : `M` (jamais `L`), puis `S`, parcourir les pages, puis `Q`.
 
+## Relire la configuration (-r)
+
+```
+ncmcfg -r sortie.dsc [-t ms] [-j journal]
+ncmcfg -r sortie.dsc -c [-u n] [-x] fichier.dsc
+```
+
+Lit la configuration commutée du NCM par les écrans `S` du moniteur (lecture seule, même pilote automatique que `-c` : 13, `S`, `Q`) et l'écrit en `.dsc` avec les numéros physiques de processeur et de lien. Ce fichier se rejoue avec `ncmcfg -x sortie.dsc`. Le but est surtout de vérifier une configuration : on relit ce qui est réellement commuté et on le compare à l'œil, ou avec `-n -x`.
+
+- Seules les paires `<>` du niveau lien sont écrites. Une entrée utilisateur devient `PROCESSOR 0 10000`, lien 0 ; pour un utilisateur autre que 1, un commentaire indique le `-u` à employer au rejeu.
+- Ce qui ne se traduit pas (canal inconnu, paire à sens unique `->`, paire en erreur `==`, deuxième utilisateur) devient une ligne de commentaire `-- NCU ... non traduite`, et `ncmcfg` le signale sur `stderr` avec le nombre de paires. Les lignes `--` sont ignorées à la lecture (manuel NCM p. 115) ; les deux premières lignes non vides d'un `.dsc` restent des commentaires quoi qu'elles contiennent.
+- Avec un `.dsc` et `-c`, le fichier est écrit puis la configuration est comparée au plan (code de sortie de `-c`). Un `.dsc` sans `-c` est refusé (code 1) ; `-r` est incompatible avec `-n`.
+- La sortie est ouverte avant le lien (échec : code 1). Si la lecture échoue, le fichier est effacé : jamais de `.dsc` tronqué. Mêmes codes de sortie 2 que `-c`. Sous Helios aussi.
+
 ## Version Helios
 
 À compiler sur la machine, avec le compilateur C d'Helios :

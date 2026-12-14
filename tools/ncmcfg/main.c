@@ -31,6 +31,7 @@ static int g_relay = 0;           /* -l : lien du transputer de la carte (relais
 
 static int quiet = 0;
 static const char *g_jpath = NULL;    /* -j : journal du trafic */
+static const char *g_rpath = NULL;    /* -r : .dsc relu du NCM */
 static int g_jopen = 0;
 static ncm_link g_inner;              /* lien enveloppe par le journal */
 static vscr g_vs;                     /* ecran virtuel (moniteur, -c) */
@@ -149,7 +150,7 @@ static int open_link(ncm_link *l, int mute, int nack)
 static void usage_to(FILE *o)
 {
     fprintf(o,
-        "usage : ncmcfg [-v] [-n] [-c] [-u n] [-x] [-k] [-q] [-t ms] [-j journal] [-h]"
+        "usage : ncmcfg [-v] [-n] [-c] [-r sortie.dsc] [-u n] [-x] [-k] [-q] [-t ms] [-j journal] [-h]"
 #ifdef NCMCFG_SIM
         " [-F] [-N code] [-D] [-V maj.min] [-K touches]\n"
         "         [-P plan.dsc] [-E sens|erreur|reset|plus|page] [-J journal]"
@@ -165,6 +166,7 @@ static void usage_to(FILE *o)
         "  la variable NCMCFG donne des options placees avant celles de la ligne\n"
         "  -v version seulement (ignore le reste)  -n afficher le plan sans envoyer\n"
         "  -c verifier la configuration commutee (lecture seule, code 3 si ecart)\n"
+        "  -r sortie.dsc relire la configuration du NCM et l'ecrire en .dsc\n"
         );
     fprintf(o,
         "  -u n utilisateur 1..8 (1)     -x liens exacts du fichier\n"
@@ -195,6 +197,58 @@ static int fail_ncm(const char *what, int rc)
                 "de la carte, ajouter -l <lien> (ex. -l 3 comme boot_ncm)\n");
 #endif
     return 2;
+}
+
+/* Lecture des ecrans S (-c, -r) : 0, ou 2 apres message. */
+static int read_screens(ncm_link *lk, long timeout)
+{
+    int rc;
+    intr_arm();
+    rc = vf_read(lk, &g_vs, timeout, &g_vf);
+    intr_disarm();
+    dump_sim();
+    switch (rc) {
+    case VF_OK:
+        return 0;
+    case VF_ETIMEOUT:
+        fprintf(stderr, "ncmcfg : lecture : pas de reponse du NCM\n");
+        return 2;
+    case VF_EPAGE:
+        fprintf(stderr, "ncmcfg : page d'ecran non reconnue, voir le journal (-j)\n");
+        return 2;
+    case VF_EINT:
+        fprintf(stderr, "ncmcfg : interrompu\n");
+        return 2;
+    default:
+        fprintf(stderr, "ncmcfg : erreur de lien\n");
+#ifdef NCMCFG_SIM
+        if (g_replay != NULL && replay_error()[0] != '\0')
+            fprintf(stderr, "ncmcfg : %s\n", replay_error());
+#endif
+        return 2;
+    }
+}
+
+/* Ecrit le .dsc relu (-r) et ferme la sortie ; 0, ou 2 (fichier efface). */
+static int finish_dsc(FILE *o, int rcread)
+{
+    int un = 0, rc = 0;
+    if (rcread == 0) {
+        if (vf_write_dsc(o, &g_vf, &un) != 0) rc = 2;
+    } else {
+        rc = rcread;
+    }
+    if (fclose(o) != 0 && rc == 0) rc = 2;
+    if (rc != 0) {
+        remove(g_rpath);               /* jamais de .dsc tronque */
+        if (rcread == 0)
+            fprintf(stderr, "ncmcfg : ecriture de %s impossible\n", g_rpath);
+        return rc;
+    }
+    if (un > 0)
+        fprintf(stderr, "ncmcfg : %d paire(s) non traduite(s), voir les "
+                "commentaires de %s\n", un, g_rpath);
+    return 0;
 }
 
 #ifdef __TRAN
@@ -280,6 +334,10 @@ static int run_main(int argc, char **argv, int nenv)
             case 'v': verOnly = 1; break;
             case 'n': plan_only = 1; break;
             case 'c': check = 1; break;
+            case 'r':
+                if (++i >= argc) { usage(); return 1; }
+                g_rpath = argv[i];
+                break;
             case 'x': exact = 1; break;
             case 'k': keep = 1; break;
             case 'q': quiet = 1; break;
@@ -405,6 +463,17 @@ static int run_main(int argc, char **argv, int nenv)
         }
     }
 
+    if (!verOnly && g_rpath != NULL) {
+        if (plan_only) {
+            fprintf(stderr, "ncmcfg : -r et -n incompatibles\n");
+            return 1;
+        }
+        if (file != NULL && !check) {
+            fprintf(stderr, "ncmcfg : avec -r, un .dsc n'est permis qu'avec -c\n");
+            return 1;
+        }
+    }
+
     if (g_jpath != NULL && (verOnly || file == NULL || !plan_only)) {
         if (jn_open(g_jpath) != 0) {
             fprintf(stderr, "ncmcfg : journal %s impossible a creer\n", g_jpath);
@@ -424,7 +493,6 @@ static int run_main(int argc, char **argv, int nenv)
         return 0;
     }
 
-    if (file == NULL) return monitor(mute, nack);
 #ifdef NCMCFG_SIM
     if (g_seedpath != NULL) {          /* -P : memes -u et -x que le plan */
         f = fopen(g_seedpath, "r");
@@ -443,6 +511,22 @@ static int run_main(int argc, char **argv, int nenv)
         memcpy(g_seed, plan.conn, sizeof(ncm_conn) * (size_t)plan.nconn);
     }
 #endif
+    if (file == NULL && g_rpath != NULL) {      /* -r seul */
+        FILE *o = fopen(g_rpath, "w");
+        if (o == NULL) {
+            fprintf(stderr, "ncmcfg : %s impossible a creer\n", g_rpath);
+            return 1;
+        }
+        if (open_link(&lk, mute, nack) != 0) {
+            fclose(o);
+            remove(g_rpath);
+            return 2;
+        }
+        rc = finish_dsc(o, read_screens(&lk, timeout));
+        if (rc == 0 && !quiet) printf("configuration ecrite dans %s\n", g_rpath);
+        return rc;
+    }
+    if (file == NULL) return monitor(mute, nack);
     f = fopen(file, "r");
     if (f == NULL) {
         fprintf(stderr, "ncmcfg : impossible d'ouvrir %s\n", file);
@@ -464,31 +548,21 @@ static int run_main(int argc, char **argv, int nenv)
     }
     if (check) {
         vf_diff d;
-        if (open_link(&lk, mute, nack) != 0) return 2;
-        intr_arm();
-        rc = vf_read(&lk, &g_vs, timeout, &g_vf);
-        intr_disarm();
-        dump_sim();
-        switch (rc) {
-        case VF_OK:
-            break;
-        case VF_ETIMEOUT:
-            fprintf(stderr, "ncmcfg : lecture : pas de reponse du NCM\n");
-            return 2;
-        case VF_EPAGE:
-            fprintf(stderr, "ncmcfg : page d'ecran non reconnue, voir le journal (-j)\n");
-            return 2;
-        case VF_EINT:
-            fprintf(stderr, "ncmcfg : interrompu\n");
-            return 2;
-        default:
-            fprintf(stderr, "ncmcfg : erreur de lien\n");
-#ifdef NCMCFG_SIM
-            if (g_replay != NULL && replay_error()[0] != '\0')
-                fprintf(stderr, "ncmcfg : %s\n", replay_error());
-#endif
+        FILE *o = NULL;
+        if (g_rpath != NULL) {
+            o = fopen(g_rpath, "w");
+            if (o == NULL) {
+                fprintf(stderr, "ncmcfg : %s impossible a creer\n", g_rpath);
+                return 1;
+            }
+        }
+        if (open_link(&lk, mute, nack) != 0) {
+            if (o != NULL) { fclose(o); remove(g_rpath); }
             return 2;
         }
+        rc = read_screens(&lk, timeout);
+        if (o != NULL && (rc = finish_dsc(o, rc)) != 0) return rc;
+        if (rc != 0) return rc;
         return vf_compare(stdout, &g_vf, &plan, &d) > 0 ? 3 : 0;
     }
     if (!quiet) plan_print(stdout, &net, &plan);

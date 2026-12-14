@@ -70,3 +70,27 @@ void t_chan_injectif(void)
     }
     CHECK(n == 160);
 }
+
+void t_chan_inv(void)
+{
+    int i, l, u, ncu, chan, p, pl;
+    for (i = 0; i < 40; i++) {
+        int proc = i < 32 ? i : 1100 + 100 * (i - 32);
+        for (l = 0; l < 4; l++) {
+            CHECK(chan_of(proc, l, &ncu, &chan) == 0);
+            p = pl = -9;
+            CHECK(chan_inv(ncu, chan, &p, &pl) == 0);
+            CHECK(p == proc && pl == l);
+        }
+    }
+    for (u = 1; u <= 8; u++) {
+        p = pl = -9;
+        CHECK(chan_inv(0, 63 + u, &p, &pl) == 1);
+        CHECK(p == u);
+    }
+    CHECK(chan_inv(0, 88, &p, &pl) == -1);
+    CHECK(chan_inv(0, 72 + 16, &p, &pl) == -1);
+    CHECK(chan_inv(1, 64, &p, &pl) == -1);
+    CHECK(chan_inv(2, 0, &p, &pl) == -1);
+    CHECK(chan_inv(0, 200, &p, &pl) == -1);
+}

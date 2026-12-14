@@ -144,3 +144,17 @@ void t_dsc_lien_4(void)
     CHECK(r == 5);
     CHECK(err[0] != '\0');
 }
+
+void t_dsc_commentaire(void)
+{
+    dsc_net n;
+    char err[128];
+    CHECK(lire_chaine("# a\n# b\nPROCESSOR 0 10000\n-- x\n  -- PROC LINK\n"
+                      "PROCESSOR 1 0\nLINK 10000 0, 0 0\n", &n, err,
+                      (int)sizeof err) == 0);
+    CHECK(n.nproc == 2 && n.nlink == 1);
+    /* les deux premieres lignes non vides restent des commentaires */
+    CHECK(lire_chaine("x\ny\nPROCESSOR 0 10000\n", &n, err,
+                      (int)sizeof err) == 0);
+    CHECK(n.nproc == 1);
+}

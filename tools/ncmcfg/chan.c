@@ -42,3 +42,25 @@ int chan_user(int user, int *ncu, int *chan)
     *chan = 63 + user;
     return 0;
 }
+
+/* Recherche exhaustive : la table est petite (160 canaux). */
+int chan_inv(int ncu, int chan, int *proc, int *plink)
+{
+    int i, l, u, n, c;
+    for (u = 1; u <= 8; u++)
+        if (chan_user(u, &n, &c) == 0 && n == ncu && c == chan) {
+            *proc = u;
+            *plink = 0;
+            return 1;
+        }
+    for (i = 0; i < 40; i++) {
+        int p = i < 32 ? i : SPECIAL_BASE + SPECIAL_PAS * (i - 32);
+        for (l = 0; l < 4; l++)
+            if (chan_of(p, l, &n, &c) == 0 && n == ncu && c == chan) {
+                *proc = p;
+                *plink = l;
+                return 0;
+            }
+    }
+    return -1;
+}

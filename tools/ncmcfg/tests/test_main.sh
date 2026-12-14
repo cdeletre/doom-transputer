@@ -89,5 +89,16 @@ run t_main_c_n 1 'incompatibles' -c -n $D/pipe3.dsc
 "$B" -j $T.j -c -P $D/pipe3.dsc $D/pipe3.dsc >/dev/null 2>&1
 run t_main_c_rejoue 0 'conforme au plan' -J $T.j -c $D/pipe3.dsc
 rm -f $T.j
+run t_main_r 0 '' -r $T.r -P $D/pipe3.dsc
+run t_main_r_relu 0 '64 <> 0' -n -x $T.r
+rm -f $T.r
+run t_main_r_fichier 1 'qu.avec -c' -r $T.r $D/pipe3.dsc
+run t_main_r_n 1 'incompatibles' -r $T.r -n -P $D/pipe3.dsc
+run t_main_r_refus 1 'impossible a creer' -r /nonexistent/x/y -P $D/pipe3.dsc
+run t_main_rc 0 'conforme au plan' -r $T.r -c -P $D/pipe3.dsc $D/pipe3.dsc
+run t_main_rc_ecart 3 'absente' -r $T.r -c -P $D/pipe3.dsc $D/special.dsc
+run t_main_r_page 2 'non reconnue' -r $T.r -E page -P $D/pipe3.dsc
+[ ! -e $T.r ] && ok t_main_r_efface || ko t_main_r_efface
+rm -f $T.r
 [ $fails = 0 ] || { echo "test_main.sh : $fails echec(s)"; exit 1; }
 echo "test_main.sh : OK"

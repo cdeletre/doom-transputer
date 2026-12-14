@@ -32,4 +32,9 @@ int  vf_read(ncm_link *l, vscr *v, long timeout_ms, vf_state *s);
 /* Rend missing + extra + oneway + error (niveau lien). */
 int  vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d);
 
+/* Ecrit les paires <> du niveau lien en .dsc (liens physiques, a rejouer
+ * avec -x). *untranslated compte les paires mises en commentaire.
+ * 0 / -1 (erreur d'ecriture). */
+int  vf_write_dsc(FILE *f, const vf_state *s, int *untranslated);
+
 #endif

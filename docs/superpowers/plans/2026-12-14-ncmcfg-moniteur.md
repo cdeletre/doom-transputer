@@ -88,7 +88,7 @@ Chaque nouveau fichier de tests C, `tests/test_<x>.c`, déclare ses fonctions `v
 
 ---
 
-### Tâche 1 : écran virtuel et décodeur du flux d'écran
+### Task 1: écran virtuel et décodeur du flux d'écran
 
 **Fichiers :**
 - Créer `vscr.c`, `vscr.h`, `tt.c`, `tt.h`, `tests/test_tt.c`.
@@ -162,7 +162,7 @@ int  tt_byte(tt_dec *d, vscr *v, unsigned char b);   /* TT_NONE / TT_BEEP / TT_T
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : `0 echecs`, `check ncmcfg : OK`, l'exe DOS reconstruit.
 - [ ] **Étape 5 :** commit « ncmcfg : écran virtuel et décodeur du protocole d'écran SS (guide TDS annexe C.2) ».
 
-### Tâche 2 : journal et rejeu
+### Task 2: journal et rejeu
 
 **Fichiers :**
 - Créer `journal.c`, `journal.h`, `replay.c`, `replay.h`, `tests/test_journal.c`.
@@ -202,7 +202,7 @@ int  replay_open(ncm_link *l, const char *path, char *err, int errlen);  /* 0 / 
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : OK.
 - [ ] **Étape 5 :** commit « ncmcfg : journal du trafic (-j, format texte) et lien de rejeu pour les tests ».
 
-### Tâche 3 : faux NCM interactif
+### Task 3: faux NCM interactif
 
 **Fichiers :**
 - Modifier `fakencm.c`, `fakencm.h`, `tests/test_main.c`.
@@ -249,7 +249,7 @@ void fakencm_seed(fakencm *f, const ncm_conn *c, int n);   /* connexions deja co
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : OK, anciens tests inchangés.
 - [ ] **Étape 5 :** commit « ncmcfg : faux NCM, mode interactif (menu, pages S, injections) ».
 
-### Tâche 4 : moniteur (boucle, console simulée, Ctrl-C)
+### Task 4: moniteur (boucle, console simulée, Ctrl-C)
 
 **Fichiers :**
 - Créer `con.h`, `con_sim.c`, `moni.c`, `moni.h`, `intr.c`, `intr.h`, `tests/test_moni.c`.
@@ -315,7 +315,7 @@ int moni_run(ncm_link *l, vscr *v, long contact_ms);
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : OK.
 - [ ] **Étape 5 :** commit « ncmcfg : boucle du moniteur interactif, console simulée, Ctrl-C ».
 
-### Tâche 5 : couche des ports et lien C012 commun à DOS et Windows
+### Task 5: couche des ports et lien C012 commun à DOS et Windows
 
 **Fichiers :**
 - `git mv link_dos.c link_c012.c` et `git mv link_dos.h link_c012.h`.
@@ -342,7 +342,7 @@ int link_c012_relay(unsigned base, int link);
 - [ ] **Étape 3 :** `make -C tools/ncmcfg check`. Attendu : OK, `build/ncmcfg/ncmcfg.exe` reconstruit sans avertissement, et le garde-fou de l'étape 1 vide.
 - [ ] **Étape 4 :** commit « ncmcfg : couche port_* (DOS), link_dos renommé link_c012, lecture non bloquante ».
 
-### Tâche 6 : `main` (moniteur sans argument, `NCMCFG`, `-h`, `-j`), console DOS
+### Task 6: `main` (moniteur sans argument, `NCMCFG`, `-h`, `-j`), console DOS
 
 **Fichiers :**
 - Créer `con_dos.c`.
@@ -388,7 +388,7 @@ int link_c012_relay(unsigned base, int link);
   - commande Helios mise à jour : `c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c relay.c vscr.c tt.c journal.c intr.c link_hel.c`.
 - [ ] **Étape 6 :** commit « ncmcfg : moniteur du NCM sans argument, NCMCFG, -h, -j ; console DOS ».
 
-### Tâche 7 : version Windows, puis livraison 1
+### Task 7: version Windows, puis livraison 1
 
 **Fichiers :**
 - Créer `port_win.c` et `con_win.c`.
@@ -419,7 +419,7 @@ int link_c012_relay(unsigned base, int link);
   - Ajouter aux notes un §18.18 daté : livraison 1, et ce que Duncan doit essayer (`SET NCMCFG=-l 3`, `ncmcfg -j s.txt`, `S`, les pages, `Q`, renvoyer `s.txt`).
   - Commit des notes.
 
-### Tâche 8 : lecture des écrans `S` et comparaison au plan
+### Task 8: lecture des écrans `S` et comparaison au plan
 
 **Fichiers :**
 - Créer `verif.c`, `verif.h`, `tests/test_verif.c`.
@@ -489,7 +489,7 @@ int  vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d);
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : OK.
 - [ ] **Étape 5 :** commit « ncmcfg : lecture des écrans S du moniteur et comparaison au plan ».
 
-### Tâche 9 : option `-c` (vérification)
+### Task 9: option `-c` (vérification)
 
 **Fichiers :**
 - Modifier `main.c`, `tests/test_main.sh` et `README.md`.
@@ -527,7 +527,7 @@ int  vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d);
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : OK, exes DOS et Windows sans avertissement.
 - [ ] **Étape 5 :** commit « ncmcfg : -c, vérification de la configuration commutée (code 3 si différences) ».
 
-### Tâche 10 : option `-r` (relecture en `.dsc`)
+### Task 10: option `-r` (relecture en `.dsc`)
 
 **Fichiers :**
 - Modifier `chan.c`, `chan.h`, `dsc.c`, `verif.c`, `verif.h`, `main.c`, `tests/test_chan.c`, `tests/test_dsc.c`, `tests/test_verif.c`, `tests/test_main.sh` et `README.md`.
@@ -579,7 +579,7 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated);   /* 0 / -1 */
 - [ ] **Étape 4 :** `make -C tools/ncmcfg check`. Attendu : OK.
 - [ ] **Étape 5 :** le README gagne une section « Relire la configuration (-r) ». Commit « ncmcfg : -r, configuration relue du NCM écrite en .dsc ».
 
-### Tâche 11 : `dsc2rm`, puis livraison 2
+### Task 11: `dsc2rm`, puis livraison 2
 
 **Fichiers :**
 - Créer `rm.c`, `rm.h`, `dsc2rm.c`, `tests/test_rm.c` et `tests/test_dsc2rm.sh`.

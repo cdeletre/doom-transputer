@@ -56,5 +56,25 @@ if [ -f "$R" ]; then
     if [ "$rc" = 0 ] || { [ "$rc" = 1 ] && [ -n "$out" ]; }; then ok t_main_twopipe
     else ko "t_main_twopipe (code $rc)"; fi
 fi
+run t_main_moni_q 0 'Enter command' -K Q
+run t_main_moni_f10 0 'quitte sans Q' -K '!'
+run t_main_moni_muet 2 'pas de contact' -F -K Q
+run t_main_h 0 'usage' -h
+run t_main_j_refus 1 'journal' -j /nonexistent/x/y -K Q
+"$B" -j $T.j -K Q >/dev/null 2>&1; rc=$?
+if [ "$rc" = 0 ] && grep -q ' > 13$' $T.j; then ok t_main_j; else ko "t_main_j (code $rc)"; fi
+rm -f $T.j
+NCMCFG=-F "$B" -K Q >/dev/null 2>&1; rc=$?
+[ "$rc" = 2 ] && ok t_main_env || ko "t_main_env (code $rc)"
+out=$(NCMCFG=x.dsc "$B" -v 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q NCMCFG; then ok t_main_env_fichier; else ko "t_main_env_fichier (code $rc) : $out"; fi
+out=$(NCMCFG='   ' "$B" -v 2>&1); rc=$?
+if [ "$rc" = 0 ] && echo "$out" | grep -q 'NCM 3\.'; then ok t_main_env_blancs; else ko "t_main_env_blancs (code $rc) : $out"; fi
+out=$(NCMCFG='-u 2' "$B" -n -u 3 $D/pipe3.dsc 2>&1); rc=$?
+if [ "$rc" = 0 ] && echo "$out" | grep -q '66 <> 0'; then ok t_main_env_priorite; else ko "t_main_env_priorite (code $rc) : $out"; fi
+out=$(NCMCFG=$(printf 'a%.0s' $(seq 300)) "$B" -v 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q 'NCMCFG trop long'; then ok t_main_env_long; else ko "t_main_env_long (code $rc) : $out"; fi
+out=$(NCMCFG=$(printf -- '-q %.0s' $(seq 33)) "$B" -v 2>&1); rc=$?
+if [ "$rc" = 1 ] && echo "$out" | grep -q 'NCMCFG trop long'; then ok t_main_env_mots; else ko "t_main_env_mots (code $rc) : $out"; fi
 [ $fails = 0 ] || { echo "test_main.sh : $fails echec(s)"; exit 1; }
 echo "test_main.sh : OK"

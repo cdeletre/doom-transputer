@@ -7,6 +7,12 @@
 #include "dsc.h"
 #include "plan.h"
 #include "ncm.h"
+#include "journal.h"
+#ifndef __TRAN
+#include "vscr.h"
+#include "con.h"
+#include "moni.h"
+#endif
 
 #if defined(NCMCFG_SIM)
 #include "fakencm.h"
@@ -21,8 +27,18 @@ static int g_relay = 0;           /* -l : lien du transputer de la carte (relais
 #endif
 
 static int quiet = 0;
+static const char *g_jpath = NULL;    /* -j : journal du trafic */
+static int g_jopen = 0;
+static ncm_link g_inner;              /* lien enveloppe par le journal */
+#ifndef __TRAN
+static vscr g_vs;                     /* ecran virtuel du moniteur */
+#endif
+#define ENV_BUF 256
+#define ENV_WORDS 32
+static char g_envbuf[ENV_BUF];
 #ifdef NCMCFG_SIM
 static int g_dump = 0;
+static const char *g_keys = "";       /* -K : touches du moniteur */
 static long g_vmaj = 3, g_vmin = 0;   /* -V : version du faux NCM */
 #endif
 /* Gros objets en statique : la pile du DOS 16 bits est petite. */
@@ -35,9 +51,11 @@ static void dump_sim(void)
 {
 #ifdef NCMCFG_SIM
     if (g_dump)
-        printf("dump : reset=%d nconn=%d nalloc=%d closed=%d violations=%d\n",
+        printf("dump : reset=%d nconn=%d nalloc=%d closed=%d violations=%d"
+               " autres_touches=%d q=%d\n",
                g_fake.reset_seen, g_fake.nconn, g_fake.nalloc,
-               g_fake.closed, g_fake.violations);
+               g_fake.closed, g_fake.violations,
+               g_fake.keys_other, g_fake.q_seen);
 #endif
 }
 
@@ -71,7 +89,7 @@ static int check_version(ncm_link *l, long major, long minor)
 
 /* Ouverture de la couche lien : simulation, Helios (-l) ou DOS (-b).
  * mute/nack : options -F et -N (simulation). */
-static int open_link(ncm_link *l, int mute, int nack)
+static int open_raw(ncm_link *l, int mute, int nack)
 {
 #if defined(NCMCFG_SIM)
     fakencm_init(&g_fake);
@@ -101,18 +119,30 @@ static int open_link(ncm_link *l, int mute, int nack)
 #endif
 }
 
-static void usage(void)
+/* Ouverture du lien, enveloppe par le journal si -j. */
+static int open_link(ncm_link *l, int mute, int nack)
 {
-    fprintf(stderr,
-        "usage : ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms]"
+    if (!g_jopen) return open_raw(l, mute, nack);
+    if (open_raw(&g_inner, mute, nack) != 0) return -1;
+    jn_wrap(l, &g_inner);
+    return 0;
+}
+
+static void usage_to(FILE *o)
+{
+    fprintf(o,
+        "usage : ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-j journal] [-h]"
 #ifdef NCMCFG_SIM
-        " [-F] [-N code] [-D] [-V maj.min]"
+        " [-F] [-N code] [-D] [-V maj.min] [-K touches]"
 #elif defined(__TRAN)
         " [-l lien]"
 #elif defined(__DOS__)
         " [-b adresse] [-l lien]"
 #endif
-        " fichier.dsc\n"
+        " [fichier.dsc]\n"
+        "  sans fichier : moniteur du NCM\n"
+        "  -j fichier journal du trafic du lien  -h cette aide\n"
+        "  la variable NCMCFG donne des options placees avant celles de la ligne\n"
         "  -v version seulement (ignore le reste)  -n afficher le plan sans envoyer\n"
         "  -u n utilisateur 1..8 (1)     -x liens exacts du fichier\n"
         "  -k pas de remise a zero (14)  -q silencieux\n"
@@ -128,6 +158,11 @@ static void usage(void)
         );
 }
 
+static void usage(void)
+{
+    usage_to(stderr);
+}
+
 static int fail_ncm(const char *what, int rc)
 {
     fprintf(stderr, "ncmcfg : %s : %s\n", what, ncm_strerror(rc));
@@ -139,7 +174,62 @@ static int fail_ncm(const char *what, int rc)
     return 2;
 }
 
-int main(int argc, char **argv)
+#ifdef __TRAN
+static int monitor(int mute, int nack)
+{
+    (void)mute; (void)nack;
+    fprintf(stderr, "ncmcfg : moniteur non disponible sous Helios\n");
+    return 1;
+}
+#else
+/* Moniteur interactif : le NCM reste maitre de l'ecran. */
+static int monitor(int mute, int nack)
+{
+    ncm_link lk;
+    int rc;
+#ifdef NCMCFG_SIM
+    char row[VS_W + 1];
+    int y;
+    con_sim_script(g_keys);
+#endif
+    if (open_link(&lk, mute, nack) != 0) return 2;
+    if (con_open() != 0) {
+        fprintf(stderr, "ncmcfg : console impossible\n");
+        return 2;
+    }
+    rc = moni_run(&lk, &g_vs, 3000L);
+    con_close();
+#ifdef NCMCFG_SIM
+    for (y = 0; y < VS_H; y++) {
+        vs_row(&g_vs, y, row);
+        if (row[0] != '\0') printf("%s\n", row);
+    }
+    fflush(stdout);
+    dump_sim();
+#endif
+    switch (rc) {
+    case MONI_NCM:
+        return 0;
+    case MONI_LOCAL:
+        fprintf(stderr, "ncmcfg : moniteur quitte sans Q : le NCM reste en "
+                "mode interactif ; relancer ncmcfg puis Q\n");
+        return 0;
+    case MONI_NOCONTACT:
+        fprintf(stderr, "ncmcfg : pas de contact avec le NCM\n");
+#if defined(__DOS__) && !defined(NCMCFG_SIM)
+        if (g_relay == 0)
+            fprintf(stderr, "ncmcfg : si ConfigIn est relie a un lien du "
+                    "transputer de la carte, ajouter -l 3 (ou SET NCMCFG=-l 3)\n");
+#endif
+        return 2;
+    default:
+        fprintf(stderr, "ncmcfg : erreur de lien\n");
+        return 2;
+    }
+}
+#endif
+
+static int run_main(int argc, char **argv, int nenv)
 {
     const char *file = NULL;
     int verOnly = 0, plan_only = 0, user = 1, exact = 0, keep = 0;
@@ -156,6 +246,14 @@ int main(int argc, char **argv)
         const char *a = argv[i];
         if (a[0] == '-' && a[1] != '\0' && a[2] == '\0') {
             switch (a[1]) {
+            case 'h':
+            case '?':
+                usage_to(stdout);
+                return 0;
+            case 'j':
+                if (++i >= argc) { usage(); return 1; }
+                g_jpath = argv[i];
+                break;
             case 'v': verOnly = 1; break;
             case 'n': plan_only = 1; break;
             case 'x': exact = 1; break;
@@ -163,6 +261,10 @@ int main(int argc, char **argv)
             case 'q': quiet = 1; break;
 #ifdef NCMCFG_SIM
             case 'F': mute = 1; break;
+            case 'K':
+                if (++i >= argc) { usage(); return 1; }
+                g_keys = argv[i];
+                break;
             case 'D': g_dump = 1; break;
             case 'V':
                 {
@@ -240,12 +342,23 @@ int main(int argc, char **argv)
             fprintf(stderr, "ncmcfg : option inconnue %s\n", a);
             usage();
             return 1;
+        } else if (i < nenv) {
+            fprintf(stderr, "ncmcfg : NCMCFG : nom de fichier interdit (%s)\n", a);
+            return 1;
         } else if (file == NULL) {
             file = a;
         } else {
             usage();
             return 1;
         }
+    }
+
+    if (g_jpath != NULL && (verOnly || file == NULL || !plan_only)) {
+        if (jn_open(g_jpath) != 0) {
+            fprintf(stderr, "ncmcfg : journal %s impossible a creer\n", g_jpath);
+            return 1;
+        }
+        g_jopen = 1;
     }
 
     if (verOnly) {
@@ -259,7 +372,7 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    if (file == NULL) { usage(); return 1; }
+    if (file == NULL) return monitor(mute, nack);
     f = fopen(file, "r");
     if (f == NULL) {
         fprintf(stderr, "ncmcfg : impossible d'ouvrir %s\n", file);
@@ -308,4 +421,46 @@ int main(int argc, char **argv)
     dump_sim();
     if (!quiet) printf("configuration envoyee\n");
     return 0;
+}
+
+/* Les mots de NCMCFG precedent argv[1..] : la ligne de commande l'emporte. */
+int main(int argc, char **argv)
+{
+    const char *e = getenv("NCMCFG");
+    char **av;
+    int nw = 0, i, rc;
+    char *p;
+
+    if (e != NULL && strlen(e) > ENV_BUF - 1) {
+        fprintf(stderr, "ncmcfg : NCMCFG trop long\n");
+        return 1;
+    }
+    av = (char **)malloc(sizeof(char *) * (size_t)(argc + ENV_WORDS + 1));
+    if (av == NULL) {
+        fprintf(stderr, "ncmcfg : memoire insuffisante\n");
+        return 1;
+    }
+    av[0] = argv[0];
+    if (e != NULL) {
+        strcpy(g_envbuf, e);
+        p = g_envbuf;
+        for (;;) {
+            while (*p == ' ' || *p == '\t') p++;
+            if (*p == '\0') break;
+            if (nw >= ENV_WORDS) {
+                fprintf(stderr, "ncmcfg : NCMCFG trop long\n");
+                free(av);
+                return 1;
+            }
+            av[1 + nw++] = p;
+            while (*p != '\0' && *p != ' ' && *p != '\t') p++;
+            if (*p != '\0') *p++ = '\0';
+        }
+    }
+    for (i = 1; i < argc; i++) av[nw + i] = argv[i];
+    av[nw + argc] = NULL;
+    rc = run_main(argc + nw, av, nw + 1);
+    jn_close();
+    free(av);
+    return rc;
 }

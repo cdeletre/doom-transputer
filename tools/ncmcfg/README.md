@@ -9,7 +9,8 @@ Licence MIT (voir `LICENSE`).
 ## Options
 
 ```
-ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] fichier.dsc
+ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] [-j journal] [-h] [fichier.dsc]
+  (sans fichier : moniteur interactif du NCM)
   -v      version du NCM seulement (aucune configuration)
   -n      afficher le plan sans rien envoyer
   -u n    utilisateur 1..8 (1)
@@ -18,6 +19,8 @@ ncmcfg [-v] [-n] [-u n] [-x] [-k] [-q] [-t ms] [-b adresse] [-l lien] fichier.ds
   -q      silencieux
   -t ms   délai d'attente d'une réponse (5000)
   -b adr  DOS : adresse d'E/S de la carte hôte B004/B008 (0x150)
+  -j f    journal du trafic du lien (tous les modes qui ouvrent le lien)
+  -h, -?  cette aide
   -l n    lien du transputer relié à ConfigIn :
             Helios : lien du transputer qui exécute ncmcfg, 0..3 (0)
             DOS : lien du transputer de la carte hôte, 1..3 ; charge un relais
@@ -31,7 +34,19 @@ Le fichier `.dsc` commence par deux lignes de commentaire ; les lignes vides ava
 
 Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une version plausible autre que 3 donne seulement un avertissement.
 
-## Les trois essais conseillés, dans l'ordre
+## Moniteur interactif
+
+`ncmcfg` sans fichier `.dsc` ouvre le moniteur du NCM (mot 13, comme `M` sous MTOOL) : l'écran du NCM, 80 × 25, est décodé puis recopié sur la console, et les touches sont transmises au NCM. Le menu du NCM s'affiche (`S` état des NCU, `U` processeurs, `X` canaux, `Q` quitter). `Q` rend le NCM à son état normal. **`F10`** quitte `ncmcfg` seul, sans `Q` : le NCM reste alors en mode interactif ; relancer `ncmcfg` puis taper `Q`. `Ctrl-C` fait de même.
+
+Sans contact au bout de 3 s : « pas de contact avec le NCM », code 2. Sous DOS, sur une B004 câblée pour `boot_ncm -l 3`, il faut le relais : `ncmcfg -l 3`, ou une fois pour toutes `SET NCMCFG=-l 3`.
+
+**Variable `NCMCFG`** : ses mots (séparés par des blancs ou des tabulations, 32 au plus, 255 caractères au plus) sont placés avant ceux de la ligne de commande, qui l'emportent. Un nom de fichier y est refusé. Vide ou faite de blancs, elle est ignorée.
+
+**`-j fichier`** : journal du trafic du lien, une ligne par mot envoyé (`ms > mot`) et par groupe d'octets reçus (`ms < octets`), vidé à chaque ligne : il survit à un blocage du PC. Sous Helios, le moniteur n'existe pas (code 1).
+
+## Les essais conseillés, dans l'ordre
+
+Essai du moniteur : `ncmcfg -j s.txt`, puis `S`, une page, puis `Q`, et renvoyer `s.txt` (le journal contient l'écran du NCM octet par octet).
 
 Sur une B004 câblée comme pour `boot_ncm -l 3`, sous DOS, après `boot_ncm` : ajouter `-l 3` à chaque commande.
 
@@ -83,7 +98,7 @@ Sous DOSBox 0.74 (sans carte), `ncmcfg.exe -n pipe3.dsc` donne exactement la mê
 À compiler sur la machine, avec le compilateur C d'Helios :
 
 ```
-c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c link_hel.c
+c -o ncmcfg main.c plan.c dsc.c route.c chan.c ncm.c relay.c vscr.c tt.c journal.c intr.c link_hel.c
 ```
 
 La couche Helios (`link_hel.c`) suit le listing 13 du *Helios Application Guide* (p. 70-72, notes §18.7) : `LinkData`, puis `Configure` en `Link_Mode_Dumb` si besoin, puis `LinkIn` / `LinkOut` avec délai (en microsecondes). Elle refuse un lien qui porte le réseau Helios. À la fin, le lien reste en mode dumb (il est relié à ConfigIn).

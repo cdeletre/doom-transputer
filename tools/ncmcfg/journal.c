@@ -25,6 +25,7 @@ static void flush_pending(void)
     fprintf(g_fp, "%ld <", now_ms());
     for (i = 0; i < g_npend; i++) fprintf(g_fp, " %02X", (unsigned)g_pend[i]);
     fputc('\n', g_fp);
+    fflush(g_fp);       /* survit a un blocage ou a un reboot */
     g_npend = 0;
 }
 
@@ -56,6 +57,7 @@ static int jn_out(ncm_link *l, const unsigned char *b, int n)
             for (i = 0; i < n; i++) fprintf(g_fp, " %02X", (unsigned)b[i]);
             fputc('\n', g_fp);
         }
+        fflush(g_fp);
     }
     return g_inner->out(g_inner, b, n);
 }

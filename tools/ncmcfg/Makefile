@@ -13,7 +13,7 @@ TESTS  := tests/test_main.c tests/test_dsc.c tests/test_chan.c tests/test_route.
 # OpenWatcom v2 (hors depot) pour l'executable DOS 16 bits.
 WATCOM ?= $(HOME)/opt/openwatcom
 DOSEXE := ../../build/ncmcfg/ncmcfg.exe
-DOSSRC := main.c $(CORE) link_c012.c port_dos.c
+DOSSRC := main.c $(CORE) $(MONI) link_c012.c port_dos.c con_dos.c
 
 .PHONY: all check clean dos
 
@@ -47,7 +47,7 @@ check: $(OUT)/test_ncmcfg $(OUT)/ncmcfg_sim
 # bloquants (-we). Sortie : build/ncmcfg/ncmcfg.exe a la racine du depot.
 dos: $(DOSEXE)
 
-$(DOSEXE): $(DOSSRC) dsc.h chan.h route.h ncmlink.h ncm.h plan.h relay.h vscr.h tt.h journal.h link_c012.h port.h intr.h
+$(DOSEXE): $(DOSSRC) dsc.h chan.h route.h ncmlink.h ncm.h plan.h relay.h vscr.h tt.h journal.h link_c012.h port.h intr.h con.h moni.h
 	@mkdir -p $(OUT)/dos $(dir $(DOSEXE))
 	WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h PATH=$(WATCOM)/binl64:$$PATH \
 	  wcl -q -bt=dos -ml -za -w4 -we -ox -fo=$(OUT)/dos/ -fe=$(DOSEXE) $(DOSSRC)

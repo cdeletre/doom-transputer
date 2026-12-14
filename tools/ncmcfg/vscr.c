@@ -30,6 +30,15 @@ void vs_init(vscr *v)
     v->y = 0;
 }
 
+/* Octet non affichable (hors 8, 9, 10, 13 traites par vs_put) : stocke comme
+ * un espace, pour qu'un NUL ne coupe pas la fin de la ligne (vs_row). */
+static char cell(int ch)
+{
+    ch &= 0xFF;
+    if (ch < 32 || ch == 127) return ' ';
+    return (char)ch;
+}
+
 void vs_put(vscr *v, int ch)
 {
     ch &= 0xFF;
@@ -46,7 +55,7 @@ void vs_put(vscr *v, int ch)
             next_row(v);
         }
     } else {
-        v->c[v->y][v->x] = (char)ch;
+        v->c[v->y][v->x] = cell(ch);
         v->dirty[v->y] = 1;
         v->x++;
         if (v->x >= VS_W) {
@@ -105,7 +114,7 @@ void vs_ins_char(vscr *v, int ch)
 {
     char *r = v->c[v->y];
     memmove(r + v->x + 1, r + v->x, (size_t)(VS_W - v->x - 1));
-    r[v->x] = (char)(ch & 0xFF);
+    r[v->x] = cell(ch);
     v->dirty[v->y] = 1;
 }
 

@@ -223,3 +223,23 @@ void t_vs_find(void)
     CHECK(vs_find(&v, "hit ANY key") == 24);
     CHECK(vs_find(&v, "absent") == -1);
 }
+
+void t_vs_nul(void)
+{
+    static vscr v;
+    char row[VS_W + 1];
+    vs_init(&v);
+    vs_put(&v, 'A');
+    vs_put(&v, 0);
+    vs_put(&v, 'B');
+    vs_put(&v, 127);
+    vs_put(&v, 'C');
+    vs_goto(&v, 0, 1);
+    vs_put(&v, 'x');
+    vs_goto(&v, 0, 1);
+    vs_ins_char(&v, 1);
+    vs_row(&v, 0, row);
+    CHECK(strcmp(row, "A B C") == 0);
+    vs_row(&v, 1, row);
+    CHECK(strcmp(row, " x") == 0);
+}

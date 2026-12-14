@@ -84,6 +84,8 @@ void t_tt_inschar(void);
 void t_tt_crlf_defilement(void);
 void t_vs_long(void);
 void t_vs_find(void);
+void t_vs_nul(void);
+void t_vf_nul_cache_rien(void);
 void t_journal_ecrit(void);
 void t_journal_16(void);
 void t_journal_rejoue(void);
@@ -161,6 +163,8 @@ int main(void)
     RUN(t_tt_crlf_defilement);
     RUN(t_vs_long);
     RUN(t_vs_find);
+    RUN(t_vs_nul);
+    RUN(t_vf_nul_cache_rien);
     RUN(t_journal_ecrit);
     RUN(t_journal_16);
     RUN(t_journal_rejoue);

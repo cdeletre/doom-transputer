@@ -447,3 +447,24 @@ void t_vf_non_traduite(void)
     CHECK(net.nlink == 1);
     fclose(o);
 }
+
+void t_vf_nul_cache_rien(void)
+{
+    vscr s;
+    vf_state q;
+    const char *t = "64 <> 0";
+    vs_init(&s);
+    put_line(&s, 2, "Physical connections of NCU channels");
+    put_line(&s, 3, "NCU        0     link board");
+    vs_goto(&s, 0, 5);
+    while (*t) vs_put(&s, (unsigned char)*t++);
+    vs_put(&s, 0);
+    vs_put(&s, 0);
+    t = "90 <> 91";
+    while (*t) vs_put(&s, (unsigned char)*t++);
+    memset(&q, 0, sizeof q);
+    CHECK(vf_parse_page(&s, &q) == VF_OK);
+    CHECK(q.npair == 2);
+    CHECK(q.pair[0].a == 64 && q.pair[0].b == 0);
+    CHECK(q.pair[1].a == 90 && q.pair[1].b == 91);
+}

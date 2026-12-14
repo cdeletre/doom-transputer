@@ -1994,3 +1994,11 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
   - chronométrer `c -c` d'un gros fichier de DOOM (par exemple `p_enemy.c`) sur la B008 seule ;
   - chronométrer la copie d'un fichier de même taille ;
   - si la compilation est bien plus longue que la copie, la répartition vaut l'essai : quatre compilations avec `^^` sur le MC2 câblé, puis comparer.
+
+**Nouvelle de Duncan sur Helios-NG (2026-12-14) :** Duncan connaît l'auteur du projet, qui tient aussi le site geekdot. Il y travaille encore, et lui a dit qu'une première version utilisable de « Helios-Sköll » devrait arriver bientôt, avec par exemple X11 passé de R4 à R5.
+- **Ce que cela changerait pour nous :** Sköll est la phase qui recompile les sources d'Helios 1.31 sur un hôte Solaris (plan de geekdot, mars 2014). Si sa chaîne de compilation tourne sur un hôte qu'on peut faire tourner ici, directement ou dans une machine virtuelle, on aurait enfin un compilateur croisé pour Helios [déduit, à confirmer avec l'auteur].
+- **À demander à l'auteur, par Duncan :**
+  - sur quel hôte tourne la chaîne de compilation de Sköll : Solaris SPARC, Solaris x86, Linux ?
+  - la version publiée contiendra-t-elle le compilateur C, l'assembleur et l'éditeur de liens pour cet hôte ?
+  - les programmes produits tournent-ils sous l'Helios 1.31 d'origine, avec ses bibliothèques ? Ou faut-il passer tout le MC2 à Sköll ?
+  - dans ce dernier cas, les ajouts Parsytec (`pa_c.d`, `pa_rboot`, outils du NCM, pilotes de la GDS-II) marchent-ils encore ?

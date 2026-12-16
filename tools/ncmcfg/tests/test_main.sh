@@ -89,16 +89,27 @@ run t_main_c_n 1 'incompatibles' -c -n $D/pipe3.dsc
 "$B" -j $T.j -c -P $D/pipe3.dsc $D/pipe3.dsc >/dev/null 2>&1
 run t_main_c_rejoue 0 'conforme au plan' -J $T.j -c $D/pipe3.dsc
 rm -f $T.j
-# journal reel de Duncan (2026-12-16) : en-tetes "N C U  0   link board.",
-# pages "No connections.", Q sur chaque page, fin du flux apres la derniere
-run t_main_c_duncan1 3 'absente' -J $D/journal-duncan-1.txt -c $D/special.dsc
-run t_main_r_duncan1 0 '' -r $T.r -J $D/journal-duncan-1.txt
+# Journaux reels de Duncan (2026-12-16) : gardes hors du depot (fichiers
+# partages, non publies). Rejoues s'ils sont presents dans NCMCFG_JOURNAUX
+# (par defaut ~/ref/ami-input), sinon sautes.
+J=${NCMCFG_JOURNAUX:-$HOME/ref/ami-input}
+J1=$J/journal-2026-12-16/S.TXT
+J2E=$J/journal-2026-12-16-essai2/E.TXT
+J2S=$J/journal-2026-12-16-essai2/S.TXT
+if [ -f "$J1" ] && [ -f "$J2E" ] && [ -f "$J2S" ]; then
+# 1er essai : en-tetes "N C U  0   link board.", pages "No connections.",
+# Q sur chaque page, fin du flux apres la derniere
+run t_main_c_duncan1 3 'absente' -J "$J1" -c $D/special.dsc
+run t_main_r_duncan1 0 '' -r $T.r -J "$J1"
 run t_main_r_duncan1_vide 0 'reserves : ;' -n -x $T.r
 rm -f $T.r
-# journaux reels de Duncan (2026-12-16, 2e essai) : envoi puis verification
-run t_main_duncan2_envoi 0 'configuration envoyee' -u 1 -J $D/journal-duncan-2-envoi.txt $D/special2.dsc
-run t_main_duncan2_verif 0 'conforme au plan (5 paires sur 2 NCU)' -u 1 -c -J $D/journal-duncan-2-verif.txt $D/special2.dsc
-run t_main_duncan2_ecart 3 'absente' -u 1 -c -J $D/journal-duncan-2-verif.txt $D/pipe3.dsc
+# 2e essai : envoi puis verification
+run t_main_duncan2_envoi 0 'configuration envoyee' -u 1 -J "$J2E" $D/special2.dsc
+run t_main_duncan2_verif 0 'conforme au plan (5 paires sur 2 NCU)' -u 1 -c -J "$J2S" $D/special2.dsc
+run t_main_duncan2_ecart 3 'absente' -u 1 -c -J "$J2S" $D/pipe3.dsc
+else
+echo "saute : journaux reels de Duncan absents ($J)"
+fi
 # exemple DOOM : 3 blocs de 8, 3 maitres, GDS ; liens exacts sans renumerotation
 run t_main_doom3x8_plan 0 'proc 1400 :  L0->L0  L1->L1  L3->L3' -n -x $D/../../exemples/doom3x8.dsc
 run t_main_doom3x8_verif 0 'conforme au plan (56 paires sur 2 NCU)' -x -c -P $D/../../exemples/doom3x8.dsc $D/../../exemples/doom3x8.dsc

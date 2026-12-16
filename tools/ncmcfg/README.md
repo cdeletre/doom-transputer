@@ -203,11 +203,11 @@ make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exes DO
 - **Code 22** du protocole : non utilisé ; seul le code 17 réserve les processeurs.
 - Valeur de retour de `LinkIn` / `LinkOut` (0 = réussite) : déduite du listing 13, à confirmer sous Helios.
 - Relais (`-l 3`) : confirmé par Duncan le 2026-12-14 sur sa B004 (notes §18.16). Les liens 1 et 2 n'ont pas été essayés ; l'émulateur de `tests/test_relay.c` suit la convention de démarrage publiée par INMOS, mais pas le détail du matériel des liens.
-- Moniteur, `-c` et `-r` (livraison 2) : premier journal réel de Duncan le 2026-12-16 (`tests/data/journal-duncan-1.txt`, notes §18.23). Il a montré deux écarts, corrigés depuis :
+- Moniteur, `-c` et `-r` (livraison 2) : premier journal réel de Duncan le 2026-12-16 (notes §18.23 ; les journaux réels restent hors du dépôt, et `tests/test_main.sh` les rejoue s'ils sont dans `NCMCFG_JOURNAUX`). Il a montré deux écarts, corrigés depuis :
   - l'en-tête de page s'écrit `N C U  0   link board.` (lettres espacées ; `reset board.` pour le niveau reset) : la livraison 2 ne le reconnaissait pas (« page d'ecran non reconnue ») ;
   - toute touche fait passer à la page suivante, et la touche de la dernière page est prise comme commande du menu : `-c` et `-r` envoient donc `Q` sur chaque page, et le `Q` de la dernière (page 4) fait quitter le moniteur.
   - Une page sans connexion affiche `No connections.`.
-  - Deuxième essai du même jour (livraison 2.1, `journal-duncan-2-*.txt`) : envoi accepté, puis `-c` « conforme au plan (5 paires sur 2 NCU) » ; pages liens et reset identiques.
+  - Deuxième essai du même jour (livraison 2.1) : envoi accepté, puis `-c` « conforme au plan (5 paires sur 2 NCU) » ; pages liens et reset identiques.
   - Reste à voir : si le menu du NCM répond à 13 après une sortie par `F10`.
 - Bits 1-7 des registres d'état du C012 : non documentés ; la détection « carte absente » suppose qu'ils lisent 0 sur une vraie carte.
 - Sous Helios, délai et erreur de `LinkIn` ne se distinguent pas : en cas de « pas de reponse » douteux, réessayer avec un `-t` plus grand.

@@ -2125,3 +2125,17 @@ Fichiers : `~/ref/ami-input/captures-2026-12-16-special/` (`.bmp` d'origine, `.p
   - `ispy` ne voit rien et `-c` reste conforme : chercher ailleurs (vitesse des liens de la B004, câble).
 - Le nœud 1 ne sera pas remis à zéro par ce reset : sur une machine Parsytec, un nœud remet ses voisins à zéro par son propre registre `0xC0`, qu'`ispy` ne connaît pas. S'il n'apparaît pas derrière le nœud 0, ce n'est pas forcément un défaut.
 - **Corrigé sur la branche `ncmcfg-2` :** analyse de `N C U`, `Q` sur chaque page, fin du flux après des pages lues = succès ; faux NCM aligné ; le journal rejoué sert de test (`-c` → code 3, paires absentes ; `-r` → configuration vide).
+
+### 18.24 `.dsc` pour DOOM : 3 blocs de 8, 3 maîtres et la GDS-II (2026-12-16)
+
+**Demande de Duncan :** il n'a pas de `.dsc` qui utilise toute la machine. Il demande sa première proposition (annexe 2 de « description portage doom v3 » : 4 blocs de 8 nœuds, chacun relié à un concentrateur T805 et à la GDS-II), ramenée à 3 blocs et 3 maîtres.
+
+Fichier : `tools/ncmcfg/exemples/doom3x8.dsc`, produit par `gen_doom3x8.py` (copie et explications dans `~/sharing` pour Duncan). Choix :
+- nœuds 0-23 en 3 blocs ; 24-31 libres. Maîtres 1100, 1200, 1300 (T32, T33, T34 : Upper 0, Lower 0, Lower 1) ; GDS-II 1400 (Upper 1). **Ces numéros sont un choix** : c'est le canal NCU où arrive chaque nappe qui décide (table p. 128, §18.5) ;
+- intérieur d'un bloc = le bloc 1 de l'annexe, tel quel : chaînes L2→L0 (0-1-2-3, 4-5-6-7) et anneau L3→L1 (0-4-3-7-2-6-1-5). Ce motif est déjà pair-pair / impair-impair ;
+- hôte → nœud 0 L0 (le chemin validé par l'essai du §18.23) ; anneau des blocs par 4-8, 12-16, 20-7, plus 15-23 ; bloc → maître par le nœud 3 du bloc, lien 2 des deux côtés ; maîtres en anneau (1100 L1-1200 L1, 1200 L0-1300 L0, 1300 L3-1100 L3) ; maîtres → GDS : 1100 L0-GDS L0, 1200 L3-GDS L1, 1300 L1-GDS L3 ; GDS L2 libre ;
+- **toutes les liaisons respectent la parité** : `ncmcfg -n -x` ne renumérote aucun lien, donc les numéros du fichier sont les liens physiques que le code de DOOM utilisera. Comme la GDS-II n'a que 2 liens pairs et 2 impairs, les 3 maîtres ne peuvent pas utiliser tous le même lien vers elle ;
+- écart avec l'annexe : un seul lien par bloc vers son maître (au lieu de deux), pour garder l'anneau des maîtres ; le lien maître → GDS reste le goulot ;
+- distances : maître → son bloc ≤ 3 sauts (2,4 en moyenne), → GDS 1 saut ; hôte → 1100 4 sauts, → 1200 et 1300 5 sauts.
+
+Vérifié en simulation (tests `t_main_doom3x8_*`) : 56 paires, « conforme au plan ». **À vérifier sur la machine :** quelle nappe de quelle carte arrive sur quel HE10 de StExE3/StExO3 (ordre des HE10 non documenté) ; si les cartes spéciales reçoivent un reset par le NCU.

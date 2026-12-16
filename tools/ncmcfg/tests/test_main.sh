@@ -99,6 +99,9 @@ rm -f $T.r
 run t_main_duncan2_envoi 0 'configuration envoyee' -u 1 -J $D/journal-duncan-2-envoi.txt $D/special2.dsc
 run t_main_duncan2_verif 0 'conforme au plan (5 paires sur 2 NCU)' -u 1 -c -J $D/journal-duncan-2-verif.txt $D/special2.dsc
 run t_main_duncan2_ecart 3 'absente' -u 1 -c -J $D/journal-duncan-2-verif.txt $D/pipe3.dsc
+# exemple DOOM : 3 blocs de 8, 3 maitres, GDS ; liens exacts sans renumerotation
+run t_main_doom3x8_plan 0 'proc 1400 :  L0->L0  L1->L1  L3->L3' -n -x $D/../../exemples/doom3x8.dsc
+run t_main_doom3x8_verif 0 'conforme au plan (56 paires sur 2 NCU)' -x -c -P $D/../../exemples/doom3x8.dsc $D/../../exemples/doom3x8.dsc
 run t_main_r 0 '' -r $T.r -P $D/pipe3.dsc
 run t_main_r_relu 0 '64 <> 0' -n -x $T.r
 rm -f $T.r

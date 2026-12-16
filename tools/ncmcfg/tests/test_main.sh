@@ -95,6 +95,10 @@ run t_main_c_duncan1 3 'absente' -J $D/journal-duncan-1.txt -c $D/special.dsc
 run t_main_r_duncan1 0 '' -r $T.r -J $D/journal-duncan-1.txt
 run t_main_r_duncan1_vide 0 'reserves : ;' -n -x $T.r
 rm -f $T.r
+# journaux reels de Duncan (2026-12-16, 2e essai) : envoi puis verification
+run t_main_duncan2_envoi 0 'configuration envoyee' -u 1 -J $D/journal-duncan-2-envoi.txt $D/special2.dsc
+run t_main_duncan2_verif 0 'conforme au plan (5 paires sur 2 NCU)' -u 1 -c -J $D/journal-duncan-2-verif.txt $D/special2.dsc
+run t_main_duncan2_ecart 3 'absente' -u 1 -c -J $D/journal-duncan-2-verif.txt $D/pipe3.dsc
 run t_main_r 0 '' -r $T.r -P $D/pipe3.dsc
 run t_main_r_relu 0 '64 <> 0' -n -x $T.r
 rm -f $T.r

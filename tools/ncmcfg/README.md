@@ -193,7 +193,8 @@ make -C tools/ncmcfg check   # tests du coeur, faux NCM, syntaxe Helios, exes DO
   - l'en-tête de page s'écrit `N C U  0   link board.` (lettres espacées ; `reset board.` pour le niveau reset) : la livraison 2 ne le reconnaissait pas (« page d'ecran non reconnue ») ;
   - toute touche fait passer à la page suivante, et la touche de la dernière page est prise comme commande du menu : `-c` et `-r` envoient donc `Q` sur chaque page, et le `Q` de la dernière (page 4) fait quitter le moniteur.
   - Une page sans connexion affiche `No connections.`.
-  - Reste à voir : une page avec des connexions au niveau lien dans un journal (les seules vues, sur des captures, sont au niveau reset) ; si le menu du NCM répond à 13 après une sortie par `F10`.
+  - Deuxième essai du même jour (livraison 2.1, `journal-duncan-2-*.txt`) : envoi accepté, puis `-c` « conforme au plan (5 paires sur 2 NCU) » ; pages liens et reset identiques.
+  - Reste à voir : si le menu du NCM répond à 13 après une sortie par `F10`.
 - Bits 1-7 des registres d'état du C012 : non documentés ; la détection « carte absente » suppose qu'ils lisent 0 sur une vraie carte.
 - Sous Helios, délai et erreur de `LinkIn` ne se distinguent pas : en cas de « pas de reponse » douteux, réessayer avec un `-t` plus grand.
 

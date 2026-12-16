@@ -1614,7 +1614,7 @@ Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract
   - Il s'emploie dans la resource map, sans `hconfig` ni `ncm_mod.rm` : `Configure { driver; MC2/32-2; pa_c.d }`, à côté de `Reset { driver;; pa_ra.d }`. Voir `etc/4x8.rm` (exemple 32 nœuds + MSC + ETN) et `etc/temp.rm` (4 nœuds), tous deux déjà compilés en `.map` sur la machine de Duncan.
   - Options trouvées dans le binaire : `debug`, `inmos`, `MC2/32-2`, `MC2/64-4`, `MC2/16-1`, `SC16` … `SC320`.
   - Messages trouvés dans le binaire : « ringing the NCM », « allocating link %d to the NCM », « set link … into dumb mode », « channel to NCM is %d », « sending request code %d », chaînes `PROC` / `LINK`, « reading back actual connections », « NCM reply: pin %d, links %d %d %d %d », « connecting /%s link %d to /%s link %d ». Il relit donc la renumérotation faite par le NCM et la donne au serveur réseau à la volée.
-  - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm).
+  - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm). **Précision (sources, 2026-12-16) :** il ne refuse pas la carte ; il signale « cannot yet cope with external links » et coupe ce lien (`RmBreakLink`), puis continue (§18.11.4).
   - Message « the root processor does not have a connection to the NCM » : voir plus bas comment le pilote trouve ce lien (désassemblage, 18.11.1).
   - Le lien 0 vide de `Multi00` dans les exemples n'y joue aucun rôle.
 - **L'`initrc` actuel de Duncan** (`etc/initrc`) lance `startns -r /helios/etc/B008scsi.map` (B008, 4 nœuds en chaîne, ETH et SCSI). Ni `hconfig` ni `pa_c.d` n'y sont utilisés.
@@ -1642,9 +1642,9 @@ Fichiers hors dépôt : `~/ref/analyse/helios13/pa_c/` (index des désassemblage
   - Il faut que le fil de reset de l'entrée utilisateur du MC2 soit relié au **port de sous-système de la B008**. D'après le guide B008 (§2.3.1, tableau 1), ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15, notSubSystemError broche 34. Le cavalier JP2 (« SUBSYS » / « DOWN ») décide si ce port pilote aussi les TRAM 1-9.
   - Si ce reset n'arrive pas au MC2, la sonnerie échoue comme celle de `saconfig`. `ncmcfg` par ConfigIn reste alors la voie qui ne dépend pas de ce fil.
 - **Non vérifié :**
-  - le sens exact des valeurs écrites (1 = reset actif ?) et l'unité des attentes ;
+  - ~~le sens exact des valeurs écrites (1 = reset actif ?) et l'unité des attentes~~ **réglé par les sources (§18.11.4) :** 1 = reset actif, attentes en µs (5 ms et 10 ms) ;
   - si le reset du sous-système de la B008 atteint effectivement le T212 du NCU ;
-  - le rôle du « pin » : un attribut `pin=` sinon le nom numérique du processeur (« processor %s has pin %d »), à lire dans la fonction en 0xe30.
+  - ~~le rôle du « pin »~~ **réglé (§18.11.2 et §18.11.4) :** c'est le numéro logique envoyé au NCM dans les lignes `PROC`.
 
 #### 18.11.2 Carte de test `tools/helios-rm/b008mc2.rm` (2026-12-13)
 
@@ -1686,6 +1686,7 @@ Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pou
   3. Si aucun voisin ne convient, on renvoie une erreur.
 - **Boot de P :** on suit le lien indiqué, puis on demande au serveur réseau l'action 3 par ce lien. En cas d'échec : « failed to boot /%s via link %d of /%s ».
 - Pour `01`, le seul voisin actif est la racine `00`, le T805 de la B008. Le reset de `01` est donc demandé au T805, qui n'a pas de reset par lien. **Non établi :** ce que fait réellement l'action 10 sur une racine INMOS. `netagent` (`~/ref/analyse/helios13/netagent/`, table de demandes 1-14 en 0x324) n'utilise ni `0xC0` ni `SoftReset` ; l'action passe peut-être ailleurs.
+  - **Correction (sources, 2026-12-16) :** c'était faux. L'action 10 est `NA_ParsytecReset` : `netagent` écrit bien dans le registre `0xC0` (0, 1, 2, 3, `1 << lien`, 5 ms, 0, 10 ms ; `Parsytec_Reset()` de `netagent.c`, en 0x1010 dans le binaire, que mon désassemblage avait manqué). L'action 3 (`NA_ParsytecBoot`) fait le même reset juste avant le boot par lien. Détails et conséquences pour la B008 : §18.11.4.
 - `netserv` dit seulement « warning, trying to boot processor %P which has not been reset » : il **continue** quand même.
 
 **Ce qui compense** (manuel NCM) :
@@ -1703,6 +1704,37 @@ Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pou
 - **Correction (même jour) :** la B004 a bien un port de sous-système piloté par son transputer : la prise « Subsystem », broches a22-26 du connecteur de bord (manuel B004 §2.3, p. 17 : « Subsystem = Addressable Latch »). Son Down, lui, recopie le Up et réinitialise le transputer de la B004 (§2.2.4).
   - **Duncan confirme (2026-12-13) qu'il sortait bien par SubSystemNotReset**, pas par DownNotReset. Le câblage n'était donc pas en cause.
   - La vraie cause de l'échec de `saconfig` est dans son code : il ne sonne que par le registre Parsytec `0xC0` (voir 18.12).
+
+#### 18.11.4 Relecture des §18.11 contre les sources originales (2026-12-16)
+
+Sources : `pa_c.c` 1.6, `pa_ra.c` 1.6, `netagent.c` 1.39 et `netaux.h` du dépôt Helios-NG (§18.22), copiés dans `~/ref/helios-ng-src/parsytec/`. Les binaires `pa_c.d`, `pa_ra.d` et `lib/netagent` du dépôt sont identiques (md5) à ceux de Duncan : ces sources sont donc exactement celles de ses binaires. (`lib/netserv` diffère, il n'a pas été comparé plus loin.)
+
+**Confirmé tel quel :**
+- choix du lien vers le NCM (voisin nommé `NCM` → réseau « sensible », sinon premier lien de la racine vers un processeur du bloc `Configure`, sinon erreur) ;
+- mode Parsytec par défaut (registre `0xC0`), option `inmos` (port de sous-système, reset à 0, analyse à 4), séquences d'écriture du §18.11.1 ;
+- échange pendant le reset : lire 15 octets, les renvoyer, lire le numéro de canal (4 octets) ; si le réseau n'est pas « sensible », le lien est libéré ensuite ;
+- numéros NCM (« pin ») du §18.11.2 : processeurs d'E/S exclus, racine −1, nom de 4 caractères finissant par `00`, sinon attribut `pin=` (0 = erreur fatale), sinon compteur 1, 2, 3… dans l'ordre de la liste des processeurs du bloc ;
+- séparateurs d'options : espace, tabulation, `,`, `:`.
+
+**Réglé par les commentaires du source :**
+- **1 = reset actif.** En mode `inmos` : analyse ← 0, 10 ms, analyse ← 1, 10 ms, reset ← 1, 10 ms, reset ← 0, 10 ms, analyse ← 0, 10 ms, puis reset ← 1 (« Now ring up the NCM ») maintenu pendant l'échange, et reset ← 0 à la fin. Les durées viennent de `tr_reset.c`.
+- **`Delay()` est en µs** : `Delay(5000)` est commenté « 5 Msec ».
+
+**Nouveau :**
+- **`pa_c.d` envoie toujours le code 5** (configuration avec renumérotation d'Euler). Le champ `Limited` vaut TRUE par défaut et aucune option ne le remet à FALSE : `MC2/16-1` et `SC16`…`SC320` sont acceptées mais ne changent rien. La branche du code 1 (96 canaux par NCU) n'est jamais prise.
+- **Requête exacte** (chaque ligne précédée de sa longueur sur 4 octets) : `PROC 0 0` pour la racine, puis `PROC <rang+1> <pin>` pour chaque processeur du bloc, puis une ligne `LINK <pin> <lien>, <pin> <lien>` par connexion (chacune une seule fois ; la racine y a le pin 0), puis une longueur 0. Réponse : code de disponibilité (≠ 0 → « only %d are available »), code d'erreur NCM, nombre d'entrées, puis 6 entiers par entrée (inutilisé, pin, liens physiques des liens logiques 0-3). C'est le format du §18.4 et des `.dsc`.
+- Tous les liens du bloc sont coupés avant l'envoi, puis refaits d'après la réponse du NCM (`RmMakeLink`).
+- Un lien vers un processeur externe, ou vers un processeur hors du bloc `Configure` (sauf la racine), n'arrête rien : message « cannot yet cope with external links » ou « cannot connect internal and external links », et le lien est coupé. Dans `b008mc2.rm`, aucun nœud du MC2 n'est relié aux TRAM `b01`-`b03` : pas concerné.
+- Chaque lecture ou écriture vers le NCM attend au plus **90 s**, puis erreur fatale (« failed to read %d bytes … »). Sans réponse à la sonnerie, `startns` s'arrête donc au bout de 90 s.
+- `MakeLinks` et `TestLinks` répondent « called illegally » : `pa_c.d` refuse toute reconfiguration dynamique, « because the NCM is not up to it ». Cela confirme le §18.21 du côté du pilote.
+- `FreeProcessors` (resonner puis envoyer le code 0, rendre le réseau) existe mais n'est pas appelé par le serveur réseau : le réseau n'est pas rendu au NCM à l'arrêt d'Helios.
+- Défauts relevés (déduits du code, sans effet attendu) : la recherche dichotomique d'un pin renvoyé par le NCM boucle sans fin si ce pin est inconnu ; les options sont copiées dans un tampon de 64 octets.
+
+**`pa_ra.d` et `netagent`** (corrige le §18.11.3) :
+- Reset de P : premier voisin à l'état « running » sur lequel le serveur réseau arrive à lancer un `netagent` ; on lui envoie `NA_ParsytecReset` (10) avec le lien vers P, sans attendre de réponse. Si P est en cours de boot, le reset est sauté. Le commentaire précise que « the parsytec reset is actually an analyse ».
+- Boot de P : `NA_ParsytecBoot` (3) au voisin, qui fait `Parsytec_Reset(lien)` puis le boot par lien normal.
+- `Parsytec_Reset()` écrit 0, 1, 2, 3, `1 << lien` en `0xC0`, attend 5 ms, écrit 0, attend 10 ms.
+- **Conséquence pour `01` démarré depuis le T805 de la B008 (déduit, à vérifier) :** `netagent` sur `00` écrit en mémoire à l'adresse `0x000000C0`. Sur un T805, c'est une adresse externe positive, hors de la RAM interne (`0x80000000`…). Si le décodage du TRAM ignore les bits de poids fort, elle tombe sur la copie externe de `0x800000C0`, cachée par la RAM interne et donc inutilisée : écriture sans effet. Aucun reset ne part sur le lien, et `01` doit déjà avoir été réinitialisé par la sonnerie (manuel NCM p. 132), comme prévu au §18.11.3.
 
 ### 18.12 Le livre Helios, `saconfig`, `startns -r` et `startns.64` (2026-12-13)
 
@@ -2026,4 +2058,4 @@ Question de Duncan : les sources de `pa_reset`, `pa_c.d` et `pa_ra.d` ne sont pa
 - `network/TRAN/pa_reset.c` → `bin/pa_reset` (RCS 1.2 du 1991-03-01) ;
 - `network/TRAN/rboot.c` compilé avec `-DHANDBOOT -DPARSYTEC` → `bin/pa_rboot`.
 
-Le dépôt contient aussi les binaires compilés : `pa_c.d`, `pa_ra.d`, `pa_reset` et `pa_rboot` sont identiques (md5) à ceux de l'arborescence de Duncan. Seul `lib/pa_rboot` de Duncan (4136 octets, daté de 2011) diffère de `bin/pa_rboot` (4116 octets) : autre compilation, d'origine inconnue. Il n'y a donc rien à réécrire à partir des désassemblages. Les conclusions des §18.11.1 et §18.11.3, tirées des désassemblages, peuvent maintenant être relues contre ces sources (pas encore fait). Copie locale : `~/ref/helios-ng-src/parsytec/` ; copie pour Duncan (CRLF) : `~/sharing/decompil helios/`.
+Le dépôt contient aussi les binaires compilés : `pa_c.d`, `pa_ra.d`, `pa_reset` et `pa_rboot` sont identiques (md5) à ceux de l'arborescence de Duncan. Seul `lib/pa_rboot` de Duncan (4136 octets, daté de 2011) diffère de `bin/pa_rboot` (4116 octets) : autre compilation, d'origine inconnue. Il n'y a donc rien à réécrire à partir des désassemblages. Les conclusions des §18.11.1 et §18.11.3, tirées des désassemblages, ont été relues contre ces sources (§18.11.4). Relecture des §18.11 contre ces sources : §18.11.4. Copie locale : `~/ref/helios-ng-src/parsytec/` ; copie pour Duncan (CRLF) : `~/sharing/decompil helios/`.

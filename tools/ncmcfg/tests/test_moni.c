@@ -38,10 +38,12 @@ void t_moni_q(void)
 void t_moni_pages(void)
 {
     static const ncm_conn seed[] = { {0, 64, 0} };
-    static const long att[] = { 13, 'S', 'S', 'S', 'S', 'S', 'Q' };
-    setup(seed, 1, "SSSSSQ");
+    /* S ouvre les pages, S S S les fait defiler, Q sur la derniere page
+     * quitte (journal de Duncan, 2026-12-16) */
+    static const long att[] = { 13, 'S', 'S', 'S', 'S', 'Q' };
+    setup(seed, 1, "SSSSQ");
     CHECK(moni_run(&l, &v, 50L) == MONI_NCM);
-    CHECK(keys_are(att, 7));
+    CHECK(keys_are(att, 6));
 }
 
 void t_moni_f10(void)

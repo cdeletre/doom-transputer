@@ -55,7 +55,7 @@ void t_fake_pages(void)
     start(seed1, 3, 0);
     send('S');
     CHECK(vs_find(&v, "Physical connections of NCU channels") == 2);
-    CHECK(vs_find(&v, "NCU 0") == 3);
+    CHECK(vs_find(&v, "N C U  0   link board.") == 3);
     CHECK(vs_find(&v, "link") >= 0);
     CHECK(vs_find(&v, "64 <> 0") >= 0);
     vs_row(&v, 20, row);
@@ -64,7 +64,7 @@ void t_fake_pages(void)
     pages(1);
     CHECK(vs_find(&v, "reset board") == 3);
     pages(2);
-    CHECK(vs_find(&v, "NCU 1") >= 0);
+    CHECK(vs_find(&v, "N C U  1") >= 0);
     CHECK(vs_find(&v, "reset") >= 0);
     CHECK(vs_find(&v, "5 <> 6") >= 0);
     CHECK(vs_find(&v, "64 <> 0") < 0);

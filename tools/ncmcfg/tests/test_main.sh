@@ -89,6 +89,12 @@ run t_main_c_n 1 'incompatibles' -c -n $D/pipe3.dsc
 "$B" -j $T.j -c -P $D/pipe3.dsc $D/pipe3.dsc >/dev/null 2>&1
 run t_main_c_rejoue 0 'conforme au plan' -J $T.j -c $D/pipe3.dsc
 rm -f $T.j
+# journal reel de Duncan (2026-12-16) : en-tetes "N C U  0   link board.",
+# pages "No connections.", Q sur chaque page, fin du flux apres la derniere
+run t_main_c_duncan1 3 'absente' -J $D/journal-duncan-1.txt -c $D/special.dsc
+run t_main_r_duncan1 0 '' -r $T.r -J $D/journal-duncan-1.txt
+run t_main_r_duncan1_vide 0 'reserves : ;' -n -x $T.r
+rm -f $T.r
 run t_main_r 0 '' -r $T.r -P $D/pipe3.dsc
 run t_main_r_relu 0 '64 <> 0' -n -x $T.r
 rm -f $T.r

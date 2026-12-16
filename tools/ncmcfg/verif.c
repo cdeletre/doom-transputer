@@ -34,14 +34,21 @@ static int findci(const char *s, const char *t)
     return -1;
 }
 
-/* "NCU" suivi de blancs puis d'un nombre : le nombre, ou -1. */
+/* "NCU" ou "N C U" (lettres espacees, comme sur le vrai NCM : journal de
+ * Duncan du 2026-12-16) suivi de blancs puis d'un nombre : le nombre,
+ * ou -1. */
 static int ncu_number(const char *s)
 {
     int i, n;
     for (i = 0; s[i]; i++) {
-        if (lower(s[i]) == 'n' && lower(s[i + 1]) == 'c'
-            && lower(s[i + 2]) == 'u') {
-            int k = i + 3;
+        int k = i, j;
+        const char *w = "ncu";
+        for (j = 0; j < 3; j++) {
+            if (j > 0 && s[k] == ' ' && lower(s[k + 1]) == w[j]) k++;
+            if (lower(s[k]) != w[j]) break;
+            k++;
+        }
+        if (j == 3) {
             while (s[k] == ' ') k++;
             if (isdig(s[k])) {
                 n = 0;
@@ -175,8 +182,11 @@ int vf_read(ncm_link *l, vscr *v, long timeout_ms, vf_state *s)
         if (rc == 0) {
             opened = 1; since = 1; idle = 0;
             if (tt_byte(&d, v, b) == TT_TERM) {
-                /* le NCM a quitte de lui-meme : fin sans Q */
-                return VF_EPAGE;
+                /* Fin du flux. Apres des pages lues, c'est le Q de la
+                 * derniere page : le vrai NCM quitte alors le moniteur
+                 * (journal de Duncan, 2026-12-16). Sinon, le NCM a
+                 * quitte de lui-meme. */
+                return (phase == 1 && s->npage > 0) ? VF_OK : VF_EPAGE;
             }
             continue;
         }
@@ -197,7 +207,11 @@ int vf_read(ncm_link *l, vscr *v, long timeout_ms, vf_state *s)
         } else if (phase == 1 && vs_find(v, "Hit any key") >= 0) {
             if (vf_parse_page(v, s) != VF_OK) { res = VF_EPAGE; break; }
             if (++s->npage > MAXPAGES) { res = VF_EPAGE; break; }
-            if (send_key(l, 'S') != 0) { res = VF_EIO; break; }
+            /* Q, pas S : sur le vrai NCM, toute touche passe a la page
+             * suivante, et la touche de la derniere page est prise comme
+             * commande du menu (Q y quitte le moniteur, S relancerait les
+             * pages). Journal de Duncan, 2026-12-16. */
+            if (send_key(l, 'Q') != 0) { res = VF_EIO; break; }
             since = 0; idle = 0;
         }
     }

@@ -72,7 +72,8 @@ static void show_page(fakencm *f, int page)
     if (page == 0 && f->inject == FAKE_INJ_PAGE)
         scr_text(f, 0, 3, "??? 0");
     else {
-        sprintf(buf, "NCU %d     %s board", ncu, reset ? "reset" : "link");
+        /* format du vrai NCM (journal de Duncan, 2026-12-16) */
+        sprintf(buf, "N C U  %d   %s board.", ncu, reset ? "reset" : "link");
         scr_text(f, 0, 3, buf);
     }
     for (i = 0; i < f->nconn; i++) {
@@ -93,7 +94,9 @@ static void show_page(fakencm *f, int page)
     }
     if (ncu == 0 && f->inject == FAKE_INJ_PLUS && k < 75) {
         scr_text(f, (k % 5) * 16, 5 + k / 5, "90 <> 91");
+        k++;
     }
+    if (k == 0) scr_text(f, 0, 5, "No connections.");
     scr_text(f, 0, 20, "Each pair a <> b: channel a of this NCU is");
     scr_text(f, 0, 21, "switched to channel b (see fig. 2.4 for the");
     scr_text(f, 0, 22, "channel numbering of the link board).");
@@ -113,9 +116,8 @@ static void key(fakencm *f, long v)
     rec_key(f, v);
     if (v != 13L && v != 'S' && v != 's' && v != 'Q' && v != 'q')
         f->keys_other++;
-    if (f->state == S_PAGE) {
-        if (f->page < 3) show_page(f, f->page + 1);
-        else show_menu(f);
+    if (f->state == S_PAGE && f->page < 3) {
+        show_page(f, f->page + 1);
     } else if (v == 'S' || v == 's') {
         show_page(f, 0);
     } else if (v == 'Q' || v == 'q') {

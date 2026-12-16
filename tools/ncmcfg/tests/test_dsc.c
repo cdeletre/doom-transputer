@@ -158,3 +158,24 @@ void t_dsc_commentaire(void)
                       (int)sizeof err) == 0);
     CHECK(n.nproc == 1);
 }
+
+/* Hotes 10001..10008 : entree utilisateur 1..8 explicite (2026-12-16). */
+void t_dsc_hotes_users(void)
+{
+    dsc_net n;
+    char err[128];
+    CHECK(lire_fichier(DATA_DIR "/deux_hotes.dsc", &n, err, sizeof err) == 0);
+    CHECK(n.nproc == 4 && n.nlink == 3);
+    CHECK(DSC_IS_HOST(10000) && DSC_IS_HOST(10008));
+    CHECK(!DSC_IS_HOST(9999) && !DSC_IS_HOST(10009) && !DSC_IS_HOST(0));
+    CHECK(dsc_host_user(10000, 3) == 3);
+    CHECK(dsc_host_user(10002, 1) == 2);
+    CHECK(dsc_host_user(10008, 1) == 8);
+    CHECK(dsc_host_user(5, 1) == 0);
+    err[0] = '\0';
+    CHECK(lire_chaine("#\n#\nPROCESSOR 0 10002\nPROCESSOR 1 0\nPROCESSOR 2 1\n"
+                      "LINK 10002 0, 0 0\nLINK 10002 1, 1 0\n",
+                      &n, err, sizeof err) == 7);
+    CHECK(strstr(err, "10002") != NULL);
+    CHECK(lire_chaine("#\n#\nPROCESSOR 0 10009\n", &n, err, sizeof err) == 3);
+}

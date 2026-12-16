@@ -154,7 +154,7 @@ static int modele(const dsc_net *n, const char *root, int rootlink,
         return -1;
     }
     for (i = 0; i < n->nproc; i++) {
-        if (n->proc[i].logical == DSC_HOST) continue;
+        if (DSC_IS_HOST(n->proc[i].logical)) continue;
         if (np >= DSC_MAXPROC) break;
         p[np].logical = n->proc[i].logical;
         if (est_special(p[np].logical)) {
@@ -174,9 +174,11 @@ static int modele(const dsc_net *n, const char *root, int rootlink,
             erreur(err, errlen, "numero de lien invalide");
             return -1;
         }
-        if (l->pa == DSC_HOST || l->pb == DSC_HOST) {
-            int q = (l->pa == DSC_HOST) ? l->pb : l->pa;
-            int lq = (l->pa == DSC_HOST) ? lb : la;
+        /* plusieurs hotes (10000..10008) : seul le premier lien d'hote
+         * du fichier va a la racine, les autres restent libres */
+        if (DSC_IS_HOST(l->pa) || DSC_IS_HOST(l->pb)) {
+            int q = DSC_IS_HOST(l->pa) ? l->pb : l->pa;
+            int lq = DSC_IS_HOST(l->pa) ? lb : la;
             host = cherche(p, np, q);
             if (host < 0) {
                 erreur(err, errlen, "liaison avec un processeur inconnu");

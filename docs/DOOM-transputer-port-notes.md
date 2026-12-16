@@ -2139,3 +2139,22 @@ Fichier : `tools/ncmcfg/exemples/doom3x8.dsc`, produit par `gen_doom3x8.py` (cop
 - distances : maître → son bloc ≤ 3 sauts (2,4 en moyenne), → GDS 1 saut ; hôte → 1100 4 sauts, → 1200 et 1300 5 sauts.
 
 Vérifié en simulation (tests `t_main_doom3x8_*`) : 56 paires, « conforme au plan ». **À vérifier sur la machine :** quelle nappe de quelle carte arrive sur quel HE10 de StExE3/StExO3 (ordre des HE10 non documenté) ; si les cartes spéciales reçoivent un reset par le NCU.
+
+### 18.25 Variante : maîtres entre USER1 et USER2, grappes de 10 ; hôtes 10001-10008 dans `ncmcfg` (2026-12-16)
+
+**Demande de Duncan :** mélanger le `.dsc` du §18.24 avec la proposition à 3 nœuds (annexe 2 bis, §12) : une entrée utilisateur à chaque bout de la chaîne des 3 maîtres, plus sur les grappes, et des grappes de 10.
+
+Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
+- USER1 (`10000`) – 1100 L0 ; 1100 L1 – 1200 L1 ; 1200 L3 – 1300 L1 ; 1300 L0 – USER2 (`10002`). Les deux entrées sur le lien 0, la chaîne sur les liens impairs ;
+- chaque maître relié à sa grappe par L2 (nœud 4 de la grappe, L2) ; GDS : 1100 L3 – GDS L1, 1200 L0 – GDS L0, 1300 L3 – GDS L3 ; GDS L2 libre ;
+- grappe de 10 (0-9, 10-19, 20-29) : tore tordu 2 × 5 privé d'une liaison paire. Haut en chaîne L2→L0 (0-1-2-3-4), bas en anneau L2→L0 (5-6-7-8-9), anneau impair L3→L1 de 10 (0-5-4-9-3-8-2-7-1-6), généralisation du bloc de 8 de l'annexe 2 ;
+- nœuds 30 et 31 en pont : 0 L0 – 30 L0, 10 L0 – 30 L2, 20 L0 – 31 L0, 30 L1 – 31 L1. Les 32 nœuds sont réservés ;
+- 71 liaisons, toutes paires-paires ou impaires-impaires : aucun lien renuméroté. Maître → sa grappe ≤ 4 sauts (2,7 en moyenne), → GDS 1 saut ; chaque entrée utilisateur est à 1 saut d'un maître.
+
+**Extension de `ncmcfg`** (le format Parsytec ne prévoit qu'un hôte ; `ncmcfg` refusait un 2e lien d'hôte) : `10001`-`10008` = entrées utilisateur 1-8 explicites, `10000` garde son sens (entrée de `-u`). Plan, `-c`, `-r` et `dsc2rm` suivent ; même entrée deux fois refusée. **Limite connue :** sans `-x`, la renumérotation par alternance eulérienne ne rend paire qu'une liaison d'hôte par composante ; avec deux entrées dans le même réseau elle peut échouer alors qu'une solution existe (message explicite, test `deux_hotes_renum.dsc`). D'où les fichiers écrits avec des liens déjà compatibles. **Non vérifié :** que le NCM accepte en opérateur une connexion sur le canal 65 (entrée d'un autre utilisateur pour lui ; déduit : simple connexion de commutateur). Côté PC, USER2 suppose un 2e lien de la carte hôte câblé sur le 2e HE10 de StExE1 (canal 65, ordre des HE10 à confirmer).
+
+**Souvenirs de Duncan (essais NCM d'il y a 15 ans, de mémoire) :**
+- après une configuration par le NCM, un premier `ispy` voyait le réseau, une seule fois : les transputers étaient encore dans l'état d'après reset. Ensuite, seul le premier nœud répondait. Il ne sait plus s'il forçait le reset du sous-système ;
+- il a fait tourner une fractale sur les 32 nœuds en pipeline, et en a encore la vidéo.
+
+**Lecture (déduite) :** cohérent avec le §18.23. `ispy` charge un petit programme dans chaque transputer pour explorer : après son passage, les nœuds ne sont plus en attente de boot. Un nouveau reset par USER1 (`ispy /r`) n'atteint que le premier nœud, par la paire du niveau reset ; les suivants ne sont remis à zéro que par leur voisin (registre `0xC0` des nœuds Parsytec, §18.11), ce que fait le boot Parsytec (`pa_rboot`, `pa_reset`) et pas `ispy`. Le premier `ispy` réussit parce que le NCM laisse tous les nœuds remis à zéro au démarrage (à confirmer). La fractale sur 32 nœuds montre que la chaîne de resets marchait avec un outil Parsytec : savoir lequel (MultiTool, `iserver` + `.btl`, Helios ?) dirait comment.

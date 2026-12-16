@@ -33,7 +33,7 @@ static int entiers(const char *s, long *v, int max)
         v[k] = strtol(s, &fin, 10);
         if (fin == s || (*fin != '\0' && *fin != ' ' && *fin != '\t'
                          && *fin != ',')) return -1;
-        if (v[k] < 0 || v[k] > 10000L) return -1;
+        if (v[k] < 0 || v[k] > (long)DSC_HOST_MAX) return -1;
         k++;
         s = fin;
     }
@@ -64,11 +64,12 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
     int no = 0;
     int i, k;
     long v[5];
-    int hote_lie = 0;
+    char hote_lie[DSC_HOST_MAX - DSC_HOST + 1];
     int comm = 0;                           /* lignes de commentaire lues */
 
     n->nproc = 0;
     n->nlink = 0;
+    memset(hote_lie, 0, sizeof hote_lie);
     if (errlen > 0) err[0] = '\0';
 
     while (fgets(ligne, (int)sizeof ligne, f) != NULL) {
@@ -157,14 +158,15 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
                        " meme lien", no, (int)v[0]);
                 return no;
             }
-            if (v[0] == DSC_HOST || v[2] == DSC_HOST) {
-                if (hote_lie) {
+            for (i = 0; i < 4; i += 2) {
+                if (!DSC_IS_HOST(v[i])) continue;
+                if (hote_lie[v[i] - DSC_HOST]) {
                     erreur(err, errlen,
                            "ligne %d : plusieurs liens touchent l'hote %d",
-                           no, DSC_HOST);
+                           no, (int)v[i]);
                     return no;
                 }
-                hote_lie = 1;
+                hote_lie[v[i] - DSC_HOST] = 1;
             }
             if (n->nlink >= DSC_MAXLINK) {
                 erreur(err, errlen, "ligne %d : plus de %d liens",
@@ -186,5 +188,12 @@ int dsc_read(FILE *f, dsc_net *n, char *err, int errlen)
         }
         return -1;
     }
+    return 0;
+}
+
+int dsc_host_user(int p, int u)
+{
+    if (p == DSC_HOST) return u;
+    if (DSC_IS_HOST(p)) return p - DSC_HOST;
     return 0;
 }

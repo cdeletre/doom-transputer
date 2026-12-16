@@ -468,3 +468,49 @@ void t_vf_nul_cache_rien(void)
     CHECK(q.pair[0].a == 64 && q.pair[0].b == 0);
     CHECK(q.pair[1].a == 90 && q.pair[1].b == 91);
 }
+
+/* Deux entrees utilisateur dans le meme fichier (2026-12-16). */
+void t_vf_deux_hotes(void)
+{
+    FILE *fp = fopen(DATA_DIR "/deux_hotes.dsc", "r"), *o;
+    char err[128];
+    static char txt[4096];
+    size_t k;
+    int i, n64 = 0, n65 = 0, un = -1;
+    CHECK(fp != NULL);
+    if (fp == NULL) return;
+    CHECK(dsc_read(fp, &net, err, sizeof err) == 0);
+    fclose(fp);
+    CHECK(plan_build(&net, 1, 1, &plan, err, sizeof err) == 0);
+    for (i = 0; i < plan.nconn; i++) {
+        if (plan.conn[i].ncu == 0 && plan.conn[i].a == 64 && plan.conn[i].b == 0) n64++;
+        if (plan.conn[i].ncu == 0 && plan.conn[i].a == 16 && plan.conn[i].b == 65) n65++;
+    }
+    CHECK(n64 == 1 && n65 == 1);
+    /* -u 2 : 10000 et 10002 tombent sur la meme entree */
+    err[0] = '\0';
+    CHECK(plan_build(&net, 2, 1, &plan2, err, sizeof err) == -1);
+    CHECK(strstr(err, "entree utilisateur 2") != NULL);
+    /* relecture (-r) : l'entree 2 redevient 10002 */
+    CHECK(plan_build(&net, 1, 1, &plan, err, sizeof err) == 0);
+    fakencm_init(&f);
+    fakencm_seed(&f, plan.conn, plan.nconn);
+    link_sim_init(&l, &f);
+    CHECK(vf_read(&l, &v, 3000L, &st) == VF_OK);
+    o = tmpfile();
+    CHECK(o != NULL);
+    if (o == NULL) return;
+    CHECK(vf_write_dsc(o, &st, &un) == 0);
+    CHECK(un == 0);
+    rewind(o);
+    k = fread(txt, 1, sizeof txt - 1, o);
+    txt[k] = '\0';
+    CHECK(strstr(txt, "PROCESSOR 0 10000") != NULL);
+    CHECK(strstr(txt, " 10002\n") != NULL);
+    CHECK(strstr(txt, "rejouer avec -u") == NULL);
+    rewind(o);
+    CHECK(dsc_read(o, &net2, err, sizeof err) == 0);
+    fclose(o);
+    CHECK(plan_build(&net2, 1, 1, &plan2, err, sizeof err) == 0);
+    CHECK(meme_plan(&plan, &plan2));
+}

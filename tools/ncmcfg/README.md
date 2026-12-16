@@ -34,6 +34,20 @@ Codes de sortie : 0 réussite, 1 fichier, plan ou options, 2 lien ou NCM (carte 
 
 Le fichier `.dsc` commence par deux lignes de commentaire ; les lignes vides avant elles ne comptent pas (8 des 10 fichiers de Duncan en ont une).
 
+**Plusieurs entrées utilisateur (ajout de `ncmcfg`, absent des outils Parsytec).** L'hôte `10000` est relié à l'entrée donnée par `-u`. Les numéros `10001` à `10008` désignent explicitement les entrées 1 à 8 (NCU 0, canaux 64 à 71), chacune avec sa ligne `PROCESSOR` et un seul lien. Exemple, une chaîne USER1 – 0 – 1 – USER2 :
+
+```
+PROCESSOR 0 10000
+PROCESSOR 1 10002
+...
+LINK 10000 0, 0 0
+LINK 1 0, 10002 0
+```
+
+Une même entrée ne peut servir deux fois (`10000` avec `-u 2` et `10002` : refusé). Avec plusieurs entrées, écrire des liens déjà compatibles (pair-pair, impair-impair, liens d'hôte pairs) et utiliser `-x` : la renumérotation automatique ne sait rendre paire qu'une liaison d'hôte par réseau et peut échouer. `-r` écrit la plus petite entrée relue en `10000` et les autres en `1000n`. `dsc2rm` ne relie à la racine Helios que le premier lien d'hôte du fichier. **Non vérifié sur la machine** : que le NCM accepte en opérateur une connexion sur l'entrée d'un autre utilisateur (déduit : c'est une connexion de commutateur comme une autre).
+
+Exemples pour DOOM dans `exemples/` (notes §18.24, §18.25) : `doom3x8.dsc` (3 blocs de 8, hôte sur le nœud 0) et `doom3x10.dsc` (USER1 – 1100 – 1200 – 1300 – USER2, 3 grappes de 10, nœuds 30-31 en pont, GDS-II en 1400), chacun produit par son script `gen_*.py`.
+
 Une version invalide (octets `0xFF`, majeure hors de 1..9) est fatale. Une version plausible autre que 3 donne seulement un avertissement.
 
 ## Moniteur interactif

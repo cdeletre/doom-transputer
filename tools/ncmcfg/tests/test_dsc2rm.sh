@@ -42,6 +42,8 @@ run t_d2r_mot_entier_x 0 'attention, ~01 absent' -t $T.t $D/pipe3.dsc $T.rm
 printf '~01\r\n#NCMCFG' > $T.t
 run t_d2r_mot_fin 0 'doit declarer' -t $T.t $D/pipe3.dsc $T.rm
 out=$("$B" -t $T.t $D/pipe3.dsc $T.rm 2>&1); echo "$out" | grep -q attention && ko t_d2r_mot_fin_sans_attention || ok t_d2r_mot_fin_sans_attention
+# deux hotes (10000 et 10002) : seul le premier lien d'hote va a la racine
+"$B" $D/deux_hotes.dsc $T.rm >/dev/null 2>&1 && grep -q 'processor 01	{ ~00, , ~02, ; }' $T.rm && grep -q 'processor 02	{ , , ~01, ; }' $T.rm && ok t_d2r_deux_hotes || ko t_d2r_deux_hotes
 printf 'network /X {\r\n\tprocessor 00\t{ ~IO, , , ~7; }\r\n#NCMCFG\r\n}\r\n' > $T.t
 run t_d2r_sans_01 0 'attention' -t $T.t $D/pipe3.dsc $T.rm
 printf 'rien\r\n' > $T.t

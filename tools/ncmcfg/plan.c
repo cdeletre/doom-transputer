@@ -18,7 +18,7 @@ static void msg(char *err, int errlen, const char *s)
 /* extremite -> (ncu, canal) ; 0 ou -1 */
 static int ends(int proc, int ph, int user, int *ncu, int *chan)
 {
-    if (proc == DSC_HOST) return chan_user(user, ncu, chan);
+    if (DSC_IS_HOST(proc)) return chan_user(dsc_host_user(proc, user), ncu, chan);
     return chan_of(proc, ph, ncu, chan);
 }
 
@@ -36,7 +36,7 @@ int plan_build(const dsc_net *n, int user, int exact, ncm_plan *p,
     /* processeurs : controle avant toute renumerotation */
     for (i = 0; i < n->nproc; i++) {
         int l = n->proc[i].logical;
-        if (l == DSC_HOST) continue;
+        if (DSC_IS_HOST(l)) continue;
         if (chan_of(l, 0, &ncu_a, &ca) != 0) {
             sprintf(m, "processeur %d absent d'un MC2/32", l);
             msg(err, errlen, m);
@@ -50,9 +50,29 @@ int plan_build(const dsc_net *n, int user, int exact, ncm_plan *p,
     }
     if (route_assign(n, exact, p->edge, err, errlen) != 0) return -1;
     p->nedge = n->nlink;
+    /* une entree utilisateur ne porte qu'un lien (10000 et 1000u, -u u) */
+    for (j = 0; j < n->nlink; j++) {
+        int k, uj = 0, uk;
+        const dsc_link *a = &n->link[j];
+        if (DSC_IS_HOST(a->pa)) uj = dsc_host_user(a->pa, user);
+        else if (DSC_IS_HOST(a->pb)) uj = dsc_host_user(a->pb, user);
+        if (uj == 0) continue;
+        for (k = 0; k < j; k++) {
+            const dsc_link *b = &n->link[k];
+            uk = DSC_IS_HOST(b->pa) ? dsc_host_user(b->pa, user)
+               : DSC_IS_HOST(b->pb) ? dsc_host_user(b->pb, user) : 0;
+            if (uk == uj) {
+                sprintf(m, "entree utilisateur %d utilisee deux fois"
+                        " (hote 10000 avec -u %d, et %d)", uj, user,
+                        DSC_HOST + uj);
+                msg(err, errlen, m);
+                return -1;
+            }
+        }
+    }
     for (j = 0; j < p->nedge; j++) {
         const route_edge *e = &p->edge[j];
-        if (e->pa == DSC_HOST && e->pb == DSC_HOST) {
+        if (DSC_IS_HOST(e->pa) && DSC_IS_HOST(e->pb)) {
             msg(err, errlen, "lien hote - hote");
             return -1;
         }

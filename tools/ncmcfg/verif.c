@@ -384,7 +384,24 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
     static char bad[512];
     int procs[48], nproc = 0, nlk = 0;
     int i, j, u = 0, un = 0, k;
+    char vu[9];                             /* entrees utilisateur vues */
     time_t t;
+
+    /* entree principale (hote 10000) : la plus petite entree relue ; les
+     * autres deviennent les hotes 10001..10008 */
+    memset(vu, 0, sizeof vu);
+    for (i = 0; i < s->npair; i++) {
+        const vf_pair *q = &s->pair[i];
+        int pa, la, pb, lb, ra, rb;
+        if (q->level != 0 || q->kind != '=' || w_dup(s, i)) continue;
+        ra = chan_inv(q->ncu, q->a, &pa, &la);
+        rb = chan_inv(q->ncu, q->b, &pb, &lb);
+        if (ra < 0 || rb < 0 || (ra == 1 && rb == 1)) continue;
+        if (ra == 1) vu[pa] = 1;
+        if (rb == 1) vu[pb] = 1;
+    }
+    for (k = 1; k <= 8 && u == 0; k++)
+        if (vu[k]) u = k;
 
     for (i = 0; i < s->npair; i++) {
         const vf_pair *q = &s->pair[i];
@@ -395,16 +412,14 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
         ra = chan_inv(q->ncu, q->a, &pa, &la);
         rb = chan_inv(q->ncu, q->b, &pb, &lb);
         if (ra < 0 || rb < 0 || (ra == 1 && rb == 1)
-            || (ra == 1 && u != 0 && u != pa)
-            || (rb == 1 && u != 0 && u != pb)
             || nlk >= DSC_MAXLINK) { bad[i] = 1; continue; }
-        if (ra == 1) { u = pa; pa = DSC_HOST; la = 0; }
-        if (rb == 1) { u = pb; pb = DSC_HOST; lb = 0; }
+        if (ra == 1) { pa = (pa == u) ? DSC_HOST : DSC_HOST + pa; la = 0; }
+        if (rb == 1) { pb = (pb == u) ? DSC_HOST : DSC_HOST + pb; lb = 0; }
         lk[nlk].pa = pa; lk[nlk].la = la; lk[nlk].pb = pb; lk[nlk].lb = lb;
         nlk++;
         for (k = 0; k < 2; k++) {
             int p = k ? pb : pa;
-            if (p == DSC_HOST) continue;
+            if (DSC_IS_HOST(p)) continue;
             for (j = 0; j < nproc && procs[j] != p; j++)
                 ;
             if (j == nproc && nproc < 48) procs[nproc++] = p;
@@ -434,7 +449,10 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
     if (u > 1)
         fprintf(f, "-- entree utilisateur %d : rejouer avec -u %d\n", u, u);
     fprintf(f, "PROCESSOR 0 %d\n", DSC_HOST);
-    for (i = 0; i < nproc; i++) fprintf(f, "PROCESSOR %d %d\n", i + 1, procs[i]);
+    k = 1;
+    for (j = u + 1; j <= 8; j++)
+        if (vu[j]) fprintf(f, "PROCESSOR %d %d\n", k++, DSC_HOST + j);
+    for (i = 0; i < nproc; i++) fprintf(f, "PROCESSOR %d %d\n", k + i, procs[i]);
     for (i = 0; i < nlk; i++)
         fprintf(f, "LINK %d %d, %d %d\n", lk[i].pa, lk[i].la, lk[i].pb, lk[i].lb);
     for (i = 0; i < s->npair; i++)

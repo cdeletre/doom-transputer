@@ -69,7 +69,7 @@ static int parite[R_NE];
  * Le code reverifie tout de meme les bornes (prudence) et renvoie -1. */
 static int parites(const dsc_net *n, char *err, int errlen)
 {
-    char m[128];
+    char m[160];
     int nv = n->nproc + 2, fict = n->nproc + 1, hote, ne, i, v, e, k;
     int sp, nc, depart, c;
 
@@ -154,12 +154,23 @@ static int parites(const dsc_net *n, char *err, int errlen)
             }
     }
 
-    /* verifications de prudence */
+    /* verifications de prudence. Limite connue : l'alternance ne rend
+     * paire qu'une arete d'hote par composante (on inverse la composante
+     * entiere) ; avec plusieurs entrees utilisateur (10000..10008) dans le
+     * meme reseau, elle peut echouer alors qu'une solution existe. */
+    for (e = 0, k = 0; e < n->nlink; e++)
+        if (ia[e] < 0 || ib[e] < 0) k++;
     for (e = 0; e < n->nlink; e++)
         if ((ia[e] < 0 || ib[e] < 0) && parite[e]) {
-            sprintf(m, "arete de l'hote vers le processeur %d : pas de"
-                    " lien pair possible",
-                    ia[e] < 0 ? n->link[e].pb : n->link[e].pa);
+            if (k > 1)
+                sprintf(m, "plusieurs entrees utilisateur : renumerotation"
+                        " non trouvee (processeur %d) ; ecrire des liens"
+                        " compatibles et utiliser -x",
+                        ia[e] < 0 ? n->link[e].pb : n->link[e].pa);
+            else
+                sprintf(m, "arete de l'hote vers le processeur %d : pas de"
+                        " lien pair possible",
+                        ia[e] < 0 ? n->link[e].pb : n->link[e].pa);
             msg(err, errlen, m);
             return -1;
         }
@@ -197,11 +208,11 @@ static int exact_verif(const dsc_net *n, route_edge *out,
     int i;
     for (i = 0; i < n->nlink; i++) {
         const dsc_link *l = &n->link[i];
-        out[i].pa = l->pa; out[i].pha = (l->pa == DSC_HOST) ? -1 : l->la;
-        out[i].pb = l->pb; out[i].phb = (l->pb == DSC_HOST) ? -1 : l->lb;
-        if (l->pa == DSC_HOST || l->pb == DSC_HOST) {
-            int p = (l->pa == DSC_HOST) ? l->pb : l->pa;
-            int k = (l->pa == DSC_HOST) ? l->lb : l->la;
+        out[i].pa = l->pa; out[i].pha = (DSC_IS_HOST(l->pa)) ? -1 : l->la;
+        out[i].pb = l->pb; out[i].phb = (DSC_IS_HOST(l->pb)) ? -1 : l->lb;
+        if (DSC_IS_HOST(l->pa) || DSC_IS_HOST(l->pb)) {
+            int p = (DSC_IS_HOST(l->pa)) ? l->pb : l->pa;
+            int k = (DSC_IS_HOST(l->pa)) ? l->lb : l->la;
             if (k % 2) {
                 sprintf(m, "hote relie au lien impair %d du processeur %d"
                         " (doit etre pair : NCU 0)", k, p);
@@ -245,10 +256,10 @@ int route_assign(const dsc_net *n, int exact, route_edge *out,
     memset(occupe, 0, sizeof occupe);
     for (i = 0; i < n->nlink; i++) {
         const dsc_link *l = &n->link[i];
-        ia[i] = (l->pa == DSC_HOST) ? -1 : indice(n, l->pa);
-        ib[i] = (l->pb == DSC_HOST) ? -1 : indice(n, l->pb);
-        if ((l->pa != DSC_HOST && ia[i] < 0) ||
-            (l->pb != DSC_HOST && ib[i] < 0) ||
+        ia[i] = (DSC_IS_HOST(l->pa)) ? -1 : indice(n, l->pa);
+        ib[i] = (DSC_IS_HOST(l->pb)) ? -1 : indice(n, l->pb);
+        if ((!DSC_IS_HOST(l->pa) && ia[i] < 0) ||
+            (!DSC_IS_HOST(l->pb) && ib[i] < 0) ||
             l->la < 0 || l->la > 3 || l->lb < 0 || l->lb > 3) {
             sprintf(m, "lien %d du fichier invalide (processeurs %d et %d)",
                     i + 1, l->pa, l->pb);

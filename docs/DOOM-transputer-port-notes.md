@@ -2016,3 +2016,14 @@ Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relect
 - **En pratique avec Helios 1.31 :** une topologie par application, choisie au démarrage par la resource map (`Configure … pa_c.d`, §18.11). En changer, c'est redémarrer la partie réseau avec une autre carte. Savoir si `startns` peut être relancé sans redémarrer Helios sur la racine de la B008 : **à essayer**.
 - **Variante hors Helios (déduite, jamais essayée) :** Helios reste sur la B008 seule ; la version Helios de `ncmcfg` envoie une nouvelle configuration par ConfigIn, puis l'application démarre elle-même les nœuds du MC2 par lien. Le serveur réseau d'Helios ignorerait alors ces nœuds, qui ne doivent pas figurer dans sa resource map.
 - **Pour DOOM, ce n'est pas nécessaire :** la topologie est choisie une fois (§12.2, §18.13) et une seule resource map suffit.
+
+### 18.22 Sources des pilotes Parsytec d'Helios 1.31 (2026-12-16)
+
+Question de Duncan : les sources de `pa_reset`, `pa_c.d` et `pa_ra.d` ne sont pas dans les sources d'Helios 1.31 qui servent à Sköll. Elles y sont, mais rangées à part dans le dépôt Helios-NG (github.com/axelmuhr/Helios-NG, GPL v3, commit 1fe8f65) :
+
+- `network/parsytec/TRAN/pa_c.c` → `lib/pa_c.d` (RCS 1.6 du 1992-01-15, version 1.01, NCM 3.0) ;
+- `network/TRAN/pa_ra.c` → `lib/pa_ra.d` (RCS 1.6 du 1992-05-08, version 1.02) ;
+- `network/TRAN/pa_reset.c` → `bin/pa_reset` (RCS 1.2 du 1991-03-01) ;
+- `network/TRAN/rboot.c` compilé avec `-DHANDBOOT -DPARSYTEC` → `bin/pa_rboot`.
+
+Le dépôt contient aussi les binaires compilés : `pa_c.d`, `pa_ra.d`, `pa_reset` et `pa_rboot` sont identiques (md5) à ceux de l'arborescence de Duncan. Seul `lib/pa_rboot` de Duncan (4136 octets, daté de 2011) diffère de `bin/pa_rboot` (4116 octets) : autre compilation, d'origine inconnue. Il n'y a donc rien à réécrire à partir des désassemblages. Les conclusions des §18.11.1 et §18.11.3, tirées des désassemblages, peuvent maintenant être relues contre ces sources (pas encore fait). Copie locale : `~/ref/helios-ng-src/parsytec/` ; copie pour Duncan (CRLF) : `~/sharing/decompil helios/`.

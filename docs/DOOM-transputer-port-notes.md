@@ -2111,4 +2111,10 @@ Fichiers : `~/ref/ami-input/captures-2026-12-16-special/` (`.bmp` d'origine, `.p
 - **Écran X de MTOOL** (« Channel usage », NCU 0) : canaux 0, 16, 64, 74, 75 et 77 « syst. », les autres libres. Cohérent.
 - **Lignes de légende des pages S** (texte réel) : « 1 <> 95 : Channel 1 is connected bidirectional to channel 95 », « 1 -> 95 : Output channel 1 is connected to channel 95 », « 1 == xx : Error xx while reading channel 1. ». `vf_parse_page` saute les lignes qui contiennent « channel », donc ces exemples ne sont pas pris pour des paires (la vérification conforme le confirme).
 - Reste ouvert : si les nappes de 1200 et 1300 arrivent vraiment sur les canaux 74-77 (le NCM ne voit que ses commutateurs), et la réponse du menu à 13 après une sortie par `F10`.
+
+**Après cet essai, `ispy` 2.33 ne montre rien du MC2 (Duncan, même jour).** L'hôte est bien dans `SPECIAL.DSC` (`LINK 10000 2, 0 0`) : la paire `0 <> 64` relie l'entrée utilisateur 1 au lien 0 du nœud 0. Le numéro de lien de l'hôte dans le `.dsc` ne sert à rien : ce qui compte, c'est le lien de la B004 câblé sur la prise USER 1. Pistes, dans l'ordre :
+1. **Aucun lien de la B004 sur USER 1 ?** Le lien 3 va à ConfigIn (`-l 3`) et le lien 0 au PC. Il faut qu'un des liens 1 ou 2 soit câblé sur USER 1, sinon `ispy` ne peut pas atteindre le nœud 0. **À demander.**
+2. **La remise à zéro d'`ispy` prise pour une sonnerie (déduit) :** si le fil de reset de USER 1 suit un reset que pilote `ispy`, le NCM peut y voir une sonnerie, qui déconnecte le réseau de l'utilisateur (glossaire NCM, « ringing ») et attend le protocole sur le canal 64. Test : après `ispy`, relancer `ncmcfg -c` : si `0 <> 64` a disparu, c'est cela.
+3. **Vitesse des liens de la B004** (cavalier 10/20 Mbit/s) : le MC2 est à 20 Mbit/s.
+4. `ispy` explore aussi le lien 3, donc ConfigIn : le NCM reçoit des octets de sonde. Le `-c` d'après dira s'il les supporte.
 - **Corrigé sur la branche `ncmcfg-2` :** analyse de `N C U`, `Q` sur chaque page, fin du flux après des pages lues = succès ; faux NCM aligné ; le journal rejoué sert de test (`-c` → code 3, paires absentes ; `-r` → configuration vide).

@@ -2177,4 +2177,6 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 - H2 : le reset du lien `l` atteint le voisin du lien `l` ;
 - H3 : la séquence ne touche pas aux autres voisins (Helios l'utilise telle quelle).
 
+**Précision (lecture de `check32.occ`, 2026-12-17) :** chaque routeur sonde ses liens en y envoyant un mini-programme de boot de 23 octets, pas un peek/poke. Un nœud resté avec le routeur d'un appel précédent répond lui-même à cette sonde, avec son ancien numéro. ispy le prend alors pour un nœud déjà trouvé, ou s'arrête sur « Check link connections ». C'est sans doute le symptôme vu par Duncan (déduit). `pspy /z` marque donc les numéros envoyés aux routeurs avec un octet de session, pour reconnaître ces nœuds « périmés ». L'option `/p` étant déjà prise chez philpem (modèle lu sur l'entrée standard), le mode Parsytec s'appelle `/z`. S'y ajoute `/d fichier.dsc`, qui compare le réseau trouvé au plan d'un `.dsc`.
+
 **Question pour Duncan :** une ligne de sortie d'`ispy233` et une d'`ispy323`, sur le même réseau. Elles diront si la 2.33 mesure la vitesse des liens plus finement, ou si elle l'affiche seulement avec plus de décimales.

@@ -2158,3 +2158,23 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 - il a fait tourner une fractale sur les 32 nœuds en pipeline, et en a encore la vidéo.
 
 **Lecture (déduite) :** cohérent avec le §18.23. `ispy` charge un petit programme dans chaque transputer pour explorer : après son passage, les nœuds ne sont plus en attente de boot. Un nouveau reset par USER1 (`ispy /r`) n'atteint que le premier nœud, par la paire du niveau reset ; les suivants ne sont remis à zéro que par leur voisin (registre `0xC0` des nœuds Parsytec, §18.11), ce que fait le boot Parsytec (`pa_rboot`, `pa_reset`) et pas `ispy`. Le premier `ispy` réussit parce que le NCM laisse tous les nœuds remis à zéro au démarrage (à confirmer). La fractale sur 32 nœuds montre que la chaîne de resets marchait avec un outil Parsytec : savoir lequel (MultiTool, `iserver` + `.btl`, Helios ?) dirait comment.
+
+### 18.26 `pspy` : un ispy qui sait remettre à zéro les nœuds Parsytec (2026-12-17)
+
+**Demande de Duncan :** un outil DOS autonome « à la sauce `ispy | mtest` », compatible INMOS et Parsytec, qui donne la quantité de RAM et sa vitesse en cycles de chaque nœud. Choix validés le 2026-12-17 : deux exécutables utilisés en tube, comme `ispy | mtest`. Conception : `docs/superpowers/specs/2026-12-17-pspy-design.md`.
+
+**Faits (sources dans `~/ref/ispy/`, `~/ref/manuels/inmos-tn24-exploring.*`) :**
+- ispy et mtest sont d'Andy Rabagliati (INMOS). Sources C et occam publiques sur wotug.org (3.23, 1995). Licence : « freely used, provided above credits remain intact » ; mtest ajoute « Any modifications must be distributed in source ». La version la plus suivie est github.com/philpem/INMOS-ispy (Linux et RISC OS, corrections C004, ftest, ltest ; commit 1775a3c du 2026-10-15).
+- Duncan utilise `ispy233.exe` ou `ispy323.exe` du kit de geekdot (`TTK.zip`). 233 et 323 sont des **numéros de version** (2.33 : version INMOS, « Copyright INMOS Limited 1989,1990 » dans `ISPY2331.EXE` ; 3.23 : Andy Rabagliati, 1995), pas des adresses de port. `ispy322.exe` et `ispy323.exe` du kit sont identiques (md5) à l'`ispy.exe` 3.23 de wotug.
+- Vitesse des liens : 2.33 l'écrit avec `%4.2f` (Mo/s, 2 décimales), 3.23 avec `%3.1fM` ou `%3.0fk`. C'est ce qui explique que Duncan trouve la 2.33 « plus fine ». mtest relit ce champ par `sscanf("%fM")` : plus de décimales restent lisibles.
+- `ispy | mtest` donne déjà la mémoire par plages avec leurs cycles : `4K,1 28K,3 2016K,5 4K,3` (`ispytest.txt`).
+- ispy est piloté par le PC (protocole dans `protocol.txt`). Le programme laissé sur chaque nœud (`check32.occ`) est un routeur. Le PC peut lui donner un chemin, passer en mode brut (démarrer un voisin, poke et peek par lien) ou l'arrêter (`OPR #1FF`, retour à l'attente de boot). Chaque routeur sonde lui-même ses 3 autres liens au démarrage.
+- La séquence de reset Parsytec est la même dans `pa_reset.c`, `netagent.c` et `rboot.c` : 0, 1, 2, 3 puis `1 << lien` écrits en mots à `0x000000C0`, attente de 10 ms, puis 0.
+- Le toolset occam 2 INMOS D7305 est conservé sur transputer.classiccmp.org ; philpem le fait tourner sous DOSBox (`tools/occam-build.sh`). Il n'est pas nécessaire tant que l'hypothèse H1 ci-dessous tient.
+
+**Idée (déduite, à essayer) :** obtenir le reset Parsytec sans toucher aux programmes des nœuds. Le PC arrête le nœud N, écrit la séquence dans le registre `0xC0` de N par des poke depuis son parent, puis redémarre N et lui fait refaire ses sondes. Hypothèses à confirmer sur le MC2 :
+- H1 : un nœud arrêté accepte ce poke et il atteint le registre ;
+- H2 : le reset du lien `l` atteint le voisin du lien `l` ;
+- H3 : la séquence ne touche pas aux autres voisins (Helios l'utilise telle quelle).
+
+**Question pour Duncan :** une ligne de sortie d'`ispy233` et une d'`ispy323`, sur le même réseau. Elles diront si la 2.33 mesure la vitesse des liens plus finement, ou si elle l'affiche seulement avec plus de décimales.

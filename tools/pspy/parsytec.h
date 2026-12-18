@@ -10,7 +10,7 @@
 #define  PA_TEMOIN 255                       /* tpid reserve au temoin */
 #define  PA_REG    0x000000C0UL              /* registre de reset des liens */
 #define  PA_ATTENTE_MS 10L                   /* attente mini (pa_reset.c) */
-#define  PA_RAM    0x80000070UL              /* MemStart : RAM interne */
+#define  PA_RAM    0x80000070UL              /* MemStart, RAM interne (deduit) */
 #define  PA_PAQUET_MAX 63                    /* 7 poke de 9 octets */
 
 int      pa_session_new(void);              /* 1..255, depend de time() */

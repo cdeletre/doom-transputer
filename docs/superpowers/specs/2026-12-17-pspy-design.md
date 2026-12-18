@@ -1,6 +1,6 @@
 # pspy : ispy pour le MultiCluster-2 (reset Parsytec) — conception
 
-Date : 2026-12-17. Statut : approuvé le 2026-12-17 (« oui, écris le plan »), avec un ajout : la comparaison avec un `.dsc`.
+Date : 2026-12-17. Statut : approuvé le 2026-12-17 (« oui, écris le plan »), avec un ajout : la comparaison avec un `.dsc`. Modifié le 2026-12-18 à la demande de Duncan : option `/pa` au lieu de `/z`, et lettre INMOS / Parsytec mesurée en fin de ligne (option A choisie).
 
 Demande de Duncan, relayée le 2026-12-17 : « un utilitaire à la sauce ispy | mtest compatible INMOS/Parsytec », qui donne la quantité et la vitesse (en cycles) de la RAM de chaque nœud. Il veut un exécutable DOS autonome, sans Helios.
 
@@ -11,9 +11,9 @@ Choix validés le 2026-12-17 :
 Sources :
 - INMOS TN24 (`~/ref/manuels/inmos-tn24-exploring.*`) ;
 - archives ispy/mtest 3.23 d'Andy Rabagliati (`~/ref/ispy/wotug/`), dont `protocol.txt` et `ispytest.txt` ;
-- dépôt philpem/INMOS-ispy (`~/ref/ispy/zhilpem-INMOS-ispy/`, commit 1775a3c du 2026-10-15) ;
+- dépôt philpem/INMOS-ispy (`~/ref/ispy/philpem-INMOS-ispy/`, commit 1775a3c du 2026-10-15) ;
 - kit de geekdot (`~/ref/ispy/geekdot/TTK/`) : `ispy233.exe` (2.33), `ispy323.exe` (3.23), `MTEST.EXE` ;
-- sources Parsytec d'Helios-NG (`~/ref/helios-ng-src/zarsytec/` : `pa_reset.c`, `netagent.c`, `rboot.c`) ;
+- sources Parsytec d'Helios-NG (`~/ref/helios-ng-src/parsytec/` : `pa_reset.c`, `netagent.c`, `rboot.c`) ;
 - notes de portage §18.11, §18.23, §18.25.
 
 ## Pourquoi
@@ -28,10 +28,11 @@ Explication (déduite, §18.23) :
 
 ## Buts
 
-1. **`pspy.exe`** (DOS, mode réel) : ispy, plus un mode Parsytec `/z` qui remet à zéro chaque voisin muet ou périmé par le registre `0xC0` du nœud déjà démarré, puis le sonde de nouveau.
-   - Sans `/z`, il se comporte comme ispy.
+1. **`pspy.exe`** (DOS, mode réel) : ispy, plus un mode Parsytec `/pa` qui remet à zéro chaque voisin muet ou périmé par le registre `0xC0` du nœud déjà démarré, puis le sonde de nouveau.
+   - Sans `/pa`, il se comporte comme ispy.
+   - En mode `/pa`, chaque ligne de transputer finit par une lettre : `p` (Parsytec), `i` (INMOS) ou `-` (non testé). Voir « Lettre INMOS / Parsytec ».
    - Il trouve les 32 nœuds du MC2 **à chaque appel**, après `/r`, sans repasser par le NCM.
-2. **Sortie au format ispy 3.23**, lisible par le `mtest.exe` 3.23 d'origine. `pspy /r /z | mtest` donne la mémoire et ses cycles par nœud, par exemple `4K,1 2044K,4` (lire « 4 Ko à 1 cycle, puis 2044 Ko à 4 cycles »).
+2. **Sortie au format ispy 3.23**, lisible par le `mtest.exe` 3.23 d'origine. `pspy /r /pa | mtest` donne la mémoire et ses cycles par nœud, par exemple `4K,1 2044K,4` (lire « 4 Ko à 1 cycle, puis 2044 Ko à 4 cycles »).
 3. **`mtest.exe` recompilé** depuis les mêmes sources que `pspy`, pour DOS. Il garde les options d'origine. On le livre pour que les deux programmes viennent de la même version, mais l'`MTEST.EXE` du kit de geekdot doit continuer à marcher.
 4. **Vitesse des liens plus précise.** Duncan trouve qu'`ispy233` donne la vitesse des liens plus finement que la 3.23 :
    - 2.33 écrit `%4.2f` (2 décimales) ;
@@ -72,13 +73,15 @@ Explication (déduite, §18.23) :
    - lien à moitié connecté (`qHALF`).
 4. Le PC choisit le prochain lien de type T32/T16 (`nextcandidate`) et démarre ce voisin en « mode brut » à travers le chemin.
 
-**Lettre d'option :** `/p` existe déjà dans la version de philpem (modèle lu sur l'entrée standard). Le mode Parsytec prend donc `/z` (remise à zéro).
+**Nom de l'option :** `/pa`, demandé par Duncan le 2026-12-18 (plus parlant que `/z`, le premier choix).
+- Le `getparams()` d'origine ne regarde que la première lettre après `/` : `/pa` y serait lu comme `/p` (modèle lu sur l'entrée standard). pspy reconnaît `/pa` en entier, sans tenir compte des majuscules ; `/p` seul garde son sens ; toute autre suite après `/p` affiche l'aide.
+- Avec l'ispy d'origine, `/pa` attend un modèle au clavier et semble bloqué (Ctrl-C). À dire dans le README.
 
 **Correction importante (lecture de `check32.occ`, 2026-12-17) :** la sonde n'est pas un peek/poke. Le routeur envoie sur chaque lien un mini-programme de boot de 23 octets. Un nœud qui exécute encore un routeur d'un appel précédent (« périmé ») ne reste pas muet : son routeur répond lui-même avec **son ancien numéro**, comme un de nos nœuds. ispy prend alors ce nœud pour un nœud déjà trouvé, ou s'arrête sur « Check link connections ». C'est sans doute le symptôme vu par Duncan.
 
-Pour distinguer nos nœuds des périmés, en mode `/z`, le numéro envoyé à chaque routeur porte une **marque de session** : octet haut = session (1 à 255, tirée de l'heure à chaque appel), octet bas = numéro ispy. Une réponse dont la marque n'est pas celle de la session vient d'un nœud périmé. La sortie garde les numéros ispy habituels. Sans `/z`, les numéros envoyés sont ceux d'ispy, sans marque.
+Pour distinguer nos nœuds des périmés, en mode `/pa`, le numéro envoyé à chaque routeur porte une **marque de session** : octet haut = session (1 à 255, tirée de l'heure à chaque appel), octet bas = numéro ispy. Une réponse dont la marque n'est pas celle de la session vient d'un nœud périmé. La sortie garde les numéros ispy habituels. Sans `/pa`, les numéros envoyés sont ceux d'ispy, sans marque.
 
-### Ce que `pspy /z` ajoute
+### Ce que `pspy /pa` ajoute
 
 Une fois les 3 résultats reçus pour un nœud N, si au moins un lien est muet (« rien », `qTXXX` de longueur 2) ou mène à un nœud périmé (marque de session différente), et que N n'est pas la racine B004 (`routelen ≥ 1`), `pspy` fait **une seule fois par nœud** :
 
@@ -89,11 +92,35 @@ Une fois les 3 résultats reçus pour un nœud N, si au moins un lien est muet (
 
 **Pourquoi tout de suite, et pas dans une deuxième passe :** à ce moment, N n'a encore démarré aucun voisin. ispy ne démarre les voisins d'un nœud qu'après ses sondes (`nextcandidate`). L'arrêt de N ne peut donc couper aucun descendant. Les nœuds reliés à N par une boucle n'ont aucun état qui passe par N.
 
+### Lettre INMOS / Parsytec (ajout du 2026-12-18, option A)
+
+Demande de Duncan : savoir, pour chaque nœud, s'il est INMOS ou Parsytec, par une lettre en fin de ligne, juste avant le résultat de mtest.
+
+**Pourquoi une mesure :** un transputer ne dit pas qui a fait sa carte. Le seul élément propre à Parsytec connu est le registre `0xC0`, en écriture seule (manuel GDS, notes §16). Duncan ne connaît pas de registre lisible propre aux cartes Parsytec (2026-12-18). pspy ne peut donc qu'essayer le registre et regarder si le voisin a été remis à zéro.
+
+**Sens des lettres** (mode `/pa` seulement) :
+- `p` : le registre de ce nœud a remis un voisin à zéro pendant cet appel. C'est une preuve.
+- `i` : un reset a été essayé par ce nœud sur un voisin dont on sait qu'il tournait, et ce voisin tourne toujours. Carte INMOS, ou reset Parsytec qui ne marche pas comme prévu (H1 à H3 fausses). Si tous les nœuds du MC2 sortent `i`, c'est H1, H2 ou H3 qui est fausse.
+- `-` : non testé. C'est toujours le cas de la racine B004, et celui d'un nœud qui n'a, au moment de ses sondes, ni voisin périmé ni voisin en attente de boot.
+- Un reset vers un lien muet ne prouve rien (le lien est peut-être vraiment vide) : il ne compte pas pour la lettre.
+
+**Témoin :** pour savoir si un reset a marché, il faut un voisin qui tourne avant le reset.
+- Si N a un voisin périmé, c'est lui le témoin.
+- Sinon, si N a un voisin en attente de boot sur le lien `l` (réponse T32), pspy y démarre `check32` à travers N, avec le numéro réservé `(session << 8) | 255`, et jette ses 3 résultats de sondes. On prend `check32` parce qu'un routeur répond aux sondes avec son numéro ; un autre programme lirait les octets de la sonde comme des données. La sonde laisse le voisin en attente de boot (`START` à la fin du programme de sonde, `check32.occ`) : le démarrer à ce moment est donc possible.
+- Le lien du témoin entre dans la **même série de resets** que les liens muets ou périmés : N n'est toujours arrêté qu'une fois.
+- Après le rechargement de N, le lien du témoin répond T32 (lettre `p`) ou encore par son numéro (lettre `i`). Dans ce cas, si c'est le témoin démarré par pspy, pspy l'arrête par la commande « halt » à travers N, et le lien est traité comme T32 : un routeur arrêté attend un boot sur n'importe quel lien, comme le fait déjà `mtest` (`stop` puis `load`).
+- Le numéro 255 est réservé au témoin : en mode `/pa`, au plus 254 transputers.
+
+**Affichage :** pspy met ` p`, ` i` ou ` -` dans le champ `info` du nœud, qu'ispy écrit déjà après le `]` (`writeup()`, `cklib.c`). La ligne devient `... ] p`, et mtest donne `... ] p 2044K,4` : le `lex()` d'origine et celui de philpem ignorent ce qui suit le `]`, puis mtest ajoute une espace et son résultat (vérifié dans les deux sources, 2026-12-18). Les lignes C004 n'ont pas de lettre. Sans `/pa`, pas de lettre.
+
+**Coût :** un démarrage de `check32` de plus par nœud testé. L'arrêt et le rechargement de N avaient déjà lieu quand il y avait un lien muet.
+
 **En sortie :** comme ispy, `pspy` laisse les routeurs tourner sur tous les nœuds, sinon `mtest` ne pourrait pas recharger les nœuds par eux. Pour relancer `mtest`, on relance d'abord `pspy`.
 
 **Règles de sécurité :**
 - **Jamais de reset `0xC0` sur la racine** (le T800 de la B004). Ce n'est pas une carte Parsytec : son adresse `0xC0` serait de la mémoire. Le premier nœud du MC2 est remis à zéro par `/r`, comme avec ispy.
 - **Jamais de reset sur un lien qui mène à un de nos nœuds** (bonne marque de session) ni sur un lien qui répond T32, T16, C004, à moitié, ou « moi-même ». Une boucle du réseau n'est donc jamais coupée.
+- Le seul nœud démarré qui peut être remis à zéro est le témoin (numéro 255), démarré exprès et pas encore dans la carte.
 - Les nœuds déjà trouvés derrière N ne sont pas touchés. Leur lien de boot reste N, et le routeur de N est sans état en dehors de son numéro et de son lien de boot.
 - Sur une carte non Parsytec (les T805 spéciales ?), l'écriture à `0xC0` touche au pire la mémoire externe de N, qui va de toute façon être rechargé : sans risque.
 - La GDS-II a le même registre `0xC0` : bits 0 à 3 pour le reset des liens, bit 4 pour le reset du G300 (notes §16). La séquence ne met jamais le bit 4 : sans risque.
@@ -132,13 +159,13 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 - Couche hôte DOS : on remplace `b004link.c` et `b004asm.asm` par un adaptateur vers `link_c012.c` de `ncmcfg`.
 - Licence d'origine : « freely used, provided above credits remain intact », et pour mtest « Any modifications must be distributed in source ».
   - On garde tous les crédits.
-  - Le code vit dans `tools/zspy/`, avec un fichier `NOTICE` qui cite Andy Rabagliati, Jeremy Thorp, Christoph Niemann et philpem.
+  - Le code vit dans `tools/pspy/`, avec un fichier `NOTICE` qui cite Andy Rabagliati, Jeremy Thorp, Christoph Niemann et philpem.
   - Ce dossier n'est pas sous la licence MIT du dépôt.
   - Le dépôt public satisfait la condition de diffusion des sources.
 
 ## Où et comment
 
-- Dossier `tools/zspy/` ; exécutables dans `build/zspy/` (`pspy.exe`, `mtest.exe`).
+- Dossier `tools/pspy/` ; exécutables dans `build/pspy/` (`pspy.exe`, `mtest.exe`).
 - Compilation DOS avec OpenWatcom (`wcl -bt=dos -ml`), comme `ncmcfg`.
 - Compilation Linux des mêmes sources avec un faux lien, pour les tests.
 - Cible `make check-pspy`.
@@ -153,9 +180,11 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 - La reconnaissance du code chargé se fait par taille et somme de contrôle des tableaux d'octets connus.
 
 **Cas à couvrir :**
-- premier appel, tout est remis à zéro : `pspy` et `pspy /z` trouvent tout ;
-- deuxième appel sans `/z` : seul le premier nœud est trouvé, ce qui reproduit le symptôme de Duncan ;
-- deuxième appel avec `/z` : tout est retrouvé, y compris quand les nœuds périmés répondent avec leur ancien numéro ;
+- premier appel, tout est remis à zéro : `pspy` et `pspy /pa` trouvent tout ;
+- deuxième appel sans `/pa` : seul le premier nœud est trouvé, ce qui reproduit le symptôme de Duncan ;
+- deuxième appel avec `/pa` : tout est retrouvé, y compris quand les nœuds périmés répondent avec leur ancien numéro ;
+- lettre : `p` sur les nœuds du MC2 testés, `-` sur la racine et les nœuds sans témoin, `i` pour un nœud sans registre `0xC0` dans le faux MC2, sans perdre aucun nœud ;
+- `/p` seul garde son sens, `/pa` et `/PA` donnent le mode Parsytec ;
 - `/d` : conforme sur DOOM3X10 et SPECIAL ; une liaison coupée dans le faux MC2 est signalée avec les numéros du `.dsc` ;
 - boucles (tore DOOM3X10) : aucun nœud démarré n'est remis à zéro ;
 - lien vraiment vide ;
@@ -164,11 +193,11 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 - format de vitesse `%4.2fM`.
 
 **Essai réel par Duncan :**
-1. `pspy /r /i > a.txt`, deux fois de suite, sans `/z` : on doit voir le symptôme.
-2. Puis `pspy /r /z /i > b.txt`, deux fois de suite.
-3. Puis `pspy /r /z | mtest`.
+1. `pspy /r /i > a.txt`, deux fois de suite, sans `/pa` : on doit voir le symptôme.
+2. Puis `pspy /r /pa /i > b.txt`, deux fois de suite.
+3. Puis `pspy /r /pa | mtest`.
 
-Il renvoie `a.txt`, `b.txt` et le résultat de mtest.
+Il renvoie `a.txt`, `b.txt` et le résultat de mtest. Les lettres de `b.txt` disent directement si le reset par `0xC0` marche (`p`) ou non (`i` partout).
 
 ## Laissé au constructeur
 

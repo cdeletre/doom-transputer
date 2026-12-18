@@ -110,14 +110,19 @@ check-mire:
 check-ncmcfg:
 	$(MAKE) -C tools/ncmcfg check
 
+# pspy : ispy/mtest de philpem + mode Parsytec
+check-pspy:
+	$(MAKE) -C tools/pspy check
+
 clean:
 	rm -rf build build32 build_uc build_al
 	$(MAKE) -C tools/g300mire clean
 	$(MAKE) -C tools/ncmcfg clean
+	$(MAKE) -C tools/pspy clean
 
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
-.PHONY: all check-c89 check-uchar check-align check-mire check-ncmcfg test clean
+.PHONY: all check-c89 check-uchar check-align check-mire check-ncmcfg check-pspy test clean
 
 # Documents MC2 en PostScript (groff) et PDF (mdpdf), dans build/docs/
 DOCS_MC2 = MC2-boot-config manuel-outils-MC2-helios131 convertisseur-unilink

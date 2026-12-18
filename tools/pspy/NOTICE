@@ -1,0 +1,24 @@
+pspy : ispy/mtest pour DOS, avec mode Parsytec pour le MultiCluster-2.
+
+Les fichiers importes de ce dossier (check.c, cklib.c, cklib.h, checklib.h,
+inmos.h, iserver.h, boot.h, link.h, linkio.h, type16.h, type32.h, check16.h,
+check32.h, c00416.h, c00432.h, mtest.c, mtest16.h, mtest32.h, peek.h,
+size16.h, size32.h) viennent de ispy/mtest, tels quels :
+
+  https://github.com/philpem/INMOS-ispy   commit 1775a3c
+
+Auteurs et ayants droit, dont les credits d'en-tete sont conserves :
+  - Andy Rabagliati (INMOS), auteur d'ispy/check
+  - Jeremy Thorp
+  - Christoph Niemann
+  - INMOS Limited (en-tetes et tableaux d'octets de code transputer)
+  - Philip Pemberton (philpem), mise a jour du depot
+  - John Snowdon, adaptation a Linux 3.x
+
+Condition de l'auteur : le code peut etre librement utilise tant que les
+credits restent intacts, que la macro CREDITS est conservee et que toute
+modification est distribuee avec ses sources.
+
+Ce dossier n'est PAS sous la licence MIT du depot : les fichiers importes
+gardent leurs conditions d'origine. Seuls les fichiers ajoutes qui portent la
+ligne "Licence MIT (voir ../ncmcfg/LICENSE)" sont sous licence MIT.

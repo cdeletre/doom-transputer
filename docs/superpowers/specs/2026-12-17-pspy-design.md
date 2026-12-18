@@ -175,7 +175,7 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 
 **Faux MC2 en C** (`fakemc2.c`), au niveau du protocole, sans émuler le jeu d'instructions :
 - Des nœuds T800 reliés selon un `.dsc` (DOOM3X10, SPECIAL).
-- États : en attente de boot, avec réponse aux peek et poke ; démarré « type » ; démarré « check32 », qui route selon `protocol.txt` et sonde ses liens ; ou « périmé », c'est-à-dire démarré par un appel précédent et muet.
+- États : en attente de boot, avec réponse aux peek et poke ; démarré « type » ; démarré « check32 », qui route selon `protocol.txt` et sonde ses liens ; ou « périmé », c'est-à-dire qui exécute encore le routeur d'un appel précédent et répond aux sondes avec son ancien numéro.
 - Le registre `0xC0` remet à zéro le voisin du lien `l`.
 - La reconnaissance du code chargé se fait par taille et somme de contrôle des tableaux d'octets connus.
 

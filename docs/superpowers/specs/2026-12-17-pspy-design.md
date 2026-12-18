@@ -83,7 +83,7 @@ Pour distinguer nos nœuds des périmés, en mode `/pa`, le numéro envoyé à c
 
 ### Ce que `pspy /pa` ajoute
 
-Une fois les 3 résultats reçus pour un nœud N, si au moins un lien est muet (« rien », `qTXXX` de longueur 2) ou mène à un nœud périmé (marque de session différente), et que N n'est pas la racine B004 (`routelen ≥ 1`), `pspy` fait **une seule fois par nœud** :
+Une fois les 3 résultats reçus pour un nœud N, si au moins un lien est **à remettre à zéro** (règle révisée le 2026-12-18, voir « Relais » plus bas : tout lien non-boot sauf ceux qui mènent à un de nos nœuds **vérifié**, et sauf C004 et lien à moitié), et que N n'est pas la racine B004 (`routelen ≥ 1`), `pspy` fait **une seule fois par nœud** :
 
 1. **Arrêter N** : commande « halt » du protocole (`$FF $FF` puis chemin vide et `TAG.HALT`, comme `stop()` de mtest). N remet ses liens à zéro, sauf le lien de boot, et exécute `OPR #1FF`. Il attend alors un boot sur n'importe quel lien.
 2. **Écrire dans le registre de N**, depuis son parent, en mode brut. Pour chaque lien `l` muet ou périmé de N, par des « poke » de boot par lien (octet `0`, adresse sur 4 octets, valeur sur 4 octets) à l'adresse `0x000000C0` : 0, 1, 2, 3, `1 << l`, puis au moins 10 ms d'attente côté PC, puis 0, puis 10 ms d'attente.
@@ -131,7 +131,17 @@ DA 1A 72 60 5C 43 FB   stl 10 ; ldlp 10 ; ldl 2 ; ldnlp -4 ; ldc 3 ; out   repon
 
 **Correction (2026-12-18, relecture de `check32.occ` pendant la tâche 3) :** un routeur `check32` ne reconnaît une sonde que sur ses 3 autres liens. Sur son lien de boot (`COMMAND`, ligne 28), les octets de la sonde sont lus comme un paquet de longueur `$B117` et transmis vers son dernier chemin (lignes 77-140) ; le routeur ne répond pas et reste bloqué.
 - Un témoin `check32` (premier choix) n'aurait donc jamais répondu par son numéro, et en cas d'échec du reset il aurait été perdu en envoyant des octets parasites dans le réseau. D'où le programme témoin ci-dessus.
-- Au deuxième appel, un nœud périmé sondé par son ancien parent l'est sur son lien de boot : il paraît muet (pas « périmé »), et il est quand même remis à zéro puisque les liens muets le sont.
+- Au deuxième appel, un nœud périmé sondé par son ancien parent l'est sur son lien de boot. Il ne paraît pas muet, comme écrit d'abord : il sert de **relais** (voir ci-dessous).
+
+**Relais (2026-12-18, mesuré sur le faux MC2 pendant la tâche 4) :** la boucle `COMMAND` d'un routeur périmé transmet les 24 octets de la sonde vers son dernier chemin (`OUTPUT[tag[2]]`), et les réponses reviennent par lui. Le sondeur voit donc ce qu'il y a au bout : un nœud en attente (T32), un de nos nœuds avec la bonne marque, lui-même (« moi-même »), un autre périmé ou rien. Sur le faux DOOM3X10, le deuxième appel `/pa` avec les règles de sécurité d'origine trouvait 36 nœuds sur 37 et une fausse liaison. Sur le vrai matériel, `tag[2]` vaut le lien du dernier enfant pour un nœud qui en avait (relais certain) ; pour une feuille, il dépend de la mémoire (relais ou nœud bloqué).
+
+**Règle révisée :** dans la série de resets de N, tous les liens non-boot sont remis à zéro, T32, T16 et « moi-même » compris, sauf :
+- C004 et lien à moitié (comme avant) ;
+- un lien qui répond « un de nos nœuds `k`, lien `r` » avec la marque de la session **et** qui passe le contrôle de cohérence : `k` existe, son lien `r` n'est relié à aucun autre nœud, et son dernier résultat de sonde sur `r` était T32 ou T16 (N était alors en attente). Un relais ne peut pas passer ce contrôle : le nœud `k` aurait vu, sur `r`, le périmé et non un nœud en attente.
+
+Remettre à zéro un vrai nœud en attente ne change rien pour lui. Ce qui compte est de ne jamais remettre à zéro un de nos nœuds, ce que garantit le contrôle.
+
+**Risque restant (déduit) :** avant d'être remis à zéro, un relais pousse les octets de la sonde vers un nœud qui peut être déjà en attente ; ce nœud est alors au milieu d'une commande de boot. S'il est sondé ensuite, il paraît muet et la série de resets de son sondeur le nettoie. S'il doit être chargé par un parent qui a déjà fait sa série, le chargement peut échouer : pspy le dit alors clairement (« chargement rate ... relancer pspy »), sans planter.
 - **Risque connu (déduit, existe déjà avec ispy) :** avant ce reset, le périmé transmet les octets de la sonde sur son ancien chemin. S'ils atteignent un nœud en attente de boot, la sonde y est inoffensive (elle finit par `START`), mais l'octet qui la suit pourrait être pris pour un petit programme. À surveiller dans l'essai de Duncan.
 
 **Affichage :** pspy met ` p`, ` i` ou ` -` dans le champ `info` du nœud, qu'ispy écrit déjà après le `]` (`writeup()`, `cklib.c`). La ligne devient `... ] p`, et mtest donne `... ] p 2044K,4` : le `lex()` d'origine et celui de philpem ignorent ce qui suit le `]`, puis mtest ajoute une espace et son résultat (vérifié dans les deux sources, 2026-12-18). Les lignes C004 n'ont pas de lettre. Sans `/pa`, pas de lettre.
@@ -142,7 +152,7 @@ DA 1A 72 60 5C 43 FB   stl 10 ; ldlp 10 ; ldl 2 ; ldnlp -4 ; ldc 3 ; out   repon
 
 **Règles de sécurité :**
 - **Jamais de reset `0xC0` sur la racine** (le T800 de la B004). Ce n'est pas une carte Parsytec : son adresse `0xC0` serait de la mémoire. Le premier nœud du MC2 est remis à zéro par `/r`, comme avec ispy.
-- **Jamais de reset sur un lien qui mène à un de nos nœuds** (bonne marque de session) ni sur un lien qui répond T32, T16, C004, à moitié, ou « moi-même ». Une boucle du réseau n'est donc jamais coupée.
+- **Jamais de reset sur un lien qui mène à un de nos nœuds vérifié** (bonne marque de session et contrôle de cohérence, voir « Relais »), ni sur un lien C004 ou à moitié. Une boucle du réseau n'est donc jamais coupée. Les liens T32, T16 et « moi-même » sont remis à zéro (règle révisée le 2026-12-18) : un vrai nœud en attente le reste.
 - Le seul nœud démarré qui peut être remis à zéro est le témoin (numéro 255), démarré exprès et pas encore dans la carte.
 - Les nœuds déjà trouvés derrière N ne sont pas touchés. Leur lien de boot reste N, et le routeur de N est sans état en dehors de son numéro et de son lien de boot.
 - Sur une carte non Parsytec (les T805 spéciales ?), l'écriture à `0xC0` touche au pire la mémoire externe de N, qui va de toute façon être rechargé : sans risque.

@@ -431,4 +431,20 @@ void t_fake_options_invalides(void)
     err[0] = 0;
     CHECK(fake_new(PETIT ",sansreg=999", err, sizeof err) == NULL);
     CHECK(strstr(err, "999") != NULL);
+    /* plus de 32 options coupe ou sansreg : message explicite */
+    {
+        char o[600];
+        int k;
+        strcpy(o, PETIT);
+        for (k = 0; k < 33; k++) strcat(o, ",sansreg=0");
+        err[0] = 0;
+        CHECK(fake_new(o, err, sizeof err) == NULL);
+        CHECK(strstr(err, "trop d'options sansreg") != NULL);
+        CHECK(strstr(err, "inconnue") == NULL);
+        strcpy(o, PETIT);
+        for (k = 0; k < 33; k++) strcat(o, ",coupe=0:0");
+        err[0] = 0;
+        CHECK(fake_new(o, err, sizeof err) == NULL);
+        CHECK(strstr(err, "trop d'options coupe") != NULL);
+    }
 }

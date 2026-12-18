@@ -162,3 +162,26 @@ void t_dc_boot_autre(void)
     CHECK(r == 1);
     CHECK(strstr(b, "# dsc autre lien : hote - 0 L1 (prevu L0)\n") != NULL);
 }
+
+/* un noeud trouve qui n'est apparie a aucun processeur du plan est nomme
+ * "pspy N" dans "en trop", pour ne pas le confondre avec un numero du
+ * .dsc */
+void t_dc_en_trop_inconnu(void)
+{
+    static struct tpstats X;
+    char b[4000];
+    int r, l;
+    if (charge("tests/data/petit.dsc")) return;
+    arbre(0);
+    memset(&X, 0, sizeof X);
+    for (l = 0; l < 4; l++) { X.links[l] = NULL; X.linkno[l] = -1; }
+    X.tpid = 5;
+    X.parent = &T[0];
+    X.bootlink = 0;
+    T[NT - 1].next = &X;
+    T[4].links[2] = &X; T[4].linkno[2] = 0;     /* 1100 L2 - pspy 5 L0 */
+    X.links[0] = &T[4]; X.linkno[0] = 2;
+    r = lance(b, sizeof b);
+    CHECK(r != 0);
+    CHECK(strstr(b, "# dsc en trop : 1100 L2 - pspy 5 L0\n") != NULL);
+}

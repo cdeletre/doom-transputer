@@ -102,10 +102,14 @@ static void apparie(ctx *c, const dsc_net *n, const route_edge *e,
 }
 
 /* nom d'un noeud pour "en trop" : numero du plan s'il est apparie, sinon
- * numero pspy */
-static int nom(const ctx *c, int f)
+ * "pspy N" (numero pspy) ; buf d'au moins 16 octets */
+static const char *nom(const ctx *c, int f, char *buf)
 {
-    return c->fd[f] >= 0 ? c->proc[c->fd[f]] : c->node[f]->tpid;
+    if (c->fd[f] >= 0)
+        sprintf(buf, "%d", c->proc[c->fd[f]]);
+    else
+        sprintf(buf, "pspy %d", c->node[f]->tpid);
+    return buf;
 }
 
 /* evaluation d'une ancre ; out = NULL : on compte seulement.
@@ -156,12 +160,13 @@ static void evalue(ctx *c, const dsc_net *n, const route_edge *e,
     for (i = 1; i < c->nn; i++)
         for (l = 0; l < 4; l++) {
             int ml, j = voisin(c, i, l, &ml);
+            char ni[16], nj[16];
             if (j < 0 || c->ok[i][l]) continue;
             if (j < i || (j == i && ml < l)) continue;  /* une seule fois */
             if (c->ok[j][ml]) continue;
             if (out)
-                fprintf(out, "# dsc en trop : %d L%d - %d L%d\n",
-                        nom(c, i), l, nom(c, j), ml);
+                fprintf(out, "# dsc en trop : %s L%d - %s L%d\n",
+                        nom(c, i, ni), l, nom(c, j, nj), ml);
             c->diff++;
         }
     for (i = 0; i < c->np; i++)

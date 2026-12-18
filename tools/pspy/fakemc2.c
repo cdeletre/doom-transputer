@@ -906,10 +906,19 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
             strcpy(dsc, tok + 4);
         else if (sscanf(tok, "u=%d", &a) == 1) u = a;
         else if (sscanf(tok, "racine=%d", &a) == 1) racine = a;
-        else if (sscanf(tok, "coupe=%d:%d", &a, &b) == 2 && ncut < MAXCUT) {
+        else if (sscanf(tok, "coupe=%d:%d", &a, &b) == 2) {
+            if (ncut == MAXCUT) {
+                seterr(err, errlen, "trop d'options coupe (32 au plus)");
+                return NULL;
+            }
             cut_p[ncut] = a; cut_l[ncut++] = b;
-        } else if (sscanf(tok, "sansreg=%d", &a) == 1 && nnsr < MAXCUT)
+        } else if (sscanf(tok, "sansreg=%d", &a) == 1) {
+            if (nnsr == MAXCUT) {
+                seterr(err, errlen, "trop d'options sansreg (32 au plus)");
+                return NULL;
+            }
             nsr[nnsr++] = a;
+        }
         else if (strcmp(tok, "x") == 0) exact = 1;
         else if (strncmp(tok, "etat=", 5) == 0 && strlen(tok + 5) < sizeof etat)
             strcpy(etat, tok + 5);

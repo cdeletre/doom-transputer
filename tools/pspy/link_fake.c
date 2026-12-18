@@ -94,9 +94,10 @@ int AnalyseLink(LINK LinkId)
     return SUCCEEDED;
 }
 
-/* Le faux ne signale jamais d'erreur. */
+/* Le faux ne signale jamais d'erreur : 1 (pas d'erreur), comme
+ * link_b004.c et b004link.dos. */
 int TestError(LINK LinkId)
 {
     if (!faux || LinkId != LIEN_ACTIF) return ER_LINK_BAD;
-    return 0;
+    return 1;
 }

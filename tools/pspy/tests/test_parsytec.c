@@ -85,6 +85,7 @@ void t_pa_reset_racine(void)
     CHECK(l >= 0);
     if (l < 0) return;
     CHECK(pa_reset_links(l, &r, 0xF) == -1);
+    CHECK(TestError(l) == 1);           /* pas d'erreur, comme link_b004.c */
     CHECK(CloseLink(l) == SUCCEEDED);
     fp = fopen("build/t_pr.etat", "r");
     CHECK(fp != NULL);

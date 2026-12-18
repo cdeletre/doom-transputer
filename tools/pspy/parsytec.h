@@ -17,6 +17,9 @@ int      pa_session_new(void);              /* 1..255, depend de time() */
 unsigned pa_id(int session, int tpid);      /* (session<<8)|tpid */
 int      pa_id_session(unsigned id);
 int      pa_id_tpid(unsigned id);
+/* Numero rendu par un routeur (octets poids faible, poids fort), calcule
+ * en non signe : (int) hi << 8 deborde un int de 16 bits si hi >= 128. */
+unsigned pa_id_octets(unsigned char lo, unsigned char hi);
 /* 1 si un lien non-boot qui a ce resultat de sonde est remis a zero
  * (regle revisee le 2026-12-18, relais) : TXXX, PERIME, T32, T16. Les
  * liens vers un noeud (moi-meme, noeud non verifie) sont traites dans

@@ -639,16 +639,20 @@ void solve(struct tpstats * current, int length, unsigned char *buffer) {
 					current->links[buffer[2]] = current;
 					break;
 				case 5: /* another booted transputer */
-					id = ((int) buffer[2] << 8) + (int) buffer[1];
+					if (!pa_mode)
+						id = ((int) buffer[2] << 8) + (int) buffer[1];
 					if (pa_mode) {
-						/* pspy : une autre marque = routeur d'un appel
-						 * precedent ; le tpid 255 de la session = temoin */
-						if (pa_id_session((unsigned) id) != pa_session) {
+						/* pspy : numero en non signe (session >= 128 :
+						 * deborderait un int de 16 bits sous DOS) ; une
+						 * autre marque = routeur d'un appel precedent ; le
+						 * tpid 255 de la session = temoin */
+						unsigned uid = pa_id_octets(buffer[1], buffer[2]);
+						if (pa_id_session(uid) != pa_session) {
 							current->linkno[buffer[4]] = PERIME;
 							current->links[buffer[4]] = NULL;
 							break;
 						}
-						id = pa_id_tpid((unsigned) id);
+						id = pa_id_tpid(uid);
 						if (id == PA_TEMOIN) {
 							if ((int) buffer[4] == pa_temoin_lien) {
 								/* le temoin s'est remis en attente (start) */

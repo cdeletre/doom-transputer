@@ -22,6 +22,14 @@ void t_pa_id(void)
     CHECK(pa_id_tpid(pa_id(255, 254)) == 254);
     CHECK(pa_id_session(3) == 0);       /* numero d'ispy sans marque */
     CHECK(pa_id_tpid(3) == 3);
+    /* reponse d'un routeur : octets poids faible, poids fort ; session
+     * >= 128 sans passer par un int signe (16 bits sous DOS) */
+    CHECK(pa_id_octets(0x05, 0xC8) == 0xC805U);
+    CHECK(pa_id_session(pa_id_octets(0x05, 0xC8)) == 200);
+    CHECK(pa_id_tpid(pa_id_octets(0x05, 0xC8)) == 5);
+    CHECK(pa_id_octets(0xFF, 0xFF) == 0xFFFFU);
+    CHECK(pa_id_session(pa_id_octets(0xFF, 0xFF)) == 255);
+    CHECK(pa_id_octets(0x07, 0x00) == 7U);
 }
 
 void t_pa_temoin_code(void)

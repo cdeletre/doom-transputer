@@ -63,6 +63,11 @@ int pa_id_tpid(unsigned id)
     return (int)(id & 0xFF);
 }
 
+unsigned pa_id_octets(unsigned char lo, unsigned char hi)
+{
+    return ((unsigned)hi << 8) | (unsigned)lo;
+}
+
 int pa_must_reset(int linkno)
 {
     return linkno == TXXX || linkno == PERIME || linkno == T32 || linkno == T16;

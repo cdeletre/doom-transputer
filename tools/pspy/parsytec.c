@@ -2,9 +2,14 @@
  *
  * Reset Parsytec (pa_reset.c, netagent.c, rboot.c d'Helios-NG) : un noeud
  * remet a zero le voisin de son lien l en ecrivant 0, 1, 2, 3 puis 1 << l
- * dans son registre 0xC0, puis 0 au moins 10 ms plus tard. pspy le fait a
- * sa place, le noeud etant arrete : poke de boot (octet 0, adresse, valeur)
- * envoyes par son parent en mode brut.
+ * dans son registre 0xC0, coup sur coup, puis 0 au moins 10 ms plus tard.
+ * pspy le fait a sa place, le noeud etant arrete : poke de boot (octet 0,
+ * adresse, valeur) envoyes par son parent en mode brut. Les 5 premieres
+ * ecritures partent dans un seul paquet ; le routeur parent le passe par
+ * segments de 32 octets (check32.occ, pass.packet) et attend la suite du
+ * paquet entre deux segments. Deux poke de bourrage en RAM interne placent
+ * cette attente avant l'ecriture de 1, quand le registre vaut 0
+ * (hypothese H3 de la spec, deduite, a confirmer).
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #include <stdio.h>
 #include <time.h>
@@ -98,34 +103,45 @@ int pa_temoin_boot(LINK l, struct tpstats *p, int link, int session)
     return sendiserver(l, 33, code) ? 0 : -1;
 }
 
-/* Poke de boot : octet 0, adresse puis valeur sur 4 octets (poids faible
- * d'abord), recu par le noeud arrete en mode brut. */
-static int poke(LINK l, unsigned long adr, unsigned long v)
+/* Poke de boot dans b[0..8] : octet 0, adresse puis valeur sur 4 octets
+ * (poids faible d'abord), recu par le noeud arrete en mode brut. */
+static void poke_mot(unsigned char *b, unsigned long adr, unsigned long v)
 {
-    unsigned char b[9];
     int k;
     b[0] = 0;
     for (k = 0; k < 4; k++) {
         b[1 + k] = (unsigned char)((adr >> (8 * k)) & 0xFF);
         b[5 + k] = (unsigned char)((v >> (8 * k)) & 0xFF);
     }
-    return sendiserver(l, 9, b);
+}
+
+int pa_reset_paquet(int l, unsigned char *buf)
+{
+    int n = 0;
+    unsigned long v;
+    poke_mot(buf + n, PA_RAM, 0); n += 9;           /* octets 0 a 8 */
+    poke_mot(buf + n, PA_RAM, 0); n += 9;           /* 9 a 17 */
+    for (v = 0; v < 4; v++) {                       /* 0 : 18 a 26 ; 1 : 27 */
+        poke_mot(buf + n, PA_REG, v); n += 9;       /* a 35, apres la coupure */
+    }                                               /* 31 | 32 du routeur */
+    poke_mot(buf + n, PA_REG, 1UL << l); n += 9;    /* 54 a 62 */
+    return n;
 }
 
 int pa_reset_links(LINK l, struct tpstats *p, unsigned mask)
 {
-    int k;
-    unsigned long v;
+    int k, n;
+    unsigned char b[PA_PAQUET_MAX];
     if (p == NULL || p->routelen == 0 || p->parent == NULL) return -1;
     if (!tryroute(l, p, TAG_HALT)) return -1;       /* stop(p) */
     if (!brut(l, p->parent, p->route)) return -1;
     for (k = 0; k < 4; k++) {
         if (!(mask & (1U << k))) continue;
-        for (v = 0; v < 4; v++)
-            if (!poke(l, PA_REG, v)) return -1;
-        if (!poke(l, PA_REG, 1UL << k)) return -1;
+        n = pa_reset_paquet(k, b);
+        if (!sendiserver(l, (unsigned)n, b)) return -1;
         link_wait_ms(PA_ATTENTE_MS);
-        if (!poke(l, PA_REG, 0)) return -1;
+        poke_mot(b, PA_REG, 0);
+        if (!sendiserver(l, 9, b)) return -1;
         link_wait_ms(PA_ATTENTE_MS);
     }
     return 0;

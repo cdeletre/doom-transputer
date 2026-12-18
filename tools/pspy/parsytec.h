@@ -10,6 +10,8 @@
 #define  PA_TEMOIN 255                       /* tpid reserve au temoin */
 #define  PA_REG    0x000000C0UL              /* registre de reset des liens */
 #define  PA_ATTENTE_MS 10L                   /* attente mini (pa_reset.c) */
+#define  PA_RAM    0x80000070UL              /* MemStart : RAM interne */
+#define  PA_PAQUET_MAX 63                    /* 7 poke de 9 octets */
 
 int      pa_session_new(void);              /* 1..255, depend de time() */
 unsigned pa_id(int session, int tpid);      /* (session<<8)|tpid */
@@ -28,8 +30,17 @@ int      pa_temoin_code(int session, unsigned char *buf);
  * a travers p (route vers p puis mode brut sur link, comme bootroute).
  * N'attend aucune reponse. 0 ou -1. */
 int      pa_temoin_boot(LINK l, struct tpstats *p, int link, int session);
-/* N arrete (stop), sequence 0xC0 pour chaque lien de mask, par poke
- * depuis le parent (bootroute + paquets de 9 octets) ; 0 ou -1.
+/* Ecrit dans buf (PA_PAQUET_MAX octets au moins) les poke de boot de la
+ * premiere partie du reset du lien l, envoyes en un seul paquet iserver :
+ * 2 poke de bourrage a PA_RAM (valeur 0), puis 0, 1, 2, 3, 1 << l a
+ * PA_REG. Rend la longueur (63). Le routeur parent passe le paquet par
+ * segments de 32 octets (check32.occ, pass.packet en mode brut) ; avec le
+ * bourrage, la coupure tombe pendant que le registre vaut 0 et les quatre
+ * valeurs non nulles partent dans le meme segment. */
+int      pa_reset_paquet(int l, unsigned char *buf);
+/* N arrete (stop), puis pour chaque lien l de mask, par poke depuis le
+ * parent (bootroute) : paquet de pa_reset_paquet, attente, poke 0 (paquet
+ * separe), attente ; 0 ou -1.
  * Ne recharge pas N. Refuse p->routelen == 0 (-1, sans rien ecrire). */
 int      pa_reset_links(LINK l, struct tpstats *p, unsigned mask);
 

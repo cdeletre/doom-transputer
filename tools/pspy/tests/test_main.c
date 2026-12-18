@@ -29,6 +29,7 @@ void t_pa_temoin_code(void);
 void t_pa_session(void);
 void t_pa_must_reset(void);
 void t_pa_reset_racine(void);
+void t_pa_reset_paquet(void);
 void t_lex_sortie_pspy(void);
 void t_speedstr(void);
 void t_d_lex(void);
@@ -65,6 +66,7 @@ int main(void)
     RUN(t_pa_session);
     RUN(t_pa_must_reset);
     RUN(t_pa_reset_racine);
+    RUN(t_pa_reset_paquet);
     RUN(t_lex_sortie_pspy);
     RUN(t_speedstr);
     RUN(t_d_lex);

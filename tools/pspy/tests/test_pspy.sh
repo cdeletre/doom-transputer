@@ -180,6 +180,52 @@ t_pa_jamais_racine() {
 }
 t_pa_jamais_racine
 
+# Sequence materielle 0xC0 (journal "c0 noeud date valeur paquet segment
+# suivant" du fichier d'etat du faux) : pour chaque lien remis a zero,
+# 0, 1, 2, 3, 1<<l dans un meme paquet iserver (mode brut), les valeurs non
+# nulles dans un meme segment de 32 octets du routeur parent (aucune ne
+# reste dans le registre pendant que le routeur attend la suite du paquet),
+# puis 0 dans un autre paquet au moins 10 ms plus tard, puis au moins 10 ms
+# avant l'octet suivant recu par ce noeud.
+seq_c0() {
+    awk '
+        function fin(m) { if (nb++ < 6) bad = bad " " m ":" $2 "@" $3 }
+        $1 != "c0" { next }
+        { nd = $2; t = $3; v = $4; pq = $5; sg = $6; su = $7
+          k = etape[nd] + 0
+          if (k == 0) {
+              if (v != 0) { fin("debut"); next }
+              p0[nd] = pq; if (pq < 1) fin("hors_paquet")
+          } else if (k < 4) {
+              if (v != k || pq != p0[nd]) { fin("v" k); etape[nd] = 0; next }
+              if (k == 1) s1[nd] = sg
+              else if (sg != s1[nd]) fin("segment" k)
+          } else if (k == 4) {
+              if (v != 1 && v != 2 && v != 4 && v != 8) { fin("lien"); etape[nd] = 0; next }
+              if (pq != p0[nd]) fin("paquet_l")
+              if (sg != s1[nd]) fin("segment_l")
+              tl[nd] = t
+          } else {
+              if (v != 0) { fin("zero"); etape[nd] = 0; next }
+              if (pq == p0[nd]) fin("zero_meme_paquet")
+              if (t - tl[nd] < 10) fin("attente1")
+              if (su < 0 || su - t < 10) fin("attente2")
+              n++; etape[nd] = 0; next
+          }
+          etape[nd] = k + 1 }
+        END { for (k in etape) if (etape[k] != 0 && nb++ < 6) bad = bad " incomplet:" k
+              if (nb > 6) bad = bad " (" nb " erreurs)"
+              print n + 0, bad }' "$1"
+}
+t_pa_sequence_c0() {
+    r1=$(seq_c0 "$T/p1"); r2=$(seq_c0 "$T/p2.apres2")
+    n1=${r1%% *}; n2=${r2%% *}
+    if [ "$r1" = "$n1 " ] && [ "$r2" = "$n2 " ] && [ "$n1" -ge 1 ] && [ "$n2" -ge 1 ]
+    then ok "t_pa_sequence_c0 ($n1 + $n2 sequences)"
+    else ko "t_pa_sequence_c0 (premier : $r1 ; second : $r2)"; grep '^c0 ' "$T/p2.apres2" | head -24; fi
+}
+t_pa_sequence_c0
+
 # Routeurs perimes fabriques a partir de l'etat d'un premier appel /pa
 # (meme numerotation qu'un premier appel) : tous les noeuds en attente,
 # sauf le logique 5 (noeud pspy 8 au premier appel ; ses liens : 0 -> 9:2,

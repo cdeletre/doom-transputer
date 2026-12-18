@@ -85,3 +85,46 @@ void t_pa_reset_racine(void)
     fclose(fp);
     CHECK(strcmp(dern, "racinec0 0\n") == 0);
 }
+
+/* Paquet de reset du lien l (un seul envoi iserver) : le routeur parent le
+ * passe par segments de 32 octets (pass.packet de check32.occ, mode brut).
+ * Les poke a 0xC0 sont 0, 1, 2, 3, 1<<l ; ceux qui ecrivent une valeur
+ * non nulle se terminent dans le meme segment, pour qu'aucune valeur
+ * intermediaire ne reste dans le registre pendant que le routeur attend
+ * la suite du paquet ; les autres poke visent la RAM interne. */
+void t_pa_reset_paquet(void)
+{
+    unsigned char b[PA_PAQUET_MAX];
+    int l, n, k, nc0, seg;
+    for (l = 0; l < 4; l++) {
+        unsigned long attendu[5];
+        attendu[0] = 0; attendu[1] = 1; attendu[2] = 2; attendu[3] = 3;
+        attendu[4] = 1UL << l;
+        memset(b, 0xEE, sizeof b);
+        n = pa_reset_paquet(l, b);
+        CHECK(n > 0 && n <= PA_PAQUET_MAX && n % 9 == 0);
+        CHECK(n <= 64);                 /* deux segments au plus */
+        nc0 = 0; seg = -1;
+        for (k = 0; k + 9 <= n; k += 9) {
+            unsigned long a = 0, v = 0;
+            int j;
+            CHECK(b[k] == 0);           /* poke */
+            for (j = 3; j >= 0; j--) {
+                a = (a << 8) | b[k + 1 + j];
+                v = (v << 8) | b[k + 5 + j];
+            }
+            if (a == PA_REG) {
+                CHECK(nc0 < 5 && v == attendu[nc0]);
+                if (v != 0) {
+                    if (seg < 0) seg = (k + 8) / 32;
+                    CHECK((k + 8) / 32 == seg);
+                }
+                nc0++;
+            } else {
+                CHECK(nc0 == 0);        /* bourrage avant la sequence */
+                CHECK(a >= 0x80000070UL && a < 0x80001000UL);
+            }
+        }
+        CHECK(nc0 == 5);
+    }
+}

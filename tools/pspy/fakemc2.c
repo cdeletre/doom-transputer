@@ -14,6 +14,11 @@
  * Une sortie d'octet qui n'est lue par personne (lien vide, coupe, voisin
  * qui ne lit pas ce lien) bloque le processus occam qui l'envoie : le faux
  * le note (cbloque, obloque, pbloque) au lieu de bloquer.
+ * Journal 0xC0 (fichier d'etat, lignes "c0") : chaque ecriture dans le
+ * registre d'un noeud, avec la date virtuelle, le paquet iserver qui l'a
+ * apportee en mode brut et son segment de 32 octets (pass.packet de
+ * check32.occ, size.segment), puis la date de l'octet suivant recu par ce
+ * noeud.
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +43,7 @@
 #define MAXMEM  16
 #define MAXRQ   65536
 #define MAXLOG  256
+#define MAXC0   8192            /* ecritures 0xC0 journalisees */
 #define MAXPROF 1000            /* profondeur maxi d'un octet de proche en proche */
 #define QMAX    1024            /* octets en attente sur un lien d'un routeur */
 #define REG_C0  0x000000C0UL
@@ -46,6 +52,7 @@
 #define LINK_TIMEOUT_MS 256     /* check32.occ : LINK.TIMEOUT = 4000 x 64 us */
 #define NVITESSE 257            /* type32.occ : 1 octet puis [256]BYTE */
 #define SPECIAL_LEN1 0xB117U    /* check32.occ : debut d'une sonde (17 B1) */
+#define SEGMENT 32              /* check32.occ : size.segment de pass.packet */
 
 #define PEER_NONE (-1)
 #define PEER_HOST (-2)
@@ -99,6 +106,8 @@ typedef struct {
     unsigned char cb[3];
     long creste;
     unsigned char tag[4];       /* 0 scratch, 1 mode, 2 chemin, 3 special */
+    int cpaq;                   /* mode brut : numero du paquet en cours */
+    long cpos;                  /* mode brut : octets deja passes */
     lien_in in[4];
     int pbloque[4];             /* processus de sonde bloque sur ce lien */
     int owner;                  /* lien qui tient la sortie vers le boot */
@@ -131,6 +140,7 @@ typedef struct {
     /* registre 0xC0 / 0x0 : derniere valeur et date d'ecriture */
     unsigned long regv;
     long regt;
+    int c0der;                  /* entree du journal 0xC0 sans suivant, -1 */
     struct { unsigned long a, v; } mem[MAXMEM];
     int nmem;
 } node;
@@ -148,6 +158,12 @@ struct fake_mc2 {
     char etat[256];
     int nlog;
     struct { int logical, id; } log[MAXLOG];
+    /* journal 0xC0 ; paquet et segment de l'octet en cours (-1 : venu
+     * d'ailleurs que d'un routeur en mode brut) */
+    int npaq, paquet, segment;
+    int nc0;
+    struct { int logical; long t; unsigned long v; int paquet, segment;
+             long suivant; } c0[MAXC0];
 };
 
 static int deliver_byte(fake_mc2 *f, int i, int link, unsigned char b);
@@ -208,6 +224,15 @@ static void reg_c0(fake_mc2 *f, int i, unsigned long v)
 {
     node *x = &f->n[i];
     if (i == f->root) { f->c0writes++; return; }
+    if (f->nc0 < MAXC0) {
+        f->c0[f->nc0].logical = x->logical;
+        f->c0[f->nc0].t = f->now;
+        f->c0[f->nc0].v = v;
+        f->c0[f->nc0].paquet = f->paquet;
+        f->c0[f->nc0].segment = f->segment;
+        f->c0[f->nc0].suivant = -1;
+        x->c0der = f->nc0++;
+    }
     if (x->sansreg) return;
     if (v == 0 && x->regv != 0 && f->now - x->regt >= RESET_MS) {
         int l;
@@ -581,12 +606,21 @@ static int cmd_byte(fake_mc2 *f, int i, unsigned char b)
         if (v == -1) { r->cst = C_TAG; return 1; }  /* ESCAPE */
         /* pass.packet(COMMAND, NEXT, length, tag[1]) */
         if (v > 0) { r->cst = C_DONNEES; r->creste = v; }
+        if (v > 0 && r->tag[1] == BOOTING) { r->cpaq = ++f->npaq; r->cpos = 0; }
         if (r->tag[1] == PASSING)
             if (cmd_out(f, i, r->cb[0])) cmd_out(f, i, r->cb[1]);
         return 1;
     case C_DONNEES:
         if (--r->creste == 0) r->cst = C_LEN;
-        cmd_out(f, i, b);
+        if (r->tag[1] == BOOTING) {     /* journal 0xC0 : paquet, segment */
+            int pq = f->paquet, sg = f->segment;
+            f->paquet = r->cpaq;
+            f->segment = (int)(r->cpos++ / SEGMENT);
+            cmd_out(f, i, b);
+            f->paquet = pq;
+            f->segment = sg;
+        } else
+            cmd_out(f, i, b);
         return 1;
     case C_TAG:
         r->tag[0] = b;
@@ -760,6 +794,10 @@ static int deliver_byte(fake_mc2 *f, int i, int link, unsigned char b)
 {
     int r;
     if (f->prof >= MAXPROF) return 0;   /* boucle de routeurs perimes */
+    if (f->n[i].c0der >= 0) {           /* journal 0xC0 : octet suivant */
+        f->c0[f->n[i].c0der].suivant = f->now;
+        f->n[i].c0der = -1;
+    }
     f->prof++;
     switch (f->n[i].state) {
     case FAKE_ATTENTE: r = boot_byte(f, i, link, b); break;
@@ -797,6 +835,7 @@ static void init_node(node *x, int logical)
     x->bootlink = -1;
     x->cmd = -1;
     x->r.owner = -1;
+    x->c0der = -1;
     for (l = 0; l < 4; l++) x->peer[l] = PEER_NONE;
 }
 
@@ -906,6 +945,7 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
         }
     f->root = f->nn;
     init_node(&f->n[f->nn++], FAKE_RACINE);
+    f->paquet = f->segment = -1;
     strcpy(f->etat, etat);
     f->ulink = racine;
     f->n[f->root].peer[0] = PEER_HOST;
@@ -975,6 +1015,11 @@ void fake_free(fake_mc2 *f)
             }
             for (i = 0; i < f->nlog; i++)
                 fprintf(fp, "reset %d %d\n", f->log[i].logical, f->log[i].id);
+            for (i = 0; i < f->nc0; i++)
+                fprintf(fp, "c0 %d %ld %lu %d %d %ld\n", f->c0[i].logical,
+                        f->c0[i].t, f->c0[i].v, f->c0[i].paquet,
+                        f->c0[i].segment, f->c0[i].suivant);
+            fprintf(fp, "horloge %ld\n", f->now);
             fprintf(fp, "racinec0 %d\n", f->c0writes);
             fclose(fp);
         }

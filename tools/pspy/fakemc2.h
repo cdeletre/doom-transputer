@@ -3,7 +3,12 @@
  * de reset 0xC0 des noeuds Parsytec, programmes d'ispy reconnus a leur
  * code : type32 (FAKE_TYPE), routeur check32 (FAKE_ROUTEUR) et programme
  * temoin de pspy /pa (FAKE_TEMOIN).
- * Fichier etat=F : "logique etat id lienboot [tag1 tag2 tag3 bloques]".
+ * Fichier etat=F : "logique etat id lienboot [tag1 tag2 tag3 bloques]",
+ * puis (ignorees a la relecture) "reset logique id", le journal 0xC0
+ * "c0 logique date valeur paquet segment suivant" (date en ms virtuelles ;
+ * paquet iserver passe en mode brut par le routeur parent, -1 sinon ;
+ * segment de 32 octets de ce paquet ; date de l'octet suivant recu par le
+ * noeud, -1 s'il n'y en a pas eu), "horloge ms" et "racinec0 n".
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #ifndef FAKEMC2_H
 #define FAKEMC2_H

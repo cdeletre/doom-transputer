@@ -54,7 +54,7 @@ Explication (déduite, §18.23) :
 
 ## Hors sujet
 
-- Modifier les programmes chargés sur les nœuds (`check32`, `type32`, `mtest32`…). Ils restent les tableaux d'octets d'origine.
+- Modifier les programmes chargés sur les nœuds (`check32`, `type32`, `mtest32`…). Ils restent les tableaux d'octets d'origine. Seul ajout : le programme témoin de 32 octets (voir « Lettre INMOS / Parsytec »).
 - ftest, ltest et netcfg de philpem : pas pour cette version.
 - Windows, Helios et Linux comme hôtes : seulement DOS. Le faux réseau de test tourne sous Linux.
 - Configurer le NCM : c'est le travail de `ncmcfg`.
@@ -104,12 +104,35 @@ Demande de Duncan : savoir, pour chaque nœud, s'il est INMOS ou Parsytec, par u
 - `-` : non testé. C'est toujours le cas de la racine B004, et celui d'un nœud qui n'a, au moment de ses sondes, ni voisin périmé ni voisin en attente de boot.
 - Un reset vers un lien muet ne prouve rien (le lien est peut-être vraiment vide) : il ne compte pas pour la lettre.
 
-**Témoin :** pour savoir si un reset a marché, il faut un voisin qui tourne avant le reset.
-- Si N a un voisin périmé, c'est lui le témoin.
-- Sinon, si N a un voisin en attente de boot sur le lien `l` (réponse T32), pspy y démarre `check32` à travers N, avec le numéro réservé `(session << 8) | 255`, et jette ses 3 résultats de sondes. On prend `check32` parce qu'un routeur répond aux sondes avec son numéro ; un autre programme lirait les octets de la sonde comme des données. La sonde laisse le voisin en attente de boot (`START` à la fin du programme de sonde, `check32.occ`) : le démarrer à ce moment est donc possible.
+**Témoin** (révisé le 2026-12-18 pendant l'exécution, voir plus bas « Correction ») : pour savoir si un reset a marché, il faut un voisin qui tourne avant le reset et dont la réponse à la sonde de N dit s'il tourne encore.
+- Un lien muet (`qTXXX` de longueur 2) ou périmé de N qui répond T32 (ou T16) après le reset est une preuve : lettre `p`. Un lien muet peut être vraiment vide, mais un lien vide ne devient pas T32.
+- Si N n'a aucun voisin périmé et qu'il a un voisin en attente de boot sur le lien `l` (réponse T32), pspy y démarre, à travers N, le **programme témoin** : 32 octets de code transputer écrits pour pspy (ci-dessous). La sonde laisse le voisin en attente de boot (`START` à la fin du programme de sonde, `check32.occ`) : le démarrer à ce moment est donc possible.
 - Le lien du témoin entre dans la **même série de resets** que les liens muets ou périmés : N n'est toujours arrêté qu'une fois.
-- Après le rechargement de N, le lien du témoin répond T32 (lettre `p`) ou encore par son numéro (lettre `i`). Dans ce cas, si c'est le témoin démarré par pspy, pspy l'arrête par la commande « halt » à travers N, et le lien est traité comme T32 : un routeur arrêté attend un boot sur n'importe quel lien, comme le fait déjà `mtest` (`stop` puis `load`).
+- Après le rechargement de N, le lien du témoin répond T32 (lettre `p`) ou par le numéro du témoin, `(session << 8) | 255` (lettre `i`). Dans les deux cas le témoin est ensuite en attente de boot, et le lien est traité comme T32 : aucun nœud n'est perdu.
+- Un voisin périmé qui répond encore par son ancien numéro après le reset donne aussi `i`.
 - Le numéro 255 est réservé au témoin : en mode `/pa`, au plus 254 transputers.
+
+**Programme témoin** (32 octets, précédés de l'octet de longueur `0x20`, envoyés comme un boot primaire) :
+```
+21 B0        ajw 16          espace de travail loin du code
+D1           stl 1
+24 F2 21 F8  mint ; sthf     files de processus (comme la sonde d'ispy)
+24 F2 21 FC  mint ; stlf
+F0           rev             A = canal d'entree du lien de boot
+D2           stl 2
+14 72 21 48 F7   ldlp 4 ; ldl 2 ; ldc 24 ; in     lit les 24 octets de la sonde
+2h 2l 2F 4F  ldc #hlFF       h, l = chiffres hexadecimaux de la session
+DA 1A 72 60 5C 43 FB   stl 10 ; ldlp 10 ; ldl 2 ; ldnlp -4 ; ldc 3 ; out   repond FF, session, 00
+21 2F FF     start           retour en attente de boot
+```
+- Le début (`mint`, `sthf`, `stlf`, `rev`, `ldnlp -4`) reprend le programme de sonde d'ispy, qui répond par ce même lien (`check32.occ` lignes 166-179 ; ses commentaires inversent `sthf` et `stlf`, sans effet). Que `rev` donne le canal du lien de boot est **déduit** de ce programme, à confirmer par l'essai.
+- La sonde envoyée par un routeur fait 24 octets (`BOOT ! bootstring; (BYTE thischan)`). Trois octets en réponse font dire au routeur « transputer déjà démarré », avec le numéro tiré des deux premiers (`count = 3`, `check32.occ` lignes 241-248).
+- Le code a été vérifié avec `tools/tdis/tdis.py` (2026-12-18).
+
+**Correction (2026-12-18, relecture de `check32.occ` pendant la tâche 3) :** un routeur `check32` ne reconnaît une sonde que sur ses 3 autres liens. Sur son lien de boot (`COMMAND`, ligne 28), les octets de la sonde sont lus comme un paquet de longueur `$B117` et transmis vers son dernier chemin (lignes 77-140) ; le routeur ne répond pas et reste bloqué.
+- Un témoin `check32` (premier choix) n'aurait donc jamais répondu par son numéro, et en cas d'échec du reset il aurait été perdu en envoyant des octets parasites dans le réseau. D'où le programme témoin ci-dessus.
+- Au deuxième appel, un nœud périmé sondé par son ancien parent l'est sur son lien de boot : il paraît muet (pas « périmé »), et il est quand même remis à zéro puisque les liens muets le sont.
+- **Risque connu (déduit, existe déjà avec ispy) :** avant ce reset, le périmé transmet les octets de la sonde sur son ancien chemin. S'ils atteignent un nœud en attente de boot, la sonde y est inoffensive (elle finit par `START`), mais l'octet qui la suit pourrait être pris pour un petit programme. À surveiller dans l'essai de Duncan.
 
 **Affichage :** pspy met ` p`, ` i` ou ` -` dans le champ `info` du nœud, qu'ispy écrit déjà après le `]` (`writeup()`, `cklib.c`). La ligne devient `... ] p`, et mtest donne `... ] p 2044K,4` : le `lex()` d'origine et celui de philpem ignorent ce qui suit le `]`, puis mtest ajoute une espace et son résultat (vérifié dans les deux sources, 2026-12-18). Les lignes C004 n'ont pas de lettre. Sans `/pa`, pas de lettre.
 

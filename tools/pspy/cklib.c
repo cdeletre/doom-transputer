@@ -511,9 +511,9 @@ int		writeup(struct tpstats * p, int c4read, int comment)
 	    else
 		printf("%4d %-5s-%2d ",	 p->tpid, tptostr(p->tptype), p->procspeed);
 	    if (p->linkspeed > 1.0E6)
-		printf("%3.1fM", p->linkspeed/1.0E6);
+		printf("%4.2fM", p->linkspeed/1.0E6);
 	    else
-		printf("%3.0fk", p->linkspeed/1.0E3);
+		printf("%4.0fk", p->linkspeed/1.0E3);
 	    if (p->bootlink < 4)
 		printf("%2d [", p->bootlink);
 	    else

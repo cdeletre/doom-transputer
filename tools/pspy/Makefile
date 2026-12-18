@@ -12,7 +12,7 @@ HDR     := $(wildcard *.h) $(NCM)/dsc.h $(NCM)/route.h
 .PHONY: all check clean
 
 TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c \
-           tests/test_parsytec.c parsytec.c cklib.c link_fake.c \
+           tests/test_parsytec.c tests/test_lex.c parsytec.c cklib.c link_fake.c \
            fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 
 all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
@@ -30,8 +30,8 @@ $(OUT)/mtest_sim: mtest.c cklib.c $(LINKSRC) $(HDR)
 	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ mtest.c cklib.c $(LINKSRC)
 
 check: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
-	./$(OUT)/test_pspy
 	sh tests/test_pspy.sh $(OUT)/pspy_sim
+	PSPY_SORTIE=$(OUT)/sortie_pspy.txt ./$(OUT)/test_pspy
 	@echo "check pspy : OK"
 
 clean:

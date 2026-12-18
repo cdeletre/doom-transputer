@@ -29,6 +29,7 @@ void t_pa_temoin_code(void);
 void t_pa_session(void);
 void t_pa_must_reset(void);
 void t_pa_reset_racine(void);
+void t_lex_sortie_pspy(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-28s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -55,6 +56,7 @@ int main(void)
     RUN(t_pa_session);
     RUN(t_pa_must_reset);
     RUN(t_pa_reset_racine);
+    RUN(t_lex_sortie_pspy);
     printf("%d verifications, %d echec(s)\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

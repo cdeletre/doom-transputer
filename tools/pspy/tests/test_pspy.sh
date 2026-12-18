@@ -328,4 +328,32 @@ t_sans_pa_sans_lettre() {
 }
 t_sans_pa_sans_lettre
 
+# Vitesse du lien de boot : deux decimales, jeton de 5 caracteres au plus.
+t_vitesse_format() {
+    nm=$(tplignes "$T/doom1.out" | grep -c ' 1\.80M')
+    rac=$(tplignes "$T/doom1.out" | awk '$1 == 0 { print $3 }')
+    long=$(tplignes "$T/doom1.out" | awk '{ print length($3) }' | sort -n | tail -1)
+    if [ "$rac" = 1.74M ] && [ "$nm" = 36 ] && [ "$long" -le 5 ]
+    then ok "t_vitesse_format ($nm x 1.80M, racine $rac)"
+    else ko "t_vitesse_format (racine '$rac', $nm x 1.80M, long $long)"; cat "$T/doom1.out"; fi
+}
+t_vitesse_format
+
+# Sortie pour test_lex.c (PSPY_SORTIE) : lignes #, lettres /pa, une ligne
+# en k. Le fichier est range a cote du binaire ; le Makefile le passe a
+# test_pspy.
+t_lex_sortie_pspy() {
+    S=$(dirname "$B")/sortie_pspy.txt
+    PSPY_FAKE=dsc=$N/exemples/doom3x10.dsc,etat=$T/e_lex \
+        "$B" -r -pa -x < /dev/null > "$T/lex.out" 2> "$T/lex.err"; rc=$?
+    { echo "# ligne de commentaire pspy"
+      sed '5s/ 1\.80M/ 292k/' "$T/lex.out"
+      echo "# fin"; } > "$S"
+    if [ "$rc" = 0 ] && [ "$(lignes "$S")" = 37 ] && grep -q ' 292k' "$S" \
+       && grep -q '\] p$' "$S" && grep -q '\] -$' "$S"
+    then ok t_lex_sortie_pspy
+    else ko "t_lex_sortie_pspy (code $rc)"; cat "$T/lex.out" "$T/lex.err"; fi
+}
+t_lex_sortie_pspy
+
 [ "$fails" = 0 ] || { echo "$fails echec(s)"; exit 1; }

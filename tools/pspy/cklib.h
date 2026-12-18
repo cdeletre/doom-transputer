@@ -59,6 +59,7 @@ int lexquiet(FILE *stream, struct tpstats **root, char *pipe, char *link, char *
 struct tpstats *find(struct tpstats * root, int id);
 int		readtp(char *tputer);
 EXTERN char    *tptostr(int tp);
+void		speedstr(float speed, char *buf);	/* pspy */
 int		writeup(struct tpstats * p, int c4read, int comment);
 						/* writes one line */
 void		writeC4(struct c4stats * q);	/* C004 shorthand */

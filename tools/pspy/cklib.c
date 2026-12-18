@@ -397,11 +397,19 @@ static int lex_mode(FILE * stream, struct tpstats ** root,
 		curr->tpid = tpid;
 		curr->procspeed = procspeed;
 		curr->bootlink = bootlink;
-		if (sscanf(bootspeed, "%fM", &curr->linkspeed))
-			curr->linkspeed = curr->linkspeed * 1.0E6;
-		else if (sscanf(bootspeed, "%fk", &curr->linkspeed))
-			curr->linkspeed = curr->linkspeed * 1.0E3;
-		else curr->linkspeed = 0.0;
+		/* pspy : le suffixe decide (sscanf "%fM" rendait 1 sur "292k") */
+		{
+		    float	    v;
+		    size_t	    bl = strlen(bootspeed);
+		    if (bl > 1 && sscanf(bootspeed, "%f", &v) == 1 &&
+			bootspeed[bl - 1] == 'M')
+			curr->linkspeed = v * 1.0E6;
+		    else if (bl > 1 && sscanf(bootspeed, "%f", &v) == 1 &&
+			     bootspeed[bl - 1] == 'k')
+			curr->linkspeed = v * 1.0E3;
+		    else
+			curr->linkspeed = 0.0;
+		}
 		tputer[5] = '\0';
 		curr->tptype = readtp(tputer);
 		for (i = 0; i < 4; i++)
@@ -497,6 +505,21 @@ char	       *tptostr(int tp)
     return (buffer);
 }
 /*}}}  */
+/* pspy : jeton de vitesse du lien de boot, 5 caracteres au plus (lex() lit
+ * %5s dans char[6]) ; buf d'au moins 6 octets */
+void speedstr(float speed, char *buf)
+{
+    if (speed > 1.0E6) {
+	if (speed < 9.995E6)
+	    sprintf(buf, "%4.2fM", speed / 1.0E6);
+	else if (speed < 99.95E6)
+	    sprintf(buf, "%4.1fM", speed / 1.0E6);
+	else
+	    strcpy(buf, "99.9M");
+    } else
+	sprintf(buf, "%4.0fk", speed / 1.0E3);
+}
+
 /*{{{  int	       writeup(struct tpstats * p, int c4read) */
 int		writeup(struct tpstats * p, int c4read, int comment)
 {
@@ -510,10 +533,11 @@ int		writeup(struct tpstats * p, int c4read, int comment)
 		printf("#%3d %-5s-%2d ", p->tpid, tptostr(p->tptype), p->procspeed);
 	    else
 		printf("%4d %-5s-%2d ",	 p->tpid, tptostr(p->tptype), p->procspeed);
-	    if (p->linkspeed > 1.0E6)
-		printf("%4.2fM", p->linkspeed/1.0E6);
-	    else
-		printf("%4.0fk", p->linkspeed/1.0E3);
+	    {	/* pspy : vitesse sur 2 decimales, jeton de 5 caracteres au plus */
+		char	    sp[16];
+		speedstr(p->linkspeed, sp);
+		printf("%s", sp);
+	    }
 	    if (p->bootlink < 4)
 		printf("%2d [", p->bootlink);
 	    else

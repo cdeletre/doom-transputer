@@ -31,8 +31,8 @@
 
 char *PROGRAM_NAME = "pspy";
 
-#define VERSION_NUMBER  "1.0"
-#define VERSION_DATE    "January 2016"
+#define VERSION_NUMBER  "1.0"            /* pspy */
+#define VERSION_DATE    "December 2026"  /* pspy (ispy 3.25 de philpem : January 2016) */
 #define CREDITS         "by Andy Rabagliati <andyr@wizzy.com>\nchanges to work with Linux 3.x.x by John Snowdon <john.snowdon@newcastle.ac.uk>\n"
 #define WWW             "<URL https://github.com/megatron-uk/>"
 #define AUTRONICA       "originally for AUTRONICA, Trondheim, Norway"
@@ -100,6 +100,7 @@ void Usage(void)
 	printf(" %cl <name> :  use this link, else TRANSPUTER envr. var, else %s\n", SWITCHAR, DEFAULTLINK);
 	printf(" %cf <file> :  read the network template from this file\n", SWITCHAR);
 	printf(" %cp        :  read the network template from stdin\n", SWITCHAR);
+	/* pspy : options /pa, /d, /u, /e, /j et /m */
 	printf(" %cpa       :  mode Parsytec : reset des noeuds du MC2 par leur\n", SWITCHAR);
 	printf("              registre 0xC0, lettre p/i/- en fin de ligne\n");
 	printf(" %cd <file> :  compare le reseau a ce plan .dsc (lignes # a la fin)\n", SWITCHAR);
@@ -201,6 +202,7 @@ static int dsc_charge(void)
     }
     return TRUE;
 }
+/* pspy : etat du mode /pa */
 static int pa_session = 0;          /* marque de session, 1..255 */
 static int pa_explorations = 0;
 static int pa_temoin_lien = -1;     /* lien du temoin en cours de test */
@@ -639,7 +641,7 @@ void solve(struct tpstats * current, int length, unsigned char *buffer) {
 					current->links[buffer[2]] = current;
 					break;
 				case 5: /* another booted transputer */
-					if (!pa_mode)
+					if (!pa_mode)   /* pspy : sans /pa, comme ispy */
 						id = ((int) buffer[2] << 8) + (int) buffer[1];
 					if (pa_mode) {
 						/* pspy : numero en non signe (session >= 128 :
@@ -710,7 +712,8 @@ void solve(struct tpstats * current, int length, unsigned char *buffer) {
     }
 }
 
-/* Les 3 resultats de sonde du routeur de p (boucle d'origine de check()). */
+/* pspy : les 3 resultats de sonde du routeur de p (boucle d'origine de
+ * check(), sortie en fonction pour pa_serie). */
 static int readprobes(struct tpstats *p)
 {
     int success = TRUE, j = 0;
@@ -894,7 +897,7 @@ static void pa_noeud(struct tpstats *p)
 
 void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
     struct c004reset *resets = NULL;
-    info_on = information;
+    info_on = information;      /* pspy */
     do {
         int i, success;
         struct tpstats * parent, * p;
@@ -1091,7 +1094,7 @@ void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
                     INFO((", id %d, probe\n", p-> tpid));
                 }
 
-                success = readprobes(p);
+                success = readprobes(p);    /* pspy : boucle d'origine */
                 if (!success) {
                     pa_rate(p, FALSE);   /* pspy : /pa, message clair et code 1 */
                     writeresults(root, LinkName, c4read, kong);
@@ -1689,7 +1692,7 @@ int main(int argc, char *argv[]) {
     int             same = 0, subsys = FALSE, information = FALSE;
     int             c4reset = FALSE, c4set = FALSE, mapfile = FALSE;
     int do_reset = TRUE;
-    int DscOk = FALSE, dsc_rc = 0;
+    int DscOk = FALSE, dsc_rc = 0;      /* pspy : /d */
 
     FileName[0] = '\0';
     LinkName[0] = '\0';
@@ -1776,7 +1779,7 @@ int main(int argc, char *argv[]) {
 			writeresults(reference, LinkName, c4read, kong);
 			*/
 		}
-		same = pa_compare(root, reference);
+		same = pa_compare(root, reference);   /* pspy : lettre /pa */
 		if (!transputers) {
 			AbortExit(PROGRAM_NAME, "No Transputers found");
 		}
@@ -1826,7 +1829,7 @@ int main(int argc, char *argv[]) {
 			if (information) {
 				INFO(("Matching network to template\n"));
 			}
-			same = pa_compare(root, reference);
+			same = pa_compare(root, reference);   /* pspy : lettre /pa */
 
 			if (!transputers) {
 				AbortExit(PROGRAM_NAME, "No Transputers found");

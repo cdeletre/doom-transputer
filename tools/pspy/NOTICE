@@ -1,11 +1,15 @@
 pspy : ispy/mtest pour DOS, avec mode Parsytec pour le MultiCluster-2.
 
-Les fichiers importes de ce dossier (check.c, cklib.c, cklib.h, checklib.h,
-inmos.h, iserver.h, boot.h, link.h, linkio.h, type16.h, type32.h, check16.h,
-check32.h, c00416.h, c00432.h, mtest.c, mtest16.h, mtest32.h, peek.h,
-size16.h, size32.h) viennent de ispy/mtest, tels quels :
+Les fichiers importes de ce dossier viennent de ispy/mtest :
 
   https://github.com/philpem/INMOS-ispy   commit 1775a3c
+
+- tels quels : inmos.h, iserver.h, boot.h, link.h, linkio.h, type16.h,
+  type32.h, check16.h, check32.h, c00416.h, c00432.h, mtest.c, mtest16.h,
+  mtest32.h, peek.h, size16.h, size32.h ;
+- modifies pour pspy, aux endroits marques "pspy" : check.c, cklib.c,
+  cklib.h, checklib.h. check.c garde des fins de ligne CRLF comme
+  l'original.
 
 Auteurs et ayants droit, dont les credits d'en-tete sont conserves :
   - Andy Rabagliati (INMOS), auteur d'ispy/check

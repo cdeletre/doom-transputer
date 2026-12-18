@@ -4,32 +4,32 @@ Pour Duncan. Dernière mise à jour : 2026-12-18. Le programme est écrit et pas
 
 ## À quoi ça sert
 
-`pspy.exe` est l'`ispy` de philpem (version 3.23), compilé pour DOS, avec trois ajouts :
+`pspy.exe` est l'`ispy` de philpem (version 3.25, `VERSION_NUMBER` de son `check.c` au commit `1775a3c`), compilé pour DOS, avec trois ajouts. Il s'annonce `pspy 1.0 (December 2026)` ; la date amont de la 3.25 est « January 2016 ».
 
 - **Le mode `/pa`.** Sur le MultiCluster-2, `ispy` ne marche qu'au premier appel après une configuration du NCM. Ensuite, seul le premier nœud répond. Notre explication (déduite, notes §18.23) : les nœuds suivants font encore tourner le routeur de l'appel précédent. Avec `/pa`, `pspy` remet à zéro ces nœuds par leur registre Parsytec `0xC0` et trouve le réseau à chaque appel, sans repasser par le NCM.
 - **Une lettre en fin de ligne** (`p`, `i` ou `-`) qui dit si ce reset a marché.
 - **`/d`** qui compare le réseau trouvé à un fichier `.dsc`.
 
-`mtest.exe` est le `mtest` du même dépôt, recompilé. Il lit la sortie de `pspy` comme celle d'`ispy`. Le `MTEST.EXE` d'origine du kit de geekdot la lit aussi.
+`mtest.exe` est le `mtest` du même dépôt (version 3.22), recompilé. Il lit la sortie de `pspy` comme celle d'`ispy`. Le `MTEST.EXE` du kit de geekdot devrait la lire aussi : c'est **déduit** des sources 3.23 de wotug (même `lex()`), la version exacte du `MTEST.EXE` du kit n'est pas connue.
 
 Le lien vers le réseau est celui d'`ispy` sous DOS : le C012 de la B004 par ports d'E/S, à l'adresse `#150` par défaut. La variable `TRANSPUTER` (`#hex` ou `hex`) ou l'option `/l` la changent, comme avant.
 
 ## Options
 
-Sous DOS, `-` et `/` marchent tous les deux comme préfixe d'option. L'aide imprime `-`. Les exemples ci-dessous utilisent `/`.
+Sous DOS, `pspy` accepte `-` et `/` comme préfixe d'option. L'aide imprime `-`. Les exemples ci-dessous utilisent `/`. **`mtest` n'accepte que `-`**, même sous DOS (`SWITCHAR` de `mtest.c`) : `mtest -q`, pas `mtest /q`.
 
 Options d'ispy, inchangées (aucune ne change de sens) :
 
 | Option | Effet |
 |---|---|
-| `/n` | ne remet pas la racine à zéro |
-| `/r` | remet à zéro la racine et son sous-système (sur le montage de Duncan, cela remet à zéro le premier nœud du MC2) |
+| `/n` | ne remet pas la racine à zéro (par défaut, la racine, le T800 de la B004, est remise à zéro par le C012 à chaque appel) |
+| `/r` | remet à zéro le sous-système de la racine (port de sous-système de la B004). Sur le montage de Duncan, ce fil arrive sur le reset de USER 1 (réponse de Duncan, notes §18.23) ; il remet donc à zéro le premier nœud du MC2, par la paire du niveau reset du NCM qui relie USER 1 à ce nœud (**déduit**, notes §18.23) |
 | `/c4`, `/cl`, `/cr`, `/cs` | lecture, lecture longue, reset, réglage des C004 |
 | `/l <nom>` | lien à utiliser |
 | `/f <fichier>` | modèle de réseau lu dans ce fichier |
 | `/p` | modèle de réseau lu sur l'entrée standard |
 | `/x` | ignore tout modèle |
-| `/m <fichier>` | fichier de carte |
+| `/m <fichier>` | accepté, sans effet : le nom est lu puis jamais utilisé (déjà ainsi dans ispy 3.23 et chez philpem) |
 | `/i` | informations : le détail de l'exploration |
 | `/h`, `/?` | aide |
 
@@ -41,6 +41,7 @@ Options ajoutées :
 | `/d <fichier.dsc>` | compare le réseau trouvé à ce plan, après l'exploration |
 | `/u <n>` | entrée utilisateur du plan, de 1 à 8 (1 par défaut). Sert seulement avec `/d`. |
 | `/e` | garde les liens du `.dsc` tels quels, comme `ncmcfg -x`. Sert seulement avec `/d`. |
+| `/j <fichier>` | journal : les lignes de trace de `pspy` (`# session Parsytec`, `# reset Parsytec`, `# lien`, `# temoin`, `# lettre`, et le message « chargement rate ») vont dans ce fichier, avec ou sans `/i`. Avec `/i`, elles restent aussi sur la sortie d'erreur. La sortie standard ne change pas. Si le fichier ne peut pas être ouvert : `pspy : journal FICHIER impossible a ouvrir`, code de sortie 1, rien n'est exploré. |
 
 **Attention : avec l'`ispy` d'origine, `/pa` est lu comme `/p`.** Il attend alors un modèle de réseau au clavier et paraît bloqué. Ctrl-C pour sortir. C'est pour cela qu'il faut lancer `pspy.exe`, pas `ispy.exe`.
 
@@ -51,10 +52,12 @@ En mode `/pa`, il y a au plus **254 transputers**. Le numéro 255 est réservé 
 ```
 pspy /r /pa | mtest
 pspy /r /pa /d doom3x10.dsc > b.txt
-pspy /r /pa /i > b.txt
+pspy /r /pa /i /j j.txt > b.txt
 ```
 
-Le premier donne la RAM et sa vitesse pour chaque nœud. Le deuxième écrit le réseau trouvé, puis le rapport du `.dsc`, dans `b.txt`.
+Le premier donne la RAM et sa vitesse pour chaque nœud. Le deuxième écrit le réseau trouvé, puis le rapport du `.dsc`, dans `b.txt`. Le troisième écrit le réseau dans `b.txt` et la trace du mode `/pa` dans `j.txt`.
+
+**Durée (estimation, déduite du faux MC2) :** sans `/i`, `pspy` n'écrit rien avant la fin. Sur DOOM3X10, un appel `/pa` devrait prendre de l'ordre d'une demi-minute à une minute ou deux, soit 2 à 4 fois un `ispy` ordinaire : le faux MC2 compte environ 10 s d'attentes pour un appel sans `/pa` et 25 s avec `/pa` (environ 90 resets de liens), et sous DOS chaque attente de 10 ms dure en fait 55 à 110 ms (pas de 55 ms de l'horloge). Le journal `/j` se remplit au fur et à mesure : s'il ne bouge plus pendant plusieurs minutes, `pspy` est bloqué (Ctrl-C, et garder le journal).
 
 ## La sortie
 
@@ -66,7 +69,7 @@ Une ligne par transputer, comme `ispy`. En mode `/pa`, elle finit par une lettre
 
 Le format `RAM,cycle` se lit « taille de la plage, cycles par accès ». `4K,1 2044K,4` veut dire 4 Ko à 1 cycle, puis 2044 Ko à 4 cycles.
 
-Les lignes qui commencent par `#` sur la sortie standard sont des messages de `pspy`. `mtest` les ignore.
+Les lignes qui commencent par `#` sur la sortie standard sont des messages de `pspy`. `mtest` ne les prend pas pour des transputers, mais il les recopie dans sa propre sortie avec un `#` de plus devant (`## dsc : ...`) : c'est ce que fait le `lex()` des sources 3.23 de wotug et de philpem.
 
 La vitesse du lien de boot s'écrit avec 2 décimales : `1.80M`, ou `850k` sous 1 Mo/s. `mtest` la relit sans problème. **On ne sait pas encore si l'`ispy` 2.33 mesure vraiment plus finement** ou s'il affiche seulement plus de décimales (voir « Questions pour Duncan »).
 
@@ -88,6 +91,8 @@ Les lignes de C004 n'ont pas de lettre. Sans `/pa`, il n'y a pas de lettre non p
 
 Tout est déduit des sources d'Helios et du manuel du NCM, rien n'est confirmé. C'est justement ce que l'essai doit montrer.
 
+**Sur H3, une différence avec Helios (déduit, à confirmer).** Helios écrit les cinq valeurs coup sur coup, en quelques dixièmes de µs. `pspy` les envoie par le lien, depuis le parent du nœud, dans un seul paquet : entre deux valeurs il s'écoule quelques µs (9 octets à la vitesse du lien). Le routeur du parent passe ce paquet en deux morceaux de 32 octets au plus ; `pspy` s'arrange pour que la pause entre les deux morceaux (quelques dizaines de µs) tombe pendant que le registre vaut 0. Si le registre remet à zéro dès qu'un bit est à 1, même quelques µs, les valeurs 1, 2 et 3 pourraient remettre à zéro les voisins des liens 0 et 1 du nœud, dont parfois son parent. **Symptôme à surveiller :** `pspy : chargement rate du noeud N, relancer pspy` juste après des lignes `# reset Parsytec : noeud N ...` dans le journal `/j`, et une carte qui s'arrête au parent de N. Dans ce cas, H3 est fausse pour `pspy` : le signaler, ne pas insister.
+
 ### Le programme témoin
 
 Pour savoir si un reset a marché, il faut un voisin qui tourne avant le reset. Quand un nœud n'en a pas, `pspy` en crée un : un petit programme de 32 octets, écrit pour `pspy` et démarré sur un voisin en attente de boot. Il répond à la sonde d'un routeur par un numéro réservé (255), puis se remet en attente de boot. Le début du code reprend le programme de sonde d'`ispy` ; que l'instruction `rev` y donne bien le canal du lien de boot est **déduit** de ce programme, **à confirmer par l'essai**.
@@ -96,13 +101,14 @@ Pour savoir si un reset a marché, il faut un voisin qui tourne avant le reset. 
 
 `pspy /r /pa /d doom3x10.dsc [/u n] [/e]` compare le réseau trouvé au plan du fichier. Le plan est lu et routé comme le fait `ncmcfg`. L'hôte `10000` du fichier est l'entrée `n` (`/u`, 1 par défaut). Le voisin de la racine B004 doit être le processeur relié à cette entrée, par le lien physique prévu. Les autres entrées ne sont pas vues par `pspy`.
 
-Le rapport tient en lignes `# dsc` à la fin de la sortie standard. Les numéros sont ceux du `.dsc`. Exemple :
+Le rapport tient en lignes `# dsc` à la fin de la sortie standard. Les numéros sont ceux du `.dsc` ; un nœud trouvé qui ne correspond à aucun processeur du plan est nommé `pspy N` (son numéro dans la carte de `pspy`). Exemple (numéros inventés pour l'exemple) :
 
 ```
 # dsc : noeud pspy 1 = processeur 17
 # dsc manque : 17 L3 - 18 L1
 # dsc autre lien : 4 L2 - 5 L0 (prevu L1)
 # dsc en trop : 6 L3 - 9 L2
+# dsc en trop : 9 L1 - pspy 33 L0
 # dsc absent : processeur 22
 # dsc non verifie : entree utilisateur 2 (processeur 3 L0)
 # dsc : 32/33 processeurs, 68/71 liaisons conformes
@@ -111,7 +117,7 @@ Le rapport tient en lignes `# dsc` à la fin de la sortie standard. Les numéros
 - `# dsc : noeud pspy N = processeur M` : correspondance trouvée.
 - `# dsc manque` : une liaison prévue n'est pas là (la ligne `hote - 17 L0` concerne le lien de la racine).
 - `# dsc autre lien` : la liaison existe, mais sur un autre lien que prévu.
-- `# dsc en trop` : une liaison trouvée n'est pas dans le plan.
+- `# dsc en trop` : une liaison trouvée n'est pas dans le plan (`pspy N` : nœud trouvé hors du plan).
 - `# dsc absent` : un processeur du plan n'a pas été atteint.
 - `# dsc non verifie` : une autre entrée utilisateur du plan, que `pspy` ne peut pas voir.
 - La dernière ligne est le bilan.
@@ -133,28 +139,31 @@ Le code de sortie est **1** s'il y a une différence, ou si le `.dsc` est illisi
 
 - Il n'envoie jamais le reset `0xC0` à la racine (le T800 de la B004).
 - Il ne remet jamais à zéro un lien qui mène à un de nos nœuds vérifié, ni un lien C004 ou à moitié connecté. Une boucle du réseau (le tore de DOOM3X10) n'est donc pas coupée.
+- Nuance : un lien « moi-même » (le nœud se voit sur un autre de ses liens) **est** remis à zéro, car ce peut être un relais (un nœud périmé qui renvoie la sonde). Si c'est vraiment un câble qui relie deux liens du même nœud, ce nœud se remet peut-être lui-même à zéro ; il est alors arrêté et va être rechargé, donc sans dommage (déduit).
 - Il ne met jamais le bit 4 du registre (reset du G300).
 
 ## L'essai à faire
 
-1. `pspy /r /i > a.txt`, **deux fois de suite**, sans `/pa`. On doit voir le symptôme : au deuxième appel, seul le premier nœud répond.
-2. `pspy /r /pa /i > b.txt`, **deux fois de suite**. Les lettres de `b.txt` disent si le reset marche.
-3. `pspy /r /pa | mtest > m.txt`
-4. Faire `ncmcfg doom3x10.dsc`, puis `pspy /r /pa /d doom3x10.dsc` et noter ce qui s'affiche. Garder aussi la sortie dans un fichier.
+Chaque appel écrit dans **son propre fichier** (`>` écrase le fichier précédent).
 
-**Sous DOS, `>` ne redirige pas la sortie d'erreur.** La trace de `/i` (`# reset Parsytec : noeud 5 lien 2`, `# lien ...`, `# temoin ...`, `# lettre noeud ...`) s'affiche donc à l'écran et n'arrive pas dans `a.txt` ni `b.txt`. Il faut en prendre une **photo ou une copie d'écran**, surtout pour le deuxième appel de l'étape 2.
+0. **Configurer le NCM d'abord**, comme d'habitude : `ncmcfg doom3x10.dsc` (avec `-l 3` ou `SET NCMCFG=-l 3` sur la B004, et le câble ConfigIn remis si besoin). Le premier appel qui suit est alors vraiment un premier appel, sur un réseau neuf.
+1. Sans `/pa`, deux fois de suite : `pspy /r /i > a1.txt`, puis `pspy /r /i > a2.txt`. On doit voir le symptôme : `a1.txt` complet, et dans `a2.txt` seul le premier nœud répond.
+2. Avec `/pa`, deux fois de suite : `pspy /r /pa /i /j j1.txt > b1.txt`, puis `pspy /r /pa /i /j j2.txt > b2.txt`. Les lettres de `b1.txt` et `b2.txt` disent si le reset marche ; `j1.txt` et `j2.txt` gardent la trace.
+3. `pspy /r /pa | mtest > m.txt`
+4. `pspy /r /pa /d doom3x10.dsc /j j3.txt > d.txt` (le NCM est déjà configuré par l'étape 0 : inutile de refaire `ncmcfg`).
+
+**Sous DOS, `>` ne redirige pas la sortie d'erreur.** Avec `/i`, la trace (`# reset Parsytec : noeud 5 lien 2`, `# lien ...`, `# temoin ...`, `# lettre noeud ...`) défile aussi à l'écran ; c'est `/j` qui la garde dans un fichier. Plus besoin de photos, sauf pour un message qui ne serait pas dans les fichiers.
 
 ### Ce qu'il faut renvoyer
 
-- `a.txt`, `b.txt` et `m.txt` ;
-- la sortie de `/d` (fichier ou photo) ;
-- les photos de la trace `/i` ;
-- le message d'erreur exact, s'il y en a un, et si le programme a rendu la main ou non.
+- `a1.txt`, `a2.txt`, `b1.txt`, `b2.txt`, `m.txt` et `d.txt` ;
+- les journaux `j1.txt`, `j2.txt` et `j3.txt` ;
+- le message d'erreur exact, s'il y en a un, à quelle étape, et si le programme a rendu la main ou non (une photo suffit pour ce qui ne serait pas dans les fichiers).
 
 ### Questions pour Duncan
 
 - Une ligne de sortie d'`ispy233` et une d'`ispy323` **sur le même réseau**. Elles diront si la 2.33 mesure la vitesse des liens plus finement, ou si elle l'affiche seulement avec plus de décimales. Le 3.23 calcule `256e6 / N`, avec N un compteur de 16 bits ; si la 2.33 mesure autrement, les décimales de `pspy` ne sont pas plus justes. En attendant, seul le format a changé.
-- Le résultat de l'essai : H1, H2 et H3 tiennent-elles ?
+- Le résultat de l'essai : H1, H2 et H3 tiennent-elles ? En particulier, y a-t-il un « chargement rate » juste après des lignes « reset Parsytec » (H3, plus haut) ?
 
 ## Compilation
 
@@ -164,4 +173,4 @@ Le code de sortie est **1** s'il y a une différence, ou si le `.dsc` est illisi
 
 Ce dossier n'est **pas** sous la licence MIT du dépôt. Les fichiers importés gardent leurs conditions d'origine : usage libre tant que les crédits restent intacts, et toute modification d'`mtest` doit être diffusée avec ses sources. Voir `NOTICE`.
 
-Crédits : Andy Rabagliati (INMOS), auteur d'ispy et mtest ; Jeremy Thorp ; Christoph Niemann ; INMOS Limited ; Philip Pemberton (philpem), dépôt https://github.com/philpem/INMOS-ispy au commit `1775a3c`. Seuls les fichiers ajoutés qui portent la ligne « Licence MIT (voir ../ncmcfg/LICENSE) » sont sous licence MIT.
+Crédits : Andy Rabagliati (INMOS), auteur d'ispy et mtest ; Jeremy Thorp ; Christoph Niemann ; INMOS Limited ; John Snowdon, adaptation à Linux 3.x ; Philip Pemberton (philpem), dépôt https://github.com/philpem/INMOS-ispy au commit `1775a3c`. Seuls les fichiers ajoutés qui portent la ligne « Licence MIT (voir ../ncmcfg/LICENSE) » sont sous licence MIT.

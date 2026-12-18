@@ -166,13 +166,14 @@ Remettre à zéro un vrai nœud en attente ne change rien pour lui. Ce qui compt
 - H2 : le reset du lien `l` atteint le voisin relié par le lien `l` (le NCM câble le niveau reset comme le niveau lien, manuel NCM p. 52).
 - H3 : la séquence 0, 1, 2, 3, `1 << l` ne remet pas à zéro les voisins des liens 0 et 1 au passage. Helios l'utilise telle quelle sans tuer le parent, mais il écrit les cinq valeurs coup sur coup (quelques instructions, de l'ordre de 0,1 à 0,3 µs entre deux écritures, déduit). **pspy ne la reproduit pas à l'identique** (corrigé le 2026-12-18) : ses écritures arrivent par le lien, 9 octets par poke, soit quelques µs entre deux valeurs à la vitesse du lien, et le 0 qui précède 1 reste dans le registre pendant que le routeur parent attend la fin du paquet (quelques dizaines de µs, déduit). Si le registre est un simple verrou de bits qui remet à zéro dès qu'un bit est à 1, quelques µs de 1, 2 ou 3 suffiraient peut-être à remettre à zéro les voisins des liens 0 et 1 de N, dont parfois son parent. Déduit, à confirmer. Symptôme d'une H3 fausse : `pspy : chargement rate du noeud N, relancer pspy` juste après des lignes `# reset Parsytec : noeud N …` dans le journal `/j`, le parent de N étant perdu.
 
-Pas d'étape d'essai séparée : l'essai réel décrit plus bas, avec `/i`, montre directement si H1 tient.
+Pas d'étape d'essai séparée : l'essai réel décrit plus bas, avec `/i` et `/j`, montre directement si H1 tient.
 
 Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudra modifier `check32` pour qu'il fasse le reset lui-même. On aura alors besoin du toolset occam 2 D7305 sous DOSBox : philpem l'automatise (`tools/occam-build.sh`), et l'archive est conservée sur transputer.classiccmp.org.
 
 ### Diagnostic
 
 - Avec `/i` (informations), `pspy` écrit chaque reset Parsytec sur la sortie d'erreur, sous la forme `# reset Parsytec : nœud 5 lien 2`, et dit ce que le lien est devenu.
+- **Journal `/j fichier` (ajout du 2026-12-18, relecture finale).** Sous DOS, `COMMAND.COM` ne redirige pas la sortie d'erreur, et la trace du deuxième appel fait environ 240 lignes. `/j fichier` écrit les lignes de trace de `pspy` (`# session Parsytec`, `# reset Parsytec`, `# lien`, `# temoin`, `# lettre`, et le message `chargement rate`) dans ce fichier, avec ou sans `/i` ; avec `/i`, elles restent aussi sur la sortie d'erreur. La sortie standard ne change pas. Chaque ligne est vidée aussitôt (un blocage laisse le journal à jour). Fichier impossible à ouvrir : `pspy : journal %s impossible a ouvrir` sur la sortie d'erreur et code de sortie 1, avant toute exploration. La lettre `j` était libre dans `check.c`.
 - Un lien toujours muet après le reset garde `...` dans la carte, comme dans ispy.
 
 ## Comparaison avec un `.dsc` (ajout du 2026-12-17)
@@ -184,7 +185,7 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 - **Appariement :** on part du voisin de la racine et on suit les liens. Un lien `l` du nœud trouvé correspond au lien `l` du processeur prévu. Comme les numéros de lien sont physiques, le parcours est déterministe. Si la racine a plusieurs voisins transputers, on essaie chacun comme point de départ et on garde celui qui donne le plus de liaisons conformes.
 - **Rapport :** des lignes `#` à la fin de la sortie standard. mtest les ignore (vérifié dans le `lex()` d'origine et dans celui de philpem), et elles restent dans le fichier quand Duncan redirige la sortie. On y trouve :
   - la correspondance « nœud pspy = processeur du `.dsc` » ;
-  - les liaisons manquantes, en trop ou vers un autre lien, nommées avec les numéros du `.dsc` (`17 L3 - 18 L1`) ;
+  - les liaisons manquantes, en trop ou vers un autre lien, nommées avec les numéros du `.dsc` (`17 L3 - 18 L1`) ; dans « en trop », un nœud trouvé qui n'est apparié à aucun processeur du plan est nommé `pspy N` (numéro de la carte de `pspy`, précision du 2026-12-18) ;
   - les processeurs non atteints ;
   - un bilan, par exemple `# dsc : 33/33 processeurs, 71/71 liaisons conformes`.
 - **Code de sortie :** 1 s'il y a une différence, comme ispy avec un modèle.
@@ -213,6 +214,7 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 - Des nœuds T800 reliés selon un `.dsc` (DOOM3X10, SPECIAL).
 - États : en attente de boot, avec réponse aux peek et poke ; démarré « type » ; démarré « check32 », qui route selon `protocol.txt` et sonde ses liens ; ou « périmé », c'est-à-dire qui exécute encore le routeur d'un appel précédent et répond aux sondes avec son ancien numéro.
 - Le registre `0xC0` remet à zéro le voisin du lien `l`.
+- Journal des écritures `0xC0` (ajout du 2026-12-18) : date virtuelle, paquet iserver et segment de 32 octets du routeur parent, date de l'octet suivant reçu par le nœud. Le test exige, pour chaque lien remis à zéro : 0, 1, 2, 3, `1 << l` dans un même paquet, les valeurs non nulles dans un même segment, puis 0 dans un autre paquet au moins 10 ms plus tard, puis au moins 10 ms avant l'octet suivant.
 - La reconnaissance du code chargé se fait par taille et somme de contrôle des tableaux d'octets connus.
 
 **Cas à couvrir :**
@@ -228,12 +230,14 @@ Si H1 est fausse, ce sera une nouvelle demande, hors de cette version : il faudr
 - la sortie est relue par le `lex()` de mtest ;
 - format de vitesse `%4.2fM`.
 
-**Essai réel par Duncan :**
-1. `pspy /r /i > a.txt`, deux fois de suite, sans `/pa` : on doit voir le symptôme.
-2. Puis `pspy /r /pa /i > b.txt`, deux fois de suite.
-3. Puis `pspy /r /pa | mtest`.
+**Essai réel par Duncan** (révisé le 2026-12-18 : un fichier par appel, `/j`, NCM configuré d'abord) :
+0. Configurer le NCM (`ncmcfg doom3x10.dsc`), pour que le premier appel soit vraiment un premier appel sur réseau neuf.
+1. `pspy /r /i > a1.txt`, puis `pspy /r /i > a2.txt`, sans `/pa` : on doit voir le symptôme dans `a2.txt`.
+2. Puis `pspy /r /pa /i /j j1.txt > b1.txt`, puis `pspy /r /pa /i /j j2.txt > b2.txt`.
+3. Puis `pspy /r /pa | mtest > m.txt`.
+4. Puis `pspy /r /pa /d doom3x10.dsc /j j3.txt > d.txt`.
 
-Il renvoie `a.txt`, `b.txt` et le résultat de mtest. Les lettres de `b.txt` disent directement si le reset par `0xC0` marche (`p`) ou non (`i` partout).
+Il renvoie `a1.txt`, `a2.txt`, `b1.txt`, `b2.txt`, `m.txt`, `d.txt` et les journaux `j1.txt` à `j3.txt`. Les lettres de `b1.txt` et `b2.txt` disent directement si le reset par `0xC0` marche (`p`) ou non (`i` partout).
 
 ## Laissé au constructeur
 

@@ -27,11 +27,16 @@ TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c \
            tests/test_parsytec.c tests/test_lex.c tests/test_dsccmp.c tests/test_delai.c delai.c parsytec.c dsccmp.c cklib.c link_fake.c \
            fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 
-all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
+all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy $(OUT)/test_b004
 
 $(OUT)/test_pspy: $(TESTSRC) $(HDR) tests/test_main.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -I$(NCM) -o $@ $(TESTSRC)
+
+# link_b004.c avec un C012 et une horloge simules (programme a part)
+$(OUT)/test_b004: tests/test_b004.c link_b004.c delai.c $(HDR) $(NCM)/port.h tests/test_main.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -I$(NCM) -o $@ tests/test_b004.c delai.c
 
 $(OUT)/pspy_sim: check.c cklib.c parsytec.c dsccmp.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
@@ -53,9 +58,10 @@ $(DOSDIR)/mtest.exe: mtest.c cklib.c $(MTLINK) $(DOSHDR)
 
 dos: $(DOSDIR)/pspy.exe $(DOSDIR)/mtest.exe
 
-check: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy $(if $(wildcard $(WATCOM)/binl64/wcl),dos)
+check: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy $(OUT)/test_b004 $(if $(wildcard $(WATCOM)/binl64/wcl),dos)
 	sh tests/test_pspy.sh $(OUT)/pspy_sim
 	PSPY_SORTIE=$(OUT)/sortie_pspy.txt PSPY_SORTIE_D=$(OUT)/sortie_d.txt ./$(OUT)/test_pspy
+	./$(OUT)/test_b004
 	@echo "check pspy : OK"
 
 clean:

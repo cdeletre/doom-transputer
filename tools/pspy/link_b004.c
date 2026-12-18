@@ -8,7 +8,10 @@
  * Sous DOS clock() ne change que toutes les 55 ms : delai.c attend d'abord
  * un changement de clock() puis la duree demandee, donc toute attente vaut
  * au moins la duree (jusqu'a ~55 ms de plus). Les delais de lecture et
- * d'ecriture ne partent qu'au premier octet non pret.
+ * d'ecriture ne partent qu'apres SCRUTE tours de suite sans octet pret, et
+ * clock() (qui peut couter un int 21h) n'est lu qu'une fois par SCRUTE
+ * tours : le debit PC -> C012 et la vitesse mesuree du lien de la racine
+ * n'en souffrent pas, et le delai ne peut que s'allonger.
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #include <stdio.h>
 #include <time.h>
@@ -27,6 +30,7 @@
 #define C012_RESET_OFFSET 0x10
 #define C012_ERROR_OFFSET 0x10
 #define C012_ANALYSE_OFFSET 0x11
+#define SCRUTE 256              /* tours de scrutation par lecture de clock() */
 
 static int ActiveLink = NULL_LINK;
 static unsigned c012_base;
@@ -78,7 +82,7 @@ int ReadLink(LINK LinkId, unsigned char *Buffer, unsigned int Count, int Timeout
 {
     int n = 0;
     delai d;
-    int parti = 0;
+    int parti = 0, tours = 0;
     if (LinkId != ActiveLink)
         return ER_LINK_BAD;
     if (Count < 1)
@@ -88,11 +92,17 @@ int ReadLink(LINK LinkId, unsigned char *Buffer, unsigned int Count, int Timeout
             *Buffer++ = (unsigned char)(port_in(c012_base + C012_IDR_OFFSET) & 0xff);
             Count--;
             n++;
-        } else if (!parti) {
-            delai_depart(&d, 100L * Timeout);
-            parti = 1;
-        } else if (delai_ecoule(&d))
-            return n;
+            tours = 0;
+        } else if (++tours < SCRUTE)
+            ;                   /* scrutation sans lire l'horloge */
+        else {
+            tours = 0;
+            if (!parti) {
+                delai_depart(&d, 100L * Timeout);
+                parti = 1;
+            } else if (delai_ecoule(&d))
+                return n;
+        }
     }
     return n;
 }
@@ -101,7 +111,7 @@ int WriteLink(LINK LinkId, unsigned char *Buffer, unsigned int Count, int Timeou
 {
     int n = 0;
     delai d;
-    int parti = 0;
+    int parti = 0, tours = 0;
     if (LinkId != ActiveLink)
         return ER_LINK_BAD;
     if (Count < 1)
@@ -111,11 +121,17 @@ int WriteLink(LINK LinkId, unsigned char *Buffer, unsigned int Count, int Timeou
             port_out(c012_base + C012_ODR_OFFSET, *Buffer++);
             Count--;
             n++;
-        } else if (!parti) {
-            delai_depart(&d, 100L * Timeout);
-            parti = 1;
-        } else if (delai_ecoule(&d))
-            return n;
+            tours = 0;
+        } else if (++tours < SCRUTE)
+            ;                   /* scrutation sans lire l'horloge */
+        else {
+            tours = 0;
+            if (!parti) {
+                delai_depart(&d, 100L * Timeout);
+                parti = 1;
+            } else if (delai_ecoule(&d))
+                return n;
+        }
     }
     return n;
 }

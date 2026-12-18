@@ -115,6 +115,29 @@ void t_fake_reg_c0_h3(void)
     CHECK(fake_id(f, 1) == -1);
     CHECK(fake_reset_count(f, 2) == 0);
     fake_free(f);
+    /* liens 0 et 1 : le noeud 2 (en attente) recoit les poke ; son lien 0
+     * mene a 1, son lien 1 a 0. La sequence 0,1,2,3 passe par 1 et 2
+     * sans rien remettre a zero (H3). */
+    ecrit_etat("build/t_c0.etat", "0 3 4 0\n1 3 7 0\n");
+    f = fake_new(PETIT ",etat=build/t_c0.etat", err, sizeof err);
+    CHECK(f != NULL);
+    if (!f) return;
+    for (v = 0; v < 4; v++) poke(f, 2, 2, 0xC0, v);
+    poke(f, 2, 2, 0xC0, 1);
+    fake_wait_ms(f, 10);
+    poke(f, 2, 2, 0xC0, 0);
+    CHECK(fake_state(f, 1) == FAKE_ATTENTE);
+    CHECK(fake_reset_count(f, 1) == 1);
+    CHECK(fake_state(f, 0) == FAKE_AUTRE);
+    CHECK(fake_reset_count(f, 0) == 0);
+    for (v = 0; v < 4; v++) poke(f, 2, 2, 0xC0, v);
+    poke(f, 2, 2, 0xC0, 2);
+    fake_wait_ms(f, 10);
+    poke(f, 2, 2, 0xC0, 0);
+    CHECK(fake_state(f, 0) == FAKE_ATTENTE);
+    CHECK(fake_reset_count(f, 0) == 1);
+    CHECK(fake_reset_count(f, 1) == 1);
+    fake_free(f);
 }
 
 void t_fake_racine_c0(void)

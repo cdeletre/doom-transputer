@@ -5,13 +5,13 @@ CFLAGS ?= -O2 -Wall
 DEFLINK := -DDEFAULTLINK=\"/dev/link0\"
 OUT    := build
 
-LINKSRC := link_null.c
-HDR     := $(wildcard *.h)
+NCM     := ../ncmcfg
+LINKSRC := link_fake.c fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
+HDR     := $(wildcard *.h) $(NCM)/dsc.h $(NCM)/route.h
 
 .PHONY: all check clean
 
-NCM     := ../ncmcfg
-TESTSRC := tests/test_main.c tests/test_fake.c fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
+TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 
 all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
 
@@ -21,11 +21,11 @@ $(OUT)/test_pspy: $(TESTSRC) $(HDR) tests/test_main.h
 
 $(OUT)/pspy_sim: check.c cklib.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(DEFLINK) -o $@ check.c cklib.c $(LINKSRC)
+	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ check.c cklib.c $(LINKSRC)
 
 $(OUT)/mtest_sim: mtest.c cklib.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(DEFLINK) -o $@ mtest.c cklib.c $(LINKSRC)
+	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ mtest.c cklib.c $(LINKSRC)
 
 check: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
 	./$(OUT)/test_pspy

@@ -12,6 +12,14 @@ void t_fake_reset_sous_systeme(void);
 void t_fake_reg_c0_h3(void);
 void t_fake_racine_c0(void);
 void t_fake_etat_persiste(void);
+void t_fake_findtype(void);
+void t_fake_type32(void);
+void t_fake_routeur_sondes(void);
+void t_fake_routeur_perime(void);
+void t_fake_routeur_soi(void);
+void t_fake_etat_routeur(void);
+void t_fake_racine_c0_routeur(void);
+void t_fake_options_invalides(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-28s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -24,6 +32,14 @@ int main(void)
     RUN(t_fake_reg_c0_h3);
     RUN(t_fake_racine_c0);
     RUN(t_fake_etat_persiste);
+    RUN(t_fake_findtype);
+    RUN(t_fake_type32);
+    RUN(t_fake_routeur_sondes);
+    RUN(t_fake_routeur_perime);
+    RUN(t_fake_routeur_soi);
+    RUN(t_fake_etat_routeur);
+    RUN(t_fake_racine_c0_routeur);
+    RUN(t_fake_options_invalides);
     printf("%d verifications, %d echec(s)\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

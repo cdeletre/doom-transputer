@@ -1,4 +1,17 @@
 /* Faux MC2 au niveau du protocole : voir fakemc2.h.
+ *
+ * Chaque noeud est un automate d'octets, sans emulation du jeu
+ * d'instructions :
+ * - en attente de boot : peek, poke, sonde (BOOTSTRING), chargeur boot.h ;
+ * - type32 (occam/type32.occ de philpem/INMOS-ispy) : lit 1 + 256 octets
+ *   sur son lien de boot, rend 6(INT16)::stats, puis START ;
+ * - check32 (occam/check32.occ) : routeur de protocol.txt (chemin, mode
+ *   brut, arret, LSPEED), sondes de ses 3 autres liens, retour des paquets
+ *   vers son lien de boot, reponse a une sonde par son numero ;
+ * - autre code : ne lit plus rien.
+ * Une sortie d'octet qui n'est lue par personne (lien vide, coupe, voisin
+ * qui ne lit pas ce lien) bloque le processus occam qui l'envoie : le faux
+ * le note (cbloque, obloque, pbloque) au lieu de bloquer.
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #include <stdio.h>
 #include <stdlib.h>
@@ -6,18 +19,79 @@
 #include "dsc.h"
 #include "route.h"
 #include "fakemc2.h"
+#include "checklib.h"
+
+/* Codes connus, compares octet par octet au code charge. Renommes pour
+ * ne pas doubler les variables de check.c dans pspy_sim. */
+#include "boot.h"
+#define type32_code fake_type32_code
+#include "type32.h"
+#undef type32_code
+#define check32_code fake_check32_code
+#include "check32.h"
+#undef check32_code
 
 #define MAXN    (DSC_MAXPROC + 1)
 #define MAXCUT  32
 #define MAXMEM  16
-#define MAXRQ   4096
+#define MAXRQ   65536
 #define MAXLOG  256
+#define MAXPROF 1000            /* profondeur maxi d'un octet de proche en proche */
+#define QMAX    1024            /* octets en attente sur un lien d'un routeur */
 #define REG_C0  0x000000C0UL
 #define REG_SS  0x00000000UL
 #define RESET_MS 10             /* modele H3 : duree mini avant le 0 final */
+#define LINK_TIMEOUT_MS 256     /* check32.occ : LINK.TIMEOUT = 4000 x 64 us */
+#define NVITESSE 257            /* type32.occ : 1 octet puis [256]BYTE */
+#define SPECIAL_LEN1 0xB117U    /* check32.occ : debut d'une sonde (17 B1) */
 
 #define PEER_NONE (-1)
 #define PEER_HOST (-2)
+
+/* check32.occ, tag[1] (mode) et tag[3] */
+#define PASSING 0
+#define BOOTING 1
+#define SPECIAL 1
+
+/* Sonde de check32.occ (lignes 166-179) : longueur 23, code jusqu'a START
+ * (21 octets), puis 2 octets de donnees ($02, thischan). */
+static const unsigned char SONDE[23] = {
+    0x17, 0xB1, 0xD1, 0x24, 0xF2, 0x21, 0xFC, 0x24, 0xF2, 0x21, 0xF8,
+    0xF0, 0x60, 0x5C, 0x2A, 0x2A, 0x2A, 0x4A, 0xFF, 0x21, 0x2F, 0xFF,
+    0x02 };
+#define SONDE_CODE 21
+
+enum { I_SONDE, I_PAQUETS, I_MORT };            /* lien d'un routeur */
+enum { P_ENTETE, P_AVALE, P_ATTEND, P_DONNEES }; /* paquet entrant */
+enum { C_LEN, C_DONNEES, C_TAG, C_CHEMIN };      /* processus COMMAND */
+
+/* Un lien autre que le lien de boot d'un routeur : handle.boot (sonde)
+ * puis boucle des paquets de retour. */
+typedef struct {
+    int mode;
+    int count;                  /* handle.boot : octets recus */
+    unsigned char b[8];         /* handle.boot : buffer[(count+4)\8] */
+    int ph, nh;
+    unsigned char h[2];         /* longueur du paquet entrant */
+    long reste;
+    unsigned char q[QMAX];      /* octets recus pas encore traites */
+    int qh, qt;
+} lien_in;
+
+typedef struct {
+    int nid;
+    unsigned char rid[4];       /* COMMAND ? myid; myid */
+    int parti;                  /* numero recu : PAR lance */
+    int cst, cn, cbloque;       /* processus COMMAND (lien de boot) */
+    unsigned char cb[3];
+    long creste;
+    unsigned char tag[4];       /* 0 scratch, 1 mode, 2 chemin, 3 special */
+    lien_in in[4];
+    int pbloque[4];             /* processus de sonde bloque sur ce lien */
+    int owner;                  /* lien qui tient la sortie vers le boot */
+    int obloque;                /* sortie vers le lien de boot bloquee */
+    int pompe;
+} routeur;
 
 typedef struct {
     int logical;
@@ -25,10 +99,20 @@ typedef struct {
     int peer[4], peerlink[4];   /* noeud voisin et son lien ; PEER_* */
     int sansreg;
     int resets;
+    int gen;                    /* change a chaque changement de programme */
     /* automate de boot */
     int cmd;                    /* -1 repos, 0 poke, 1 peek, n>=2 code */
     int have, need;
     unsigned char buf[256];
+    /* chargeur boot.h : 4 mots de parametres puis CodeSize octets */
+    int ld, ldn;
+    unsigned char ldpar[16];
+    unsigned long ldsize, ldpos;
+    int mt, mc;                 /* le code suit encore type32 / check32 */
+    /* type32 */
+    int tvit;
+    /* check32 */
+    routeur r;
     /* registre 0xC0 / 0x0 : derniere valeur et date d'ecriture */
     unsigned long regv;
     long regt;
@@ -43,12 +127,15 @@ struct fake_mc2 {
     int ulink;                  /* lien racine vers l'entree u */
     long now;                   /* ms virtuelles */
     int c0writes;
+    int prof;                   /* profondeur de l'octet en cours */
     unsigned char rq[MAXRQ];    /* sortie vers l'hote */
     int rqh, rqt;
     char etat[256];
     int nlog;
     struct { int logical, id; } log[MAXLOG];
 };
+
+static int deliver_byte(fake_mc2 *f, int i, int link, unsigned char b);
 
 static void seterr(char *err, int len, const char *m)
 {
@@ -68,6 +155,17 @@ static void idle(node *x)
     x->cmd = -1; x->have = 0; x->need = 0;
 }
 
+/* Fin du programme en cours (reset, arret, nouveau code). */
+static void stop_prog(node *x)
+{
+    idle(x);
+    x->ld = 0; x->ldn = 0;
+    x->tvit = 0;
+    memset(&x->r, 0, sizeof x->r);
+    x->r.owner = -1;
+    x->gen++;
+}
+
 static void do_reset(fake_mc2 *f, int i)
 {
     node *x = &f->n[i];
@@ -77,16 +175,19 @@ static void do_reset(fake_mc2 *f, int i)
         f->nlog++;
     }
     x->resets++;
+    stop_prog(x);
     x->state = FAKE_ATTENTE;
     x->id = -1;
     x->bootlink = -1;
     x->regv = 0;
     x->regt = f->now;
-    idle(x);
 }
 
 /* Ecriture d'un mot dans le registre de reset d'un noeud (modele H3 :
- * 1<<l puis 0 au moins 10 ms plus tard remet a zero le voisin du lien l). */
+ * 1<<l puis 0 au moins 10 ms plus tard remet a zero le voisin du lien l).
+ * Seul l'automate de boot (noeud en attente) y arrive : c'est la seule
+ * facon d'ecrire en memoire par un lien ; un routeur n'execute pas de
+ * poke. La racine ne fait que compter. */
 static void reg_c0(fake_mc2 *f, int i, unsigned long v)
 {
     node *x = &f->n[i];
@@ -116,13 +217,25 @@ static void reg_ss(fake_mc2 *f, unsigned long v)
     x->regt = f->now;
 }
 
-static void out_byte(fake_mc2 *f, int i, int link, unsigned char b)
+/* Un octet sort du noeud i par son lien link. Rend 1 s'il est lu par le
+ * voisin (ou par l'hote), 0 si personne ne le lit. */
+static int out_byte(fake_mc2 *f, int i, int link, unsigned char b)
 {
-    int p = f->n[i].peer[link];
+    int p;
+    if (link < 0 || link > 3) return 0;
+    p = f->n[i].peer[link];
     if (p == PEER_HOST) {
-        if (f->rqt < MAXRQ) f->rq[f->rqt++] = b;
+        if (f->rqt == MAXRQ && f->rqh > 0) {
+            memmove(f->rq, f->rq + f->rqh, (size_t)(f->rqt - f->rqh));
+            f->rqt -= f->rqh;
+            f->rqh = 0;
+        }
+        if (f->rqt == MAXRQ) return 0;
+        f->rq[f->rqt++] = b;
+        return 1;
     }
-    /* vers un noeud voisin : rien avant la tache 3 */
+    if (p < 0) return 0;                /* lien vide ou coupe */
+    return deliver_byte(f, p, f->n[i].peerlink[link], b);
 }
 
 static unsigned long le32(const unsigned char *b)
@@ -151,48 +264,457 @@ static void mem_put(node *x, unsigned long a, unsigned long v)
     }
 }
 
-/* Fin d'un code charge par le lien : seul point qui sort un noeud de
- * l'attente. La tache 3 y reconnaitra les programmes d'ispy. */
-static void code_done(fake_mc2 *f, int i) /* code dans n[i].buf */
+/* ---- type32 ---- */
+
+/* Valeurs du faux : type (codes de checklib.occ), MHz, compteur de
+ * vitesse du lien (256e6 / compteur octets/s). */
+static void stats(const fake_mc2 *f, int i, int *type, int *mhz, int *cpt)
 {
-    f->n[i].state = FAKE_AUTRE;
+    int lg = f->n[i].logical;
+    *type = T800D; *mhz = 25; *cpt = 142;
+    if (i == f->root) { *mhz = 20; *cpt = 147; }
+    else if (lg == 1100 || lg == 1200 || lg == 1300) *type = T_805;
+    else if (lg == 1400) *mhz = 30;
 }
 
-static void deliver_byte(fake_mc2 *f, int i, int link, unsigned char b)
+/* type32.occ : in ? b ; in ? [256]BYTE ; out ! 6(INT16)::stats ; START */
+static int type_byte(fake_mc2 *f, int i, int link, unsigned char b)
+{
+    node *x = &f->n[i];
+    unsigned char s[8];
+    int type, mhz, cpt, bl = x->bootlink, k, g = x->gen;
+    (void)b;
+    if (link != bl || x->tvit >= NVITESSE) return 0;
+    if (++x->tvit < NVITESSE) return 1;
+    stats(f, i, &type, &mhz, &cpt);
+    s[0] = 6; s[1] = 0;
+    s[2] = (unsigned char)(type & 0xFF);
+    s[3] = (unsigned char)((type >> 8) & 0xFF);
+    s[4] = (unsigned char)mhz;
+    s[5] = (unsigned char)bl;
+    s[6] = (unsigned char)(cpt & 0xFF);
+    s[7] = (unsigned char)((cpt >> 8) & 0xFF);
+    for (k = 0; k < 8; k++)
+        if (!out_byte(f, i, bl, s[k]) || x->gen != g) return 1; /* bloque */
+    stop_prog(x);                       /* OPR $1FF : attente de boot */
+    x->state = FAKE_ATTENTE;
+    return 1;
+}
+
+/* ---- check32 ---- */
+
+/* tag[] n'est pas initialise par check32.occ (sauf tag[1]) : sa valeur
+ * avant le premier chemin depend de la memoire du transputer. Le faux
+ * prend 0 : NEXT = lien 0. */
+static void routeur_init(node *x)
+{
+    memset(&x->r, 0, sizeof x->r);
+    x->r.owner = -1;
+    x->r.tag[1] = PASSING;
+    x->id = -1;
+}
+
+/* Sortie vers le lien de boot (processus "outgoing lines"). Rend 0 si
+ * bloquee ou si le noeud a change de programme pendant l'envoi. */
+static int ret_out(fake_mc2 *f, int i, unsigned char b)
+{
+    node *x = &f->n[i];
+    int g = x->gen, ok;
+    if (x->r.obloque) return 0;
+    ok = out_byte(f, i, x->bootlink, b);
+    if (x->gen != g) return 0;
+    if (!ok) x->r.obloque = 1;
+    return ok;
+}
+
+/* Sortie vers NEXT = OUTPUT[tag[2]] (processus COMMAND). */
+static int cmd_out(fake_mc2 *f, int i, unsigned char b)
+{
+    node *x = &f->n[i];
+    int g = x->gen, ok;
+    if (x->r.cbloque) return 0;
+    ok = out_byte(f, i, x->r.tag[2], b);
+    if (x->gen != g) return 0;
+    if (!ok) x->r.cbloque = 1;
+    return ok;
+}
+
+/* link.reply ! qTXXX puis BOOT ! myid; (BYTE thischan) */
+static void reponse_id(fake_mc2 *f, int i, int L)
+{
+    node *x = &f->n[i];
+    unsigned char s[3];
+    int k, g = x->gen;
+    if (x->r.pbloque[L]) {              /* link.reply ! ne passe jamais */
+        x->r.in[L].mode = I_MORT;
+        return;
+    }
+    s[0] = (unsigned char)(x->id & 0xFF);
+    s[1] = (unsigned char)((x->id >> 8) & 0xFF);
+    s[2] = (unsigned char)L;
+    for (k = 0; k < 3; k++) {
+        int ok = out_byte(f, i, L, s[k]);
+        if (x->gen != g) return;
+        if (!ok) { x->r.pbloque[L] = 1; return; }
+    }
+}
+
+/* Paquets de retour des 3 liens vers le lien de boot. Un lien qui attend
+ * la sortie (tenue par un autre lien) garde ses octets dans sa file. */
+static void pompe(fake_mc2 *f, int i)
+{
+    node *x = &f->n[i];
+    routeur *r = &x->r;
+    int g = x->gen, bl = x->bootlink, progres, k;
+    if (r->pompe) return;
+    r->pompe = 1;
+    do {
+        progres = 0;
+        for (k = 1; k < 4 && x->gen == g; k++) {
+            int L = (bl + k) % 4;
+            lien_in *e = &r->in[L];
+            while (x->gen == g && e->mode == I_PAQUETS) {
+                unsigned char b;
+                if (e->ph == P_ATTEND) {
+                    unsigned len = e->h[0] | ((unsigned)e->h[1] << 8);
+                    if (r->owner >= 0 && r->owner != L) break;
+                    progres = 1;
+                    r->owner = L;
+                    e->reste = (long)len;
+                    e->ph = len > 0 ? P_DONNEES : P_ENTETE;
+                    if (len == 0) r->owner = -1;
+                    if (!ret_out(f, i, e->h[0]) || !ret_out(f, i, e->h[1]))
+                        if (x->gen != g) break;
+                    continue;
+                }
+                if (e->qh == e->qt) break;
+                b = e->q[e->qh++];
+                if (e->qh == e->qt) e->qh = e->qt = 0;
+                progres = 1;
+                switch (e->ph) {
+                case P_ENTETE:
+                    e->h[e->nh++] = b;
+                    if (e->nh == 2) {
+                        e->nh = 0;
+                        if ((e->h[0] | ((unsigned)e->h[1] << 8)) == SPECIAL_LEN1) {
+                            e->ph = P_AVALE;
+                            e->reste = 22;
+                        } else e->ph = P_ATTEND;
+                    }
+                    break;
+                case P_AVALE:           /* swallow bootstrap */
+                    if (--e->reste == 0) {
+                        e->ph = P_ENTETE;
+                        reponse_id(f, i, L);
+                    }
+                    break;
+                default:                /* P_DONNEES */
+                    if (--e->reste == 0) { e->ph = P_ENTETE; r->owner = -1; }
+                    ret_out(f, i, b);
+                    break;
+                }
+            }
+        }
+    } while (progres && x->gen == g);
+    if (x->gen == g) r->pompe = 0;
+}
+
+/* Octet sur un lien autre que le lien de boot d'un routeur demarre. */
+static int in_byte(fake_mc2 *f, int i, int L, unsigned char b)
+{
+    lien_in *e = &f->n[i].r.in[L];
+    if (e->mode == I_SONDE) {
+        e->b[(e->count + 4) % 8] = b;
+        e->count++;
+        return 1;
+    }
+    if (e->mode != I_PAQUETS) return 0;
+    if (e->qt == QMAX) {
+        if (e->qh == 0) return 0;
+        memmove(e->q, e->q + e->qh, (size_t)(e->qt - e->qh));
+        e->qt -= e->qh;
+        e->qh = 0;
+    }
+    e->q[e->qt++] = b;
+    pompe(f, i);
+    return 1;
+}
+
+/* Fin de handle.boot sur le lien L : resultat selon le nombre d'octets
+ * recus pendant LINK.TIMEOUT (check32.occ, lignes 241-282). */
+static void resultat_sonde(fake_mc2 *f, int i, int L)
+{
+    static const unsigned char q[5] = { qTXXX, qC4, qT16, qTXXX, qT32 };
+    node *x = &f->n[i];
+    lien_in *e = &x->r.in[L];
+    unsigned char *bf = e->b, p[5];
+    int c = e->count, n, k, g = x->gen;
+    e->mode = I_PAQUETS;
+    e->ph = P_ENTETE;
+    e->nh = 0;
+    if (c == 3) {                       /* routeur deja demarre */
+        bf[3] = qTXXX;
+        bf[7] = (unsigned char)L;
+        memcpy(p, bf + 3, 5);
+        n = 5;
+    } else if (c == 24) {               /* moi-meme */
+        bf[2] = qTXXX;
+        bf[4] = (unsigned char)L;
+        memcpy(p, bf + 2, 3);
+        n = 3;
+    } else if (c == 1) {                /* WHILE TRUE SKIP : plus rien */
+        e->mode = I_MORT;
+        return;
+    } else {
+        if (bf[4] != 0xAA || bf[5] != 0xAA) c = 0;
+        if (c > 4) {                    /* indice hors de [5]BYTE : STOP */
+            e->mode = I_MORT;
+            return;
+        }
+        p[0] = q[c];
+        p[1] = (unsigned char)L;
+        n = 2;
+    }
+    if (!ret_out(f, i, (unsigned char)n) || !ret_out(f, i, 0)) return;
+    for (k = 0; k < n && x->gen == g; k++)
+        if (!ret_out(f, i, p[k])) return;
+}
+
+/* Numero recu : PAR des 3 liens (sonde puis paquets) et de COMMAND. */
+static void routeur_demarre(fake_mc2 *f, int i)
+{
+    node *x = &f->n[i];
+    int g = x->gen, bl = x->bootlink, k, j;
+    x->r.parti = 1;
+    for (k = 1; k < 4; k++) {
+        lien_in *e = &x->r.in[(bl + k) % 4];
+        memset(e, 0, sizeof *e);
+        e->mode = I_SONDE;
+    }
+    for (k = 1; k < 4; k++) {           /* BOOT ! bootstring; thischan */
+        int L = (bl + k) % 4;
+        for (j = 0; j < 24; j++) {
+            int ok = out_byte(f, i, L, j < 23 ? SONDE[j] : (unsigned char)L);
+            if (x->gen != g) return;
+            if (!ok) { x->r.pbloque[L] = 1; break; }
+        }
+    }
+    f->now += LINK_TIMEOUT_MS;
+    for (k = 1; k < 4; k++) {
+        if (x->gen != g) return;
+        resultat_sonde(f, i, (bl + k) % 4);
+    }
+    if (x->gen == g) pompe(f, i);
+}
+
+/* Arret : RESETCH des 3 autres liens puis OPR #1FF. Le noeud attend un
+ * boot sur n'importe quel lien ; on garde son lien de boot. */
+static void arret(fake_mc2 *f, int i)
+{
+    node *x = &f->n[i];
+    (void)f;
+    stop_prog(x);
+    x->state = FAKE_ATTENTE;
+    x->id = -1;
+}
+
+static long s16(const unsigned char *b)
+{
+    long v = (long)b[0] | ((long)b[1] << 8);
+    return v >= 0x8000L ? v - 0x10000L : v;
+}
+
+/* Processus "stuff from root" de check32.occ : octet du lien de boot. */
+static int cmd_byte(fake_mc2 *f, int i, unsigned char b)
+{
+    node *x = &f->n[i];
+    routeur *r = &x->r;
+    long v;
+    int k;
+    if (r->cbloque) return 0;
+    switch (r->cst) {
+    case C_LEN:
+        r->cb[r->cn++] = b;
+        if (r->cn < 2) return 1;
+        r->cn = 0;
+        v = s16(r->cb);
+        if (v == -1) { r->cst = C_TAG; return 1; }  /* ESCAPE */
+        /* pass.packet(COMMAND, NEXT, length, tag[1]) */
+        if (v > 0) { r->cst = C_DONNEES; r->creste = v; }
+        if (r->tag[1] == PASSING)
+            if (cmd_out(f, i, r->cb[0])) cmd_out(f, i, r->cb[1]);
+        return 1;
+    case C_DONNEES:
+        if (--r->creste == 0) r->cst = C_LEN;
+        cmd_out(f, i, b);
+        return 1;
+    case C_TAG:
+        r->tag[0] = b;
+        r->cst = C_LEN;
+        if (b == TAG_SETPATH) { r->cst = C_CHEMIN; r->cn = 0; return 1; }
+        if (r->tag[3] != SPECIAL) {     /* NEXT ! ESCAPE; tag[0] */
+            if (cmd_out(f, i, 0xFF) && cmd_out(f, i, 0xFF)) cmd_out(f, i, b);
+            return 1;
+        }
+        if (b == TAG_BOOT) { r->tag[1] = BOOTING; return 1; }
+        if (b == TAG_LSPEED) {          /* NEXT ! [257]BYTE */
+            for (k = 0; k < NVITESSE; k++)
+                if (!cmd_out(f, i, 0)) break;
+            return 1;
+        }
+        r->cbloque = 1;                 /* IF sans branche vraie : STOP */
+        return 1;
+    default:                            /* C_CHEMIN : len; tag[2] */
+        r->cb[r->cn++] = b;
+        if (r->cn < 3) return 1;
+        r->cn = 0;
+        r->cst = C_LEN;
+        v = s16(r->cb) - 1;
+        r->tag[2] = r->cb[2];
+        r->tag[1] = PASSING;
+        if (v == 0) {
+            if (r->tag[2] == TAG_HALT) { arret(f, i); return 1; }
+            r->tag[3] = SPECIAL;
+            if (r->tag[2] > 3) r->cbloque = 1;  /* OUTPUT[tag[2]] hors bornes */
+            return 1;
+        }
+        r->tag[3] = 0;
+        if (r->tag[2] > 3) { r->cbloque = 1; return 1; }
+        if (v > 0) { r->cst = C_DONNEES; r->creste = v; }
+        /* NEXT ! ESCAPE; TAG.SETPATH ; pass.packet(..., length, passing) */
+        if (cmd_out(f, i, 0xFF) && cmd_out(f, i, 0xFF)
+            && cmd_out(f, i, TAG_SETPATH) && cmd_out(f, i, (unsigned char)(v & 0xFF)))
+            cmd_out(f, i, (unsigned char)((v >> 8) & 0xFF));
+        return 1;
+    }
+}
+
+static int rout_byte(fake_mc2 *f, int i, int link, unsigned char b)
+{
+    node *x = &f->n[i];
+    routeur *r = &x->r;
+    if (x->bootlink < 0 || x->bootlink > 3) return 0;
+    if (!r->parti) {                    /* COMMAND ? myid; myid */
+        if (link != x->bootlink) return 0;
+        r->rid[r->nid++] = b;
+        if (r->nid == 4) {
+            x->id = r->rid[2] | (r->rid[3] << 8);
+            routeur_demarre(f, i);
+        }
+        return 1;
+    }
+    if (link == x->bootlink) return cmd_byte(f, i, b);
+    return in_byte(f, i, link, b);
+}
+
+/* ---- en attente de boot ---- */
+
+/* Code charge (chargeur boot.h termine) : on reconnait le programme. */
+static void code_charge(node *x)
+{
+    int mt = x->mt, mc = x->mc;
+    stop_prog(x);
+    x->id = -1;
+    if (mt) x->state = FAKE_TYPE;
+    else if (mc) { x->state = FAKE_ROUTEUR; routeur_init(x); }
+    else x->state = FAKE_AUTRE;
+}
+
+/* Chargeur boot.h : WorkSpace, VectorSpace, CodeSize, Offset, puis code,
+ * lus sur le lien de boot. */
+static int load_byte(node *x, int link, unsigned char b)
+{
+    if (link != x->bootlink) return 0;
+    if (x->ld == 1) {
+        x->ldpar[x->ldn++] = b;
+        if (x->ldn < 16) return 1;
+        x->ldsize = le32(x->ldpar + 8);
+        x->ldpos = 0;
+        x->mt = (long)x->ldsize == fake_type32_code.CodeSize;
+        x->mc = (long)x->ldsize == fake_check32_code.CodeSize;
+        x->ld = 2;
+        if (x->ldsize == 0) code_charge(x);
+        return 1;
+    }
+    if (x->mt && b != fake_type32_code.Code[x->ldpos]) x->mt = 0;
+    if (x->mc && b != fake_check32_code.Code[x->ldpos]) x->mc = 0;
+    if (++x->ldpos == x->ldsize) code_charge(x);
+    return 1;
+}
+
+/* Fin d'un code de boot par lien (premier octet = longueur). */
+static void code_done(fake_mc2 *f, int i)
+{
+    node *x = &f->n[i];
+    int bl = x->bootlink, g, k;
+    if (x->cmd == 23 && memcmp(x->buf, SONDE + 1, SONDE_CODE) == 0) {
+        /* sonde : LDC #AAAA ; OUTWORD sur le lien de boot ; START */
+        static const unsigned char aa[4] = { 0xAA, 0xAA, 0, 0 };
+        idle(x);
+        g = x->gen;
+        for (k = 0; k < 4 && x->gen == g; k++)
+            if (!out_byte(f, i, bl, aa[k])) break;
+        return;
+    }
+    if (x->cmd == boot[0] && memcmp(x->buf, boot + 1, boot[0]) == 0) {
+        idle(x);
+        x->ld = 1;
+        x->ldn = 0;
+        return;
+    }
+    stop_prog(x);
+    x->state = FAKE_AUTRE;
+    x->id = -1;
+}
+
+static int boot_byte(fake_mc2 *f, int i, int link, unsigned char b)
 {
     node *x = &f->n[i];
     int k;
-    if (x->state != FAKE_ATTENTE) return;       /* tache 3 */
+    if (x->ld) return load_byte(x, link, b);
     if (x->cmd < 0) {
         x->bootlink = link;
         x->cmd = b;
         x->have = 0;
         x->need = b == 0 ? 8 : b == 1 ? 4 : b;
-        return;
+        return 1;
     }
-    if (link != x->bootlink) return;
+    if (link != x->bootlink) return 0;
     x->buf[x->have++] = b;
-    if (x->have < x->need) return;
+    if (x->have < x->need) return 1;
     if (x->cmd == 0) {
         unsigned long a = le32(x->buf), v = le32(x->buf + 4);
+        idle(x);
         if (a == REG_C0) reg_c0(f, i, v);
         else if (a == REG_SS && i == f->root) reg_ss(f, v);
         else mem_put(x, a, v);
     } else if (x->cmd == 1) {
         unsigned long v = mem_get(x, le32(x->buf));
-        for (k = 0; k < 4; k++)
-            out_byte(f, i, x->bootlink, (unsigned char)(v >> (8 * k)));
+        int bl = x->bootlink, g;
+        idle(x);
+        g = x->gen;
+        for (k = 0; k < 4 && x->gen == g; k++)
+            if (!out_byte(f, i, bl, (unsigned char)(v >> (8 * k)))) break;
     } else {
         code_done(f, i);
     }
-    if (x->state == FAKE_ATTENTE) idle(x);
+    return 1;
 }
 
-static void deliver(fake_mc2 *f, int i, int link,
-                    const unsigned char *b, int n)
+/* Rend 1 si l'octet est lu par le noeud i sur son lien link. */
+static int deliver_byte(fake_mc2 *f, int i, int link, unsigned char b)
 {
-    int k;
-    for (k = 0; k < n; k++) deliver_byte(f, i, link, b[k]);
+    int r;
+    if (f->prof >= MAXPROF) return 0;   /* boucle de routeurs perimes */
+    f->prof++;
+    switch (f->n[i].state) {
+    case FAKE_ATTENTE: r = boot_byte(f, i, link, b); break;
+    case FAKE_TYPE:    r = type_byte(f, i, link, b); break;
+    case FAKE_ROUTEUR: r = rout_byte(f, i, link, b); break;
+    default:           r = 0;           /* code inconnu : ne lit rien */
+    }
+    f->prof--;
+    return r;
 }
 
 /* ---- construction ---- */
@@ -219,7 +741,25 @@ static void init_node(node *x, int logical)
     x->id = -1;
     x->bootlink = -1;
     x->cmd = -1;
+    x->r.owner = -1;
     for (l = 0; l < 4; l++) x->peer[l] = PEER_NONE;
+}
+
+/* Routeur relu dans le fichier d'etat : il tourne depuis l'appel
+ * precedent, ses sondes sont faites. */
+static void routeur_etat(node *x, int t1, int t2, int t3, int m)
+{
+    int l;
+    routeur_init(x);
+    x->r.tag[1] = (unsigned char)t1;
+    x->r.tag[2] = (unsigned char)t2;
+    x->r.tag[3] = (unsigned char)t3;
+    for (l = 0; l < 4; l++) {
+        x->r.pbloque[l] = (m >> l) & 1;
+        x->r.in[l].mode = I_PAQUETS;
+    }
+    x->r.cbloque = (m >> 4) & 1;
+    x->r.parti = x->bootlink >= 0 && x->bootlink <= 3;
 }
 
 static void load_state(fake_mc2 *f)
@@ -228,13 +768,21 @@ static void load_state(fake_mc2 *f)
     char line[200];
     if (!fp) return;
     while (fgets(line, sizeof line, fp)) {
-        int lg, st, id, bl, i;
-        if (sscanf(line, "%d %d %d %d", &lg, &st, &id, &bl) != 4) continue;
+        int lg, st, id, bl, t1 = PASSING, t2 = 0, t3 = 0, m = 0, i, k;
+        k = sscanf(line, "%d %d %d %d %d %d %d %d",
+                   &lg, &st, &id, &bl, &t1, &t2, &t3, &m);
+        if (k < 4) continue;
+        if (k < 8) { t1 = PASSING; t2 = 0; t3 = 0; m = 0; }
         i = find(f, lg);
         if (i < 0 || st < FAKE_ATTENTE || st > FAKE_AUTRE) continue;
+        if (bl < -1 || bl > 3) bl = -1;
         f->n[i].state = st;
-        f->n[i].id = id;
         f->n[i].bootlink = bl;
+        if (st == FAKE_ROUTEUR) {
+            routeur_etat(&f->n[i], t1, t2, t3, m);
+            if (id < 0) f->n[i].r.parti = 0;
+        }
+        f->n[i].id = id;
     }
     fclose(fp);
 }
@@ -249,7 +797,7 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
     int nsr[MAXCUT], nnsr = 0;
     dsc_net net;
     route_edge e[DSC_MAXLINK];
-    char m[200];
+    char m[300];
     FILE *fp;
     int i, k;
 
@@ -324,11 +872,27 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
     }
     for (k = 0; k < ncut; k++) {
         i = find(f, cut_p[k]);
-        if (i >= 0 && cut_l[k] >= 0 && cut_l[k] < 4) unlink_pair(f, i, cut_l[k]);
+        if (i < 0)
+            snprintf(m, sizeof m, "coupe=%d:%d : processeur %d inconnu",
+                     cut_p[k], cut_l[k], cut_p[k]);
+        else if (cut_l[k] < 0 || cut_l[k] > 3)
+            snprintf(m, sizeof m, "coupe=%d:%d : lien %d hors de 0..3",
+                     cut_p[k], cut_l[k], cut_l[k]);
+        else { unlink_pair(f, i, cut_l[k]); continue; }
+        seterr(err, errlen, m);
+        free(f);
+        return NULL;
     }
     for (k = 0; k < nnsr; k++) {
         i = find(f, nsr[k]);
-        if (i >= 0) f->n[i].sansreg = 1;
+        if (i < 0) {
+            snprintf(m, sizeof m, "sansreg=%d : processeur %d inconnu",
+                     nsr[k], nsr[k]);
+            seterr(err, errlen, m);
+            free(f);
+            return NULL;
+        }
+        f->n[i].sansreg = 1;
     }
     if (f->etat[0]) load_state(f);
     return f;
@@ -339,11 +903,21 @@ void fake_free(fake_mc2 *f)
     if (!f) return;
     if (f->etat[0]) {
         FILE *fp = fopen(f->etat, "w");
-        int i;
+        int i, l, m;
         if (fp) {
-            for (i = 0; i < f->nn; i++)
-                fprintf(fp, "%d %d %d %d\n", f->n[i].logical, f->n[i].state,
-                        f->n[i].id, f->n[i].bootlink);
+            for (i = 0; i < f->nn; i++) {
+                node *x = &f->n[i];
+                fprintf(fp, "%d %d %d %d", x->logical, x->state, x->id,
+                        x->bootlink);
+                if (x->state == FAKE_ROUTEUR) {
+                    for (m = 0, l = 0; l < 4; l++)
+                        if (x->r.pbloque[l]) m |= 1 << l;
+                    if (x->r.cbloque) m |= 1 << 4;
+                    fprintf(fp, " %d %d %d %d", x->r.tag[1], x->r.tag[2],
+                            x->r.tag[3], m);
+                }
+                fputc('\n', fp);
+            }
             for (i = 0; i < f->nlog; i++)
                 fprintf(fp, "reset %d %d\n", f->log[i].logical, f->log[i].id);
             fprintf(fp, "racinec0 %d\n", f->c0writes);
@@ -357,8 +931,12 @@ void fake_free(fake_mc2 *f)
 
 int fake_host_write(fake_mc2 *f, const unsigned char *b, int n)
 {
-    deliver(f, f->root, 0, b, n);
-    return n;
+    int k;
+    for (k = 0; k < n; k++) {
+        f->prof = 0;
+        if (!deliver_byte(f, f->root, 0, b[k])) break;
+    }
+    return k;
 }
 
 int fake_host_read(fake_mc2 *f, unsigned char *b, int n)
@@ -369,20 +947,26 @@ int fake_host_read(fake_mc2 *f, unsigned char *b, int n)
     return k;
 }
 
-void fake_reset_root(fake_mc2 *f)
-{
-    idle(&f->n[f->root]);
-    f->rqh = f->rqt = 0;
-}
-
-void fake_analyse_root(fake_mc2 *f)
+/* Reset (ou analyse) du C012 : la racine attend un boot. Sa memoire et
+ * son port de sous-systeme ne changent pas. */
+static void racine_attente(fake_mc2 *f)
 {
     node *x = &f->n[f->root];
-    idle(x);
+    stop_prog(x);
     x->state = FAKE_ATTENTE;
     x->id = -1;
     x->bootlink = -1;
     f->rqh = f->rqt = 0;
+}
+
+void fake_reset_root(fake_mc2 *f)
+{
+    racine_attente(f);
+}
+
+void fake_analyse_root(fake_mc2 *f)
+{
+    racine_attente(f);
 }
 
 void fake_wait_ms(fake_mc2 *f, long ms)
@@ -416,8 +1000,11 @@ int fake_root_c0_writes(const fake_mc2 *f)
 int fake_node_write(fake_mc2 *f, int logical, int link,
                     const unsigned char *b, int n)
 {
-    int i = find(f, logical);
+    int i = find(f, logical), k;
     if (i < 0 || link < 0 || link > 3) return -1;
-    deliver(f, i, link, b, n);
+    for (k = 0; k < n; k++) {
+        f->prof = 0;
+        deliver_byte(f, i, link, b[k]);
+    }
     return n;
 }

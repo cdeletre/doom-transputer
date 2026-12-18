@@ -180,22 +180,90 @@ t_pa_jamais_racine() {
 }
 t_pa_jamais_racine
 
-# Le noeud 5 est un routeur perime qui porte le numero 3 (marque 0) : il
-# ne doit pas etre relie au noeud 3 de pspy.
+# Routeurs perimes fabriques a partir de l'etat d'un premier appel /pa
+# (meme numerotation qu'un premier appel) : tous les noeuds en attente,
+# sauf le logique 5 (noeud pspy 8 au premier appel ; ses liens : 0 -> 9:2,
+# 1 -> 16:3, 2 -> 17:0, 3 -> 3:1), routeur perime avec l'id 3 (marque 0).
+# perime BL T2 FICHIER : lien de boot BL, dernier chemin tag[2] = T2.
+perime5() {
+    awk -v bl="$1" -v t2="$2" '$1 == 5 && $2 == 2 { print 5, 2, 3, bl, 0, t2, 0, 0; next }
+         $1 ~ /^[0-9]+$/ { print $1, 0, -1, -1 }' "$T/p1" > "$3"
+}
+# Aucune ligne reset de l'etat ne porte un id de la session courante
+# (marque des routeurs finaux) avec un tpid autre que 255.
+nos_resets() {
+    awk '$2 == 2 && NF >= 8 && $3 >= 256 { s = int($3 / 256) }
+         $1 == "reset" { r[NR] = $3 }
+         END { for (k in r) if (r[k] >= 0 && int(r[k] / 256) == s \
+                                && r[k] % 256 != 255) print r[k] }' "$1"
+}
+
+# Revue n. 2 : le noeud 5 a l'id 3, comme le noeud pspy 3 de la session,
+# mais une autre marque. Son lien de boot est mis a 0 : le noeud pspy 3
+# (son ancien parent) le sonde par son lien 3, qui n'est pas son lien de
+# boot, et le perime repond "3, lien 3". Sans le controle de la marque, ce
+# serait "noeud 3, lien 3" (le lien 3 du noeud 3 est T32 a ce moment) : le
+# noeud 3 serait relie a lui-meme (3:3 et 3:1 dans les lignes /i de ses
+# sondes). Attendu : perime ("..." apres les premieres sondes), remis a
+# zero, puis T32.
 t_pa_perime_meme_numero() {
-    awk '$1 == 5 && $2 == 2 { $3 = 3; print; next }
-         $1 ~ /^[0-9]+$/ { print $1, 0, -1, -1 }' "$T/p1" > "$T/pm"
-    if ! grep -q '^5 2 3 ' "$T/pm"; then
-        ko "t_pa_perime_meme_numero (etat fabrique)"; cat "$T/pm"; return; fi
-    PSPY_FAKE=dsc=$D,etat=$T/pm "$B" -r -pa -x < /dev/null \
+    perime5 0 1 "$T/pm"
+    PSPY_FAKE=dsc=$D,etat=$T/pm "$B" -r -pa -i -x < /dev/null \
         > "$T/pm.out" 2> "$T/pm.err"; rc=$?
     sansl "$T/pm.out" > "$T/pm.sans"
     if [ "$rc" = 0 ] && [ "$(lignes "$T/pm.out")" = 37 ] \
-       && cmp -s "$T/pm.sans" "$T/doom1.tp" && grep -qx 'reset 5 3' "$T/pm"
+       && cmp -s "$T/pm.sans" "$T/doom1.tp" && grep -qx 'reset 5 3' "$T/pm" \
+       && grep -qx '# reset Parsytec : noeud 3 lien 1' "$T/pm.err" \
+       && grep -qx '# lien 1 du noeud 3 : T32' "$T/pm.err" \
+       && grep -q '^#  3 T.*\[ *T32 *\.\.\. *1:2 *T32 \]$' "$T/pm.out" \
+       && ! grep -q '^#  3 T.* 3:[0-3] ' "$T/pm.out"
     then ok t_pa_perime_meme_numero
-    else ko "t_pa_perime_meme_numero (code $rc)"; diff "$T/doom1.tp" "$T/pm.sans"; cat "$T/pm.err"; fi
+    else ko "t_pa_perime_meme_numero (code $rc)"; diff "$T/doom1.tp" "$T/pm.sans"
+         grep '^# \(reset\|lien\|lettre\)' "$T/pm.err" | head -20; fi
 }
 t_pa_perime_meme_numero
+
+# Le meme perime, sonde par son ancien parent sur son lien de boot (3) :
+# il sert de relais vers son lien 1 (tag[2]) et le reseau est retrouve.
+t_pa_perime_relais() {
+    perime5 3 1 "$T/pr"
+    PSPY_FAKE=dsc=$D,etat=$T/pr "$B" -r -pa -x < /dev/null \
+        > "$T/pr.out" 2> "$T/pr.err"; rc=$?
+    sansl "$T/pr.out" > "$T/pr.sans"
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/pr.out")" = 37 ] \
+       && cmp -s "$T/pr.sans" "$T/doom1.tp" && grep -qx 'reset 5 3' "$T/pr"
+    then ok t_pa_perime_relais
+    else ko "t_pa_perime_relais (code $rc)"; diff "$T/doom1.tp" "$T/pr.sans"; cat "$T/pr.err"; fi
+}
+t_pa_perime_relais
+
+# Relais vers un de nos noeuds. Le logique 4 (noeud pspy 3) n'a pas de
+# registre 0xC0 : il ne peut pas remettre a zero son voisin perime, le
+# logique 5 (lien de boot 0, tag[2] = 3 : vers le lien 1 du noeud 3).
+# Le noeud pspy 8 (logique 9) sonde le perime par son lien de boot : le
+# relais lui rend "noeud 3 (bonne marque), lien 1". Le controle de
+# coherence echoue (le noeud 3 a vu un perime sur son lien 1) : le lien 2
+# du noeud 8 n'est ni relie au noeud 3 ni remis a zero (ce peut etre le
+# noeud 3, et on ne remet jamais un de nos noeuds a zero). Le perime est
+# remis a zero par un autre voisin, puis demarre ; aucun de nos noeuds
+# n'est remis a zero et aucun n'est perdu.
+t_pa_relais_notre_noeud() {
+    perime5 0 3 "$T/rn"
+    PSPY_FAKE=dsc=$D,etat=$T/rn,sansreg=4 "$B" -r -pa -i -x < /dev/null \
+        > "$T/rn.out" 2> "$T/rn.err"; rc=$?
+    l8=$(tplignes "$T/rn.out" | awk '$1 == 8 { print $8 }')
+    l3=$(tplignes "$T/rn.out" | awk '$1 == 3 { print $7 }')
+    bad=$(nos_resets "$T/rn")
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/rn.out")" = 37 ] \
+       && [ "$l8" = ... ] && [ "$l3" = ... ] && [ "$(lettre "$T/rn.out" 3)" = i ] \
+       && grep -qx '# lien 1 du noeud 3 : perime' "$T/rn.err" \
+       && ! grep -q '^# reset Parsytec : noeud 8 lien 2$' "$T/rn.err" \
+       && grep -qx 'reset 5 3' "$T/rn" && [ -z "$bad" ]
+    then ok t_pa_relais_notre_noeud
+    else ko "t_pa_relais_notre_noeud (code $rc, lien 2 du 8 '$l8', lien 1 du 3 '$l3', resets : $bad)"
+         tplignes "$T/rn.out"; grep '^# \(reset\|lien\|lettre\|temoin\)' "$T/rn.err" | head -40; fi
+}
+t_pa_relais_notre_noeud
 
 # Lien vraiment vide (coupe) : un seul essai de reset, puis ...
 NV_VIDE=3   # processeur 1 = noeud pspy 3 (releve au premier passage)

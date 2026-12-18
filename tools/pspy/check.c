@@ -599,9 +599,13 @@ void solve(struct tpstats * current, int length, unsigned char *buffer) {
 					for (p = root; (p != NULL) && (p->tpid != id); p = p->next);
 					if (pa_mode && !pa_coherent(p, buffer[3], current, buffer[4])) {
 						/* pspy : un relais (perime sonde sur son lien de
-						 * boot) peut imiter un de nos noeuds : non verifie,
-						 * traite comme perime (remis a zero) */
-						current->linkno[buffer[4]] = PERIME;
+						 * boot) peut imiter un de nos noeuds. Numero inconnu :
+						 * perime, remis a zero. Noeud existant mais liaison
+						 * non verifiee : ni reliee ni remise a zero, car ce
+						 * peut etre vraiment ce noeud (un noeud sans registre
+						 * 0xC0 n'a pas pu remettre a zero son voisin perime,
+						 * et son dernier resultat sur ce lien est PERIME). */
+						current->linkno[buffer[4]] = p == NULL ? PERIME : NONVERIF;
 						current->links[buffer[4]] = NULL;
 						break;
 					}
@@ -689,6 +693,7 @@ static const char *pa_resultat(struct tpstats *p, int l, char *buf)
     case T16: return "T16";
     case TXXX: return "...";
     case PERIME: return "perime";
+    case NONVERIF: return "non verifie";
     }
     return tptostr(p->linkno[l]);
 }

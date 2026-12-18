@@ -38,6 +38,7 @@ void t_dc_absent(void);
 void t_dc_autre_lien(void);
 void t_dc_en_trop(void);
 void t_dc_boot_autre(void);
+void t_delai_pas_55ms(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-28s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -73,6 +74,7 @@ int main(void)
     RUN(t_dc_autre_lien);
     RUN(t_dc_en_trop);
     RUN(t_dc_boot_autre);
+    RUN(t_delai_pas_55ms);
     printf("%d verifications, %d echec(s)\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

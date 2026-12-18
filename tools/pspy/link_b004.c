@@ -5,9 +5,10 @@
  * delais en dixiemes de seconde ; memes codes de retour (linkio.h).
  * ResetLink suit doReset de link_c012_relay (analyse 0, reset 1, reset 0,
  * 100 ms entre chaque).
- * Sous DOS clock() ne change que toutes les 55 ms : toute attente est
- * arrondie par exces, plus un pas d'horloge, pour valoir au moins la duree
- * demandee.
+ * Sous DOS clock() ne change que toutes les 55 ms : delai.c attend d'abord
+ * un changement de clock() puis la duree demandee, donc toute attente vaut
+ * au moins la duree (jusqu'a ~55 ms de plus). Les delais de lecture et
+ * d'ecriture ne partent qu'au premier octet non pret.
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #include <stdio.h>
 #include <time.h>
@@ -15,6 +16,7 @@
 #include "linkio.h"
 #include "cklib.h"
 #include "parsytec.h"
+#include "delai.h"
 #include "port.h"
 
 #define C012_DEFAULT_BASE 0x150
@@ -29,33 +31,22 @@
 static int ActiveLink = NULL_LINK;
 static unsigned c012_base;
 
-/* nombre de pas de clock() qui valent au moins ms millisecondes */
-static long ticks_for(long ms)
+static void delai_depart(delai *d, long ms)
 {
-    return (ms * (long)CLOCKS_PER_SEC + 999L) / 1000L + 1L;
+    delai_init(d, ms, (long)CLOCKS_PER_SEC);
+    (void)delai_fini(d, (long)clock());
 }
 
-typedef struct { clock_t t0; long ticks; } delai;
-
-static void delai_start(delai *d, long ms)
+static int delai_ecoule(delai *d)
 {
-    d->t0 = clock();
-    d->ticks = ticks_for(ms);
-}
-
-/* 1 si le delai est ecoule ; si clock() recule (minuit), on repart de zero */
-static int delai_fini(delai *d)
-{
-    clock_t now = clock();
-    if (now < d->t0) { d->t0 = now; return 0; }
-    return (long)(now - d->t0) >= d->ticks;
+    return delai_fini(d, (long)clock());
 }
 
 void link_wait_ms(long ms)
 {
     delai d;
-    delai_start(&d, ms);
-    while (!delai_fini(&d))
+    delai_depart(&d, ms);
+    while (!delai_ecoule(&d))
         ;
 }
 
@@ -87,17 +78,20 @@ int ReadLink(LINK LinkId, unsigned char *Buffer, unsigned int Count, int Timeout
 {
     int n = 0;
     delai d;
+    int parti = 0;
     if (LinkId != ActiveLink)
         return ER_LINK_BAD;
     if (Count < 1)
         return ER_LINK_CANT;
-    delai_start(&d, 100L * Timeout);
     while (Count) {
         if (port_in(c012_base + C012_ISR_OFFSET) & 1) {
             *Buffer++ = (unsigned char)(port_in(c012_base + C012_IDR_OFFSET) & 0xff);
             Count--;
             n++;
-        } else if (delai_fini(&d))
+        } else if (!parti) {
+            delai_depart(&d, 100L * Timeout);
+            parti = 1;
+        } else if (delai_ecoule(&d))
             return n;
     }
     return n;
@@ -107,17 +101,20 @@ int WriteLink(LINK LinkId, unsigned char *Buffer, unsigned int Count, int Timeou
 {
     int n = 0;
     delai d;
+    int parti = 0;
     if (LinkId != ActiveLink)
         return ER_LINK_BAD;
     if (Count < 1)
         return ER_LINK_CANT;
-    delai_start(&d, 100L * Timeout);
     while (Count) {
         if (port_in(c012_base + C012_OSR_OFFSET) & 1) {
             port_out(c012_base + C012_ODR_OFFSET, *Buffer++);
             Count--;
             n++;
-        } else if (delai_fini(&d))
+        } else if (!parti) {
+            delai_depart(&d, 100L * Timeout);
+            parti = 1;
+        } else if (delai_ecoule(&d))
             return n;
     }
     return n;

@@ -17,14 +17,14 @@ WATCOM  ?= $(HOME)/opt/openwatcom
 DOSDIR  := ../../build/pspy
 WCL     := WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h PATH=$(WATCOM)/binl64:$$PATH wcl
 WCLFLAGS := -q -bt=dos -ml -za99 -w3 -ox -k8192 '-dDEFAULTLINK="\#150"' -I$(NCM)
-DOSLINK := link_b004.c $(NCM)/port_dos.c $(NCM)/dsc.c $(NCM)/route.c
-MTLINK  := link_b004.c $(NCM)/port_dos.c
+DOSLINK := link_b004.c delai.c $(NCM)/port_dos.c $(NCM)/dsc.c $(NCM)/route.c
+MTLINK  := link_b004.c delai.c $(NCM)/port_dos.c
 DOSHDR  := $(HDR) $(NCM)/port.h
 
 .PHONY: all check clean dos
 
 TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c \
-           tests/test_parsytec.c tests/test_lex.c tests/test_dsccmp.c parsytec.c dsccmp.c cklib.c link_fake.c \
+           tests/test_parsytec.c tests/test_lex.c tests/test_dsccmp.c tests/test_delai.c delai.c parsytec.c dsccmp.c cklib.c link_fake.c \
            fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 
 all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy

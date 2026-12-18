@@ -2216,3 +2216,36 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 **Questions encore ouvertes pour Duncan :**
 - une ligne de sortie d'`ispy233` et une d'`ispy323` sur le même réseau (la 2.33 mesure-t-elle la vitesse des liens plus finement, ou l'affiche-t-elle seulement avec plus de décimales ?) ;
 - après l'essai : H1, H2 et H3 tiennent-elles ? Un « chargement rate » est-il apparu juste après des lignes « reset Parsytec » ?
+
+### 18.27 Carte PC Parsytec MEGAFRAME/IBM et idée « C012 en direct sur l'entrée user » (2026-12-18)
+
+**Source :** *MEGAFRAME/IBM Adapter, Technical Documentation* v1.5, Parsytec, septembre 1988 (`~/ref/manuels/par-ibmpc.pdf`, trouvé par Duncan). Scan ; numéros de page du document.
+
+**Ce que dit le document :**
+- C'est la carte PC de Parsytec pour relier un PC à un réseau MEGAFRAME. Elle n'a **pas de transputer** : un C012 parle directement sur le lien (p. 3).
+- Adresse de base par défaut `$0150` (p. 7). Les registres du C012 sont aux **mêmes décalages que sur la B004** : données en entrée `+0`, en sortie `+1`, état en entrée `+2`, état en sortie `+3` (p. 7, 9).
+- « Event port » (p. 7, 10) :
+  - `+$10` en écriture, bit 0 (ROB) : met un reset sur le fil de reset qui accompagne le lien, et remet aussi le C012 à zéro. « A repeated write cycle in the same manner will cancel the link reset » ;
+  - `+$10` en lecture, bit 0 (RIB, actif bas) : un reset arrive du réseau sur le lien ;
+  - `+$12` en écriture, bit 0 : interruption (IRQ2) sur un reset reçu.
+- « Avant de démarrer un transputer relié, le réseau est remis à zéro » par ce fil (p. 3).
+- §6 (p. 10) : « selon le standard MEGAFRAME, chaque lien a un fil de reset bidirectionnel commandé par logiciel ; chaque transputer peut ainsi remettre à zéro ses quatre voisins ». Les brochages (p. 11-12) mettent RESET-IN et RESET-OUT à côté de LINK-IN et LINK-OUT sur chaque prise de lien. La prise 8 broches du lien externe 0 a aussi un câblage « compatible INMOS » (cavalier J2).
+- Le document ne donne pas l'adresse du registre côté transputer (`0xC0`) : il parle de la carte PC, pas des modules.
+
+**Conséquences (déduites) :**
+- Le §6 confirme le principe de H1 et H2 du §18.26 : le reset Parsytec se fait lien par lien, et c'est chaque transputer qui remet ses voisins à zéro. Un reset envoyé par le PC n'atteint donc que le premier processeur. Même avec la carte Parsytec, le reste du réseau est remis à zéro nœud par nœud par logiciel (Helios : `pa_c.d`, `netagent`, §18.22).
+- **Le conseil « retirer le transputer maître de la B004 » rapporté par Duncan** revient à faire de la B004 l'équivalent de cette carte : le C012 seul sur le lien de l'entrée user, et le reset du PC sur le fil de reset de ce même lien. C'est exactement ce que demande la sonnerie : « l'adaptateur de lien doit pouvoir tirer le reset et communiquer sur le même lien en même temps » (manuel NCM p. 134, §18.4). Avec la B004 actuelle, le PC remet à zéro la racine T800 elle-même (Up → transputer, manuel B004 §2.2.4). Le transputer qui devrait répondre aux 15 octets est donc en reset pendant la sonnerie. Cela renforce l'hypothèse du §18.4.
+- **Sur la B004, inutile d'enlever le T800** (manuel B004 §1.7, §2.3) :
+  - le cavalier « Link » (câble à 11 voies, fils jaunes) relie PCLink à Link 0 ;
+  - le cavalier « Reset » (fils noirs) relie PCSystem à Up.
+  Un câble fait maison pourrait relier :
+  - PCLinkOut (b3) et PCLinkIn (b4) à l'entrée Link In / Link Out du convertisseur UniLink ;
+  - PCNotReset (b22) à son entrée /Reset In.
+  NotLink (b6) et NotSystem (b27) doivent alors être tenus à 0 V, sinon la carte ignore le PC (§2.3 : « when these signals are at logic 0, they select the functions … to respond to signals from the PC »). Un essai sans ces deux masses ne marcherait pas, ce qui pourrait expliquer un échec. **À confirmer** avant tout câblage.
+- **ConfigIn n'est pas une entrée user :** c'est l'entrée de configuration du NCM (§18.1). On y parle au NCU, pas aux processeurs. Y brancher le C012 ne peut pas démarrer les nœuds (déduit). Cela explique sans doute l'échec de l'essai ancien de Duncan.
+- **Ce que le montage changerait (déduit, à confirmer par un essai) :**
+  - la sonnerie aurait une vraie chance de marcher (`hconfig`, `pa_c.d`, outils DOS Parsytec écrits pour la carte MEGAFRAME/IBM à `$150`) ;
+  - le premier nœud du MC2 deviendrait la racine d'`ispy`/`pspy`, remise à zéro par le PC ;
+  - `pspy` pourrait alors utiliser aussi le registre de la racine. Aujourd'hui il l'interdit, car la racine est le T800 de la B004.
+- **Ce qu'il ne changerait pas :** les autres nœuds du MC2 ne sont toujours remis à zéro que par leurs voisins. Les vieux routeurs d'`ispy` resteront en place sans `pspy /pa` ou sans Helios.
+- **Écart à vérifier :** sur la B004, `+$10` est un niveau (1 = reset, 0 = relâché ; `b004link.dos`). Sur la carte Parsytec, un « repeated write cycle in the same manner » annule le reset. Si un logiciel Parsytec écrit deux fois 1, la B004 resterait en reset. À vérifier avant d'utiliser un outil DOS Parsytec sur une B004.

@@ -2190,3 +2190,15 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 - Risque connu (déduit, existe déjà avec ispy) : un périmé sondé sur son lien de boot transmet les octets de la sonde sur son ancien chemin ; s'ils atteignent un nœud en attente, l'octet qui suit la sonde peut être pris pour un petit programme.
 
 **Question pour Duncan :** une ligne de sortie d'`ispy233` et une d'`ispy323`, sur le même réseau. Elles diront si la 2.33 mesure la vitesse des liens plus finement, ou si elle l'affiche seulement avec plus de décimales.
+
+**Réalisé le 2026-12-18, en attente d'essai.** `tools/pspy/` contient `pspy.exe` et `mtest.exe` (OpenWatcom, DOS, dans `build/pspy/`), le faux MC2 de test (`make check-pspy`, vert) et un `README.md` pour Duncan. Rien n'a tourné sur le vrai matériel. Décisions prises pendant l'exécution, détail dans la conception :
+- **Programme témoin** de 32 octets écrit pour pspy (le routeur `check32` ne convenait pas : il ne répond pas sur son lien de boot). Son début vient du programme de sonde d'ispy ; que `rev` donne le canal du lien de boot est déduit, à confirmer par l'essai.
+- **Relais.** Un nœud périmé sondé sur son lien de boot transmet la sonde vers son ancien chemin (mesuré sur le faux DOOM3X10). La règle de reset est révisée : tous les liens non-boot sont remis à zéro (T32, T16 et « moi-même » compris), sauf C004, lien à moitié et un de nos nœuds qui passe le contrôle de cohérence.
+- **`NONVERIF`** (`-160`, `checklib.h`) : une réponse avec la bonne marque de session qui échoue au contrôle n'est ni reliée ni remise à zéro. Les liens de ce genre restent `...`, par prudence (réseau mixte INMOS et Parsytec).
+- **Au plus deux séries de resets par nœud** : la seconde, seulement si la première n'a rien prouvé, sur le seul lien du témoin, démarré après la première série.
+- **Chargement raté** en mode `/pa` : message `pspy : chargement rate du noeud N, relancer pspy` et code de sortie 1.
+- **Horloge DOS :** `clock()` avance par pas de 55 ms ; une attente de 10 ms pouvait durer presque rien. Corrigé dans `delai.c`. **Même faiblesse dans `link_c012.c` de ncmcfg** (les attentes de 100 ms peuvent durer environ 55 ms) : noté, **non corrigé**, à traiter à part.
+- **Correction de `lex()`** (mtest) : la vitesse est lue par son suffixe `k` ou `M`, et le jeton est borné à 5 caractères (`1.80M`), sinon `char bootspeed[6]` débordait.
+- La marque de session vient de l'horloge : deux appels à un multiple de 255 s d'écart ont la même marque (rare, relancer). Au plus 254 transputers en `/pa`.
+
+**À renvoyer par Duncan après l'essai** (voir `tools/pspy/README.md`) : `a.txt`, `b.txt`, `m.txt`, la sortie de `/d`, les photos de la trace `/i` (sous DOS, `>` ne redirige pas la sortie d'erreur). Et toujours la question : une ligne d'`ispy233` et une d'`ispy323` sur le même réseau.

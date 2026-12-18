@@ -433,4 +433,17 @@ t_d_lex() {
 }
 t_d_lex
 
+# Executables DOS (OpenWatcom) : construits par la cible dos.
+t_dos_exe() {
+    W=${WATCOM:-$HOME/opt/openwatcom}
+    if [ ! -x "$W/binl64/wcl" ]; then echo "saute : OpenWatcom absent (t_dos_exe)"; return; fi
+    D=$(dirname "$0")/../../../build/pspy
+    ok_=1
+    for e in pspy.exe mtest.exe; do
+        [ -f "$D/$e" ] && grep -q 'Andy Rabagliati' "$D/$e" || ok_=0
+    done
+    if [ "$ok_" = 1 ]; then ok t_dos_exe; else ko "t_dos_exe ($D/pspy.exe, mtest.exe)"; fi
+}
+t_dos_exe
+
 [ "$fails" = 0 ] || { echo "$fails echec(s)"; exit 1; }

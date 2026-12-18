@@ -9,7 +9,19 @@ NCM     := ../ncmcfg
 LINKSRC := link_fake.c fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 HDR     := $(wildcard *.h) $(NCM)/dsc.h $(NCM)/route.h
 
-.PHONY: all check clean
+# OpenWatcom v2 (hors depot) pour pspy.exe et mtest.exe (DOS 16 bits, modele large).
+# -za99 (C99 strict) garde MSDOS defini par -bt=dos (verifie : sans -za99 ou
+# avec -za99 oui, avec -za seul non) : check.c accepte '/' comme marque
+# d'option sous MSDOS (/pa, /r, /d). Lien par defaut : B004 en 0x150.
+WATCOM  ?= $(HOME)/opt/openwatcom
+DOSDIR  := ../../build/pspy
+WCL     := WATCOM=$(WATCOM) INCLUDE=$(WATCOM)/h PATH=$(WATCOM)/binl64:$$PATH wcl
+WCLFLAGS := -q -bt=dos -ml -za99 -w3 -ox -k8192 '-dDEFAULTLINK="\#150"' -I$(NCM)
+DOSLINK := link_b004.c $(NCM)/port_dos.c $(NCM)/dsc.c $(NCM)/route.c
+MTLINK  := link_b004.c $(NCM)/port_dos.c
+DOSHDR  := $(HDR) $(NCM)/port.h
+
+.PHONY: all check clean dos
 
 TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c \
            tests/test_parsytec.c tests/test_lex.c tests/test_dsccmp.c parsytec.c dsccmp.c cklib.c link_fake.c \
@@ -29,7 +41,19 @@ $(OUT)/mtest_sim: mtest.c cklib.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ mtest.c cklib.c $(LINKSRC)
 
-check: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
+$(DOSDIR)/pspy.exe: check.c cklib.c parsytec.c dsccmp.c $(DOSLINK) $(DOSHDR)
+	@mkdir -p $(DOSDIR) $(OUT)/dosobj
+	$(WCL) $(WCLFLAGS) -fe=$@ -fo=$(OUT)/dosobj/ check.c cklib.c parsytec.c dsccmp.c $(DOSLINK)
+	@rm -f *.err
+
+$(DOSDIR)/mtest.exe: mtest.c cklib.c $(MTLINK) $(DOSHDR)
+	@mkdir -p $(DOSDIR) $(OUT)/dosobj
+	$(WCL) $(WCLFLAGS) -fe=$@ -fo=$(OUT)/dosobj/ mtest.c cklib.c $(MTLINK)
+	@rm -f *.err
+
+dos: $(DOSDIR)/pspy.exe $(DOSDIR)/mtest.exe
+
+check: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy $(if $(wildcard $(WATCOM)/binl64/wcl),dos)
 	sh tests/test_pspy.sh $(OUT)/pspy_sim
 	PSPY_SORTIE=$(OUT)/sortie_pspy.txt PSPY_SORTIE_D=$(OUT)/sortie_d.txt ./$(OUT)/test_pspy
 	@echo "check pspy : OK"

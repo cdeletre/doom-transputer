@@ -83,6 +83,40 @@ t_pa_option() {
 }
 t_pa_option
 
+# /j fichier : les lignes de trace de pspy (# session, # reset Parsytec,
+# # lien, # temoin, # lettre) vont dans ce fichier, avec ou sans /i ; la
+# sortie standard ne change pas ; avec /i, la sortie d'erreur garde les
+# memes lignes. Fichier impossible a ouvrir : message, code 1, rien
+# d'explore.
+t_journal() {
+    PSPY_FAKE=dsc=$P "$B" -r -pa -x < /dev/null > "$T/j0.out" 2> "$T/j0.err"
+    PSPY_FAKE=dsc=$P "$B" -r -pa -j "$T/j1.txt" -x < /dev/null \
+        > "$T/j1.out" 2> "$T/j1.err"; rc1=$?
+    PSPY_FAKE=dsc=$P "$B" -r -pa -i -j "$T/j2.txt" -x < /dev/null \
+        > "$T/j2.out" 2> "$T/j2.err"; rc2=$?
+    PSPY_FAKE=dsc=$P,etat=$T/jx "$B" -r -pa -j "$T/absent/j.txt" -x < /dev/null \
+        > "$T/j3.out" 2> "$T/j3.err"; rc3=$?
+    PSPY_FAKE=dsc=$P "$B" -r -j "$T/j4.txt" -x < /dev/null > "$T/j4.out" 2>&1; rc4=$?
+    PSPY_FAKE=dsc=$P "$B" -r -x < /dev/null > "$T/j5.out" 2>&1
+    "$B" -h > "$T/j6.out" 2>&1
+    if [ "$rc1" = 0 ] && cmp -s "$T/j0.out" "$T/j1.out" && [ ! -s "$T/j1.err" ] \
+       && grep -q '^# session Parsytec : [0-9]' "$T/j1.txt" \
+       && grep -q '^# reset Parsytec : noeud [0-9]* lien [0-3]$' "$T/j1.txt" \
+       && grep -q '^# lien [0-3] du noeud [0-9]* : ' "$T/j1.txt" \
+       && grep -q '^# temoin : noeud [0-9]* lien [0-3]$' "$T/j1.txt" \
+       && [ "$(grep -c '^# lettre noeud [0-9]* : [pi-]$' "$T/j1.txt")" = 4 ] \
+       && [ "$rc2" = 0 ] && cmp -s "$T/j2.err" "$T/j2.txt" \
+       && [ "$(grep -v '^# session' "$T/j1.txt" | wc -l)" = "$(grep -v '^# session' "$T/j2.txt" | wc -l)" ] \
+       && [ "$rc3" = 1 ] && grep -qx "pspy : journal $T/absent/j.txt impossible a ouvrir" "$T/j3.err" \
+       && [ ! -s "$T/j3.out" ] && [ ! -e "$T/jx" ] \
+       && [ "$rc4" = 0 ] && cmp -s "$T/j4.out" "$T/j5.out" && [ -f "$T/j4.txt" ] \
+       && grep -q -- '-j <file>' "$T/j6.out"
+    then ok t_journal
+    else ko "t_journal (codes $rc1 $rc2 $rc3 $rc4)"; cat "$T/j1.txt" "$T/j1.err" "$T/j3.out" "$T/j3.err"
+         diff "$T/j2.err" "$T/j2.txt"; fi
+}
+t_journal
+
 # Premier appel : /pa trouve le meme reseau qu'ispy.
 t_pa_premier_identique() {
     PSPY_FAKE=dsc=$D,etat=$T/p1 "$B" -r -pa -x < /dev/null \

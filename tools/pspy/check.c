@@ -105,6 +105,9 @@ void Usage(void)
 	printf(" %cd <file> :  compare le reseau a ce plan .dsc (lignes # a la fin)\n", SWITCHAR);
 	printf(" %cu <n>    :  entree utilisateur 1 a 8 du plan (1 par defaut)\n", SWITCHAR);
 	printf(" %ce        :  garde les liens du .dsc tels quels (comme ncmcfg -x)\n", SWITCHAR);
+	printf(" %cj <file> :  journal : lignes de trace de pspy (# reset ...) dans ce\n", SWITCHAR);
+	printf("              fichier, en plus de la sortie d'erreur avec %ci\n", SWITCHAR);
+	printf(" %cm <file> :  accepte, sans effet (fichier de carte jamais lu)\n", SWITCHAR);   /* pspy */
 	printf(" %cx        :  ignore any network template\n", SWITCHAR);
 #ifdef RISCOS
 	printf("              Without -f or -p, discover without an input template.\n");
@@ -164,6 +167,9 @@ static int pa_mode = FALSE;
 static char *DscFile = NULL;
 static int DscUser = 1;
 static int DscExact = FALSE;
+/* pspy : /j fichier, journal des lignes de trace de pspy */
+static char *JournalFile = NULL;
+static FILE *pa_journal = NULL;
 static dsc_net DscNet;
 static route_edge DscEdges[DSC_MAXLINK];
 static char DscErr[200];        /* message "# dsc : ..." de /d, ou vide */
@@ -201,6 +207,25 @@ static int pa_temoin_lien = -1;     /* lien du temoin en cours de test */
 static int pa_temoin_repondu = FALSE;
 static int info_on = FALSE;         /* /i, pour readprobes() */
 static void pa_rate(struct tpstats *p, int retire);
+
+/* pspy : ligne de trace de pspy, sur la sortie d'erreur avec /i et dans le
+ * journal de /j (sous DOS, COMMAND.COM ne redirige pas la sortie
+ * d'erreur). */
+static void pa_trace(const char *fmt, ...)
+{
+    va_list ap;
+    if (info_on) {
+        va_start(ap, fmt);
+        vfprintf(stderr, fmt, ap);
+        va_end(ap);
+    }
+    if (pa_journal != NULL) {
+        va_start(ap, fmt);
+        vfprintf(pa_journal, fmt, ap);
+        va_end(ap);
+        fflush(pa_journal);
+    }
+}
 
 const char *byte_to_binary(int x) {
     static char b[9];
@@ -758,6 +783,11 @@ static void pa_rate(struct tpstats *p, int retire)
     fflush(stdout);
     fprintf(stderr, "%s : chargement rate du noeud %d, relancer pspy\n",
             PROGRAM_NAME, p->tpid);
+    if (pa_journal != NULL) {
+        fprintf(pa_journal, "%s : chargement rate du noeud %d, relancer pspy\n",
+                PROGRAM_NAME, p->tpid);
+        fflush(pa_journal);
+    }
     exit(1);
 }
 
@@ -768,8 +798,8 @@ static void pa_serie(struct tpstats *p, unsigned mask, int temoin)
 {
     int l;
     for (l = 0; l < 4; l++)
-        if ((mask & (1U << l)) && info_on)
-            fprintf(stderr, "# reset Parsytec : noeud %d lien %d\n", p->tpid, l);
+        if (mask & (1U << l))
+            pa_trace("# reset Parsytec : noeud %d lien %d\n", p->tpid, l);
     if (pa_reset_links(TheLink, p, mask) != 0)
         pa_rate(p, FALSE);
     if (!loadrouter(p))
@@ -824,9 +854,8 @@ static void pa_noeud(struct tpstats *p)
         for (l = 0; l < 4; l++) {
             int apres = p->links[l] == NULL ? p->linkno[l] : TXXX;
             if (!(mask & (1U << l))) continue;
-            if (info_on)
-                fprintf(stderr, "# lien %d du noeud %d : %s\n", l, p->tpid,
-                        pa_resultat(p, l, tmp));
+            pa_trace("# lien %d du noeud %d : %s\n", l, p->tpid,
+                     pa_resultat(p, l, tmp));
             if ((apres == T32 || apres == T16)
                 && avant[l] != T32 && avant[l] != T16)
                 lettre = 'p';       /* muet, perime ou relais devenu T32 */
@@ -842,14 +871,12 @@ static void pa_noeud(struct tpstats *p)
             if (l != p->bootlink && p->links[l] == NULL && p->linkno[l] == T32)
                 temoin = l;
         if (temoin >= 0) {
-            if (info_on)
-                fprintf(stderr, "# temoin : noeud %d lien %d\n", p->tpid, temoin);
+            pa_trace("# temoin : noeud %d lien %d\n", p->tpid, temoin);
             if (pa_temoin_boot(TheLink, p, temoin, pa_session) != 0)
                 pa_rate(p, FALSE);
             pa_serie(p, 1U << temoin, temoin);
-            if (info_on)
-                fprintf(stderr, "# lien %d du noeud %d : %s\n", temoin, p->tpid,
-                        pa_temoin_repondu ? "temoin" : pa_resultat(p, temoin, tmp));
+            pa_trace("# lien %d du noeud %d : %s\n", temoin, p->tpid,
+                     pa_temoin_repondu ? "temoin" : pa_resultat(p, temoin, tmp));
             if (pa_temoin_repondu)
                 lettre = 'i';       /* le temoin tourne encore */
             else if (p->links[temoin] == NULL
@@ -857,8 +884,7 @@ static void pa_noeud(struct tpstats *p)
                 lettre = 'p';       /* le temoin a ete remis a zero */
         }
     }
-    if (info_on)
-        fprintf(stderr, "# lettre noeud %d : %c\n", p->tpid, lettre);
+    pa_trace("# lettre noeud %d : %c\n", p->tpid, lettre);
     sprintf(p->info, " %c", lettre);
 }
 
@@ -1270,6 +1296,15 @@ void getparams(int argc, char *argv[],
 		    Usage();
 		DscExact = TRUE;
 		break;
+	    case 'j':
+	    case 'J':
+		/* pspy : /j fichier, journal de trace */
+		if (c[1] != '\0')
+		    Usage();
+		if (argc-- == 1)
+		    AbortExit(PROGRAM_NAME, "nom de fichier manquant apres l'option J");
+		JournalFile = *++argv;
+		break;
 	    case 'x':
 	    case 'X':
 		*kong = FALSE;
@@ -1662,10 +1697,18 @@ int main(int argc, char *argv[]) {
         AbortExit(PROGRAM_NAME, "-cs requires rediscovery; it cannot be combined with -n");
     if (TemplateFile != NULL && TemplateStdin)
         AbortExit(PROGRAM_NAME, "use either -f or -p for the network template");
+    if (JournalFile != NULL) {  /* pspy : /j, avant toute exploration */
+        pa_journal = fopen(JournalFile, "w");
+        if (pa_journal == NULL) {
+            fprintf(stderr, "%s : journal %s impossible a ouvrir\n",
+                    PROGRAM_NAME, JournalFile);
+            return 1;
+        }
+    }
+    info_on = information;
     if (pa_mode) {      /* pspy : marque de session */
         pa_session = pa_session_new();
-        if (information)
-            fprintf(stderr, "# session Parsytec : %d\n", pa_session);
+        pa_trace("# session Parsytec : %d\n", pa_session);
     }
     if (DscFile != NULL)        /* pspy : plan de /d, avant l'exploration */
         DscOk = dsc_charge();

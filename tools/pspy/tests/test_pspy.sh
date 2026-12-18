@@ -356,4 +356,81 @@ t_lex_sortie_pspy() {
 }
 t_lex_sortie_pspy
 
+# ---- Comparaison avec un .dsc (/d, /u, /e) ----
+# 38 PROCESSOR dont 2 hotes = 36 processeurs ; 71 LINK dont 2 vers un hote
+# = 69 liaisons + l'arete USER1 = 70.
+t_d_doom() {
+    PSPY_FAKE=dsc=$D,etat=$T/d1 "$B" -r -d $D -x < /dev/null \
+        > "$T/d1.out" 2> "$T/d1.err"; rc=$?
+    if [ "$rc" = 0 ] \
+       && grep -qx '# dsc : 36/36 processeurs, 70/70 liaisons conformes' "$T/d1.out" \
+       && grep -q '^# dsc non verifie : entree utilisateur 2' "$T/d1.out" \
+       && [ "$(lignes "$T/d1.out")" = 37 ] \
+       && [ "$(tail -1 "$T/d1.out" | cut -c1-5)" = '# dsc' ] \
+       && ! grep -q '^# dsc \(manque\|en trop\|autre\|absent\)' "$T/d1.out"
+    then ok t_d_doom
+    else ko "t_d_doom (code $rc)"; tail -8 "$T/d1.out"; cat "$T/d1.err"; fi
+}
+t_d_doom
+
+# avec /pa, les lettres ne genent pas la comparaison
+t_d_doom_pa() {
+    PSPY_FAKE=dsc=$D,etat=$T/d1p "$B" -r -pa -d $D -x < /dev/null \
+        > "$T/d1p.out" 2> "$T/d1p.err"; rc=$?
+    if [ "$rc" = 0 ] \
+       && grep -qx '# dsc : 36/36 processeurs, 70/70 liaisons conformes' "$T/d1p.out"
+    then ok t_d_doom_pa
+    else ko "t_d_doom_pa (code $rc)"; tail -8 "$T/d1p.out"; cat "$T/d1p.err"; fi
+}
+t_d_doom_pa
+
+# /e : liens du fichier gardes tels quels (pas de renumerotation)
+t_d_exact() {
+    PSPY_FAKE=dsc=$P "$B" -r -d $P -e -x < /dev/null > "$T/de.out" 2> "$T/de.err"; rc=$?
+    if [ "$rc" = 0 ] \
+       && grep -qx '# dsc : 4/4 processeurs, 6/6 liaisons conformes' "$T/de.out"
+    then ok t_d_exact
+    else ko "t_d_exact (code $rc)"; cat "$T/de.out" "$T/de.err"; fi
+}
+t_d_exact
+
+# liaison physique 3 du processeur 17 coupee dans le faux MC2
+t_d_coupe() {
+    PSPY_FAKE=dsc=$D,coupe=17:3,etat=$T/d2 "$B" -r -d $D -x < /dev/null \
+        > "$T/d2.out" 2> "$T/d2.err"; rc=$?
+    if [ "$rc" = 1 ] && grep -q '^# dsc manque : .*17 L3' "$T/d2.out"
+    then ok t_d_coupe
+    else ko "t_d_coupe (code $rc)"; tail -8 "$T/d2.out"; cat "$T/d2.err"; fi
+}
+t_d_coupe
+
+# Entree utilisateur absente du fichier (hote2.dsc n'a que 10002, /u 1 par
+# defaut), puis fichier illisible : message, code 1, exploration affichee.
+t_d_entree_absente() {
+    PSPY_FAKE=dsc=$P "$B" -r -d tests/data/hote2.dsc -x < /dev/null \
+        > "$T/da.out" 2> "$T/da.err"; rc=$?
+    PSPY_FAKE=dsc=$P "$B" -r -d tests/data/inexistant.dsc -x < /dev/null \
+        > "$T/db.out" 2> "$T/db.err"; rc2=$?
+    PSPY_FAKE=dsc=$P "$B" -r -d tests/data/hote2.dsc -u 2 -x < /dev/null \
+        > "$T/dc.out" 2> "$T/dc.err"; rc3=$?
+    if [ "$rc" = 1 ] && grep -q '^# dsc : entree utilisateur 1 absente' "$T/da.out" \
+       && [ "$(lignes "$T/da.out")" = 5 ] \
+       && [ "$rc2" = 1 ] && grep -q '^# dsc : ' "$T/db.out" \
+       && [ "$(lignes "$T/db.out")" = 5 ] \
+       && [ "$rc3" = 0 ] && ! grep -q 'absente' "$T/dc.out"
+    then ok t_d_entree_absente
+    else ko "t_d_entree_absente (codes $rc $rc2 $rc3)"; cat "$T/da.out" "$T/db.out" "$T/dc.out"; fi
+}
+t_d_entree_absente
+
+# La sortie de t_d_doom relue par lex() (test C t_d_lex, 37 transputers).
+t_d_lex() {
+    S=$(dirname "$B")/sortie_d.txt
+    cp "$T/d1.out" "$S"
+    if [ "$(lignes "$S")" = 37 ] && grep -q '^# dsc : 36/36' "$S"
+    then ok t_d_lex
+    else ko t_d_lex; fi
+}
+t_d_lex
+
 [ "$fails" = 0 ] || { echo "$fails echec(s)"; exit 1; }

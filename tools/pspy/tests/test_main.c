@@ -31,6 +31,13 @@ void t_pa_must_reset(void);
 void t_pa_reset_racine(void);
 void t_lex_sortie_pspy(void);
 void t_speedstr(void);
+void t_d_lex(void);
+void t_dc_conforme(void);
+void t_dc_manque(void);
+void t_dc_absent(void);
+void t_dc_autre_lien(void);
+void t_dc_en_trop(void);
+void t_dc_boot_autre(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-28s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -59,6 +66,13 @@ int main(void)
     RUN(t_pa_reset_racine);
     RUN(t_lex_sortie_pspy);
     RUN(t_speedstr);
+    RUN(t_d_lex);
+    RUN(t_dc_conforme);
+    RUN(t_dc_manque);
+    RUN(t_dc_absent);
+    RUN(t_dc_autre_lien);
+    RUN(t_dc_en_trop);
+    RUN(t_dc_boot_autre);
     printf("%d verifications, %d echec(s)\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

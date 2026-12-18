@@ -55,3 +55,23 @@ void t_speedstr(void)
         CHECK(strcmp(b, e[i]) == 0);
     }
 }
+
+/* Sortie de pspy /d (lignes "# dsc ..." a la fin) relue par lex() ;
+ * fichier prepare par test_pspy.sh (variable PSPY_SORTIE_D). */
+void t_d_lex(void)
+{
+    const char *nom = getenv("PSPY_SORTIE_D");
+    FILE *f;
+    struct tpstats *root = NULL;
+    char pipe[256], link[256], banner[256];
+    int n;
+
+    CHECK(nom != NULL);
+    if (nom == NULL) return;
+    f = fopen(nom, "r");
+    CHECK(f != NULL);
+    if (f == NULL) return;
+    n = lexquiet(f, &root, pipe, link, banner);
+    fclose(f);
+    CHECK(n == 37);
+}

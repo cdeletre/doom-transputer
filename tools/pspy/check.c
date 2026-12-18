@@ -66,6 +66,7 @@ char *PROGRAM_NAME = "pspy";
 #include "checklib.h"
 #include "cklib.h"
 #include "parsytec.h"           /* pspy : mode Parsytec /pa */
+#include "dsccmp.h"             /* pspy : comparaison au .dsc (/d) */
 
 #include "type16.h"
 #include "type32.h"
@@ -101,6 +102,9 @@ void Usage(void)
 	printf(" %cp        :  read the network template from stdin\n", SWITCHAR);
 	printf(" %cpa       :  mode Parsytec : reset des noeuds du MC2 par leur\n", SWITCHAR);
 	printf("              registre 0xC0, lettre p/i/- en fin de ligne\n");
+	printf(" %cd <file> :  compare le reseau a ce plan .dsc (lignes # a la fin)\n", SWITCHAR);
+	printf(" %cu <n>    :  entree utilisateur 1 a 8 du plan (1 par defaut)\n", SWITCHAR);
+	printf(" %ce        :  garde les liens du .dsc tels quels (comme ncmcfg -x)\n", SWITCHAR);
 	printf(" %cx        :  ignore any network template\n", SWITCHAR);
 #ifdef RISCOS
 	printf("              Without -f or -p, discover without an input template.\n");
@@ -156,6 +160,41 @@ static const char *TemplateFile = NULL;
 static int TemplateStdin = FALSE;
 /* pspy : mode Parsytec /pa */
 static int pa_mode = FALSE;
+/* pspy : /d fichier.dsc, /u n, /e */
+static char *DscFile = NULL;
+static int DscUser = 1;
+static int DscExact = FALSE;
+static dsc_net DscNet;
+static route_edge DscEdges[DSC_MAXLINK];
+static char DscErr[200];        /* message "# dsc : ..." de /d, ou vide */
+
+/* pspy : lit le plan de /d et calcule ses liens physiques, avant
+ * l'exploration. Une erreur est gardee dans DscErr. Rend TRUE si le plan
+ * est utilisable. */
+static int dsc_charge(void)
+{
+    FILE *f = fopen(DscFile, "r");
+    char err[160];
+    int r;
+    if (f == NULL) {
+        sprintf(DscErr, "impossible d'ouvrir %.150s", DscFile);
+        return FALSE;
+    }
+    r = dsc_read(f, &DscNet, err, sizeof err);
+    fclose(f);
+    if (r != 0) {
+        if (r > 0)
+            sprintf(DscErr, "%.100s ligne %d : %.70s", DscFile, r, err);
+        else
+            sprintf(DscErr, "%.100s : %.90s", DscFile, err);
+        return FALSE;
+    }
+    if (route_assign(&DscNet, DscExact, DscEdges, err, sizeof err) != 0) {
+        sprintf(DscErr, "%.150s", err);
+        return FALSE;
+    }
+    return TRUE;
+}
 static int pa_session = 0;          /* marque de session, 1..255 */
 static int pa_explorations = 0;
 static int pa_temoin_lien = -1;     /* lien du temoin en cours de test */
@@ -1205,6 +1244,32 @@ void getparams(int argc, char *argv[],
 		else
 		    Usage();
 		break;
+	    case 'd':
+	    case 'D':
+		/* pspy : /d fichier.dsc */
+		if (c[1] != '\0')
+		    Usage();
+		if (argc-- == 1)
+		    AbortExit(PROGRAM_NAME, "fichier .dsc manquant apres l'option D");
+		DscFile = *++argv;
+		break;
+	    case 'u':
+	    case 'U':
+		/* pspy : /u n, entree utilisateur du .dsc */
+		if (c[1] != '\0')
+		    Usage();
+		if (argc-- == 1)
+		    AbortExit(PROGRAM_NAME, "numero manquant apres l'option U");
+		DscUser = atoi(*++argv);
+		if (DscUser < 1 || DscUser > 8)
+		    AbortExit(PROGRAM_NAME, "option U : entree utilisateur de 1 a 8");
+		break;
+	    case 'e':
+	    case 'E':
+		if (c[1] != '\0')
+		    Usage();
+		DscExact = TRUE;
+		break;
 	    case 'x':
 	    case 'X':
 		*kong = FALSE;
@@ -1585,6 +1650,7 @@ int main(int argc, char *argv[]) {
     int             same = 0, subsys = FALSE, information = FALSE;
     int             c4reset = FALSE, c4set = FALSE, mapfile = FALSE;
     int do_reset = TRUE;
+    int DscOk = FALSE, dsc_rc = 0;
 
     FileName[0] = '\0';
     LinkName[0] = '\0';
@@ -1601,6 +1667,8 @@ int main(int argc, char *argv[]) {
         if (information)
             fprintf(stderr, "# session Parsytec : %d\n", pa_session);
     }
+    if (DscFile != NULL)        /* pspy : plan de /d, avant l'exploration */
+        DscOk = dsc_charge();
     if (kong) {
         FILE *input = template_input();
         if (input != NULL) {
@@ -1738,6 +1806,17 @@ int main(int argc, char *argv[]) {
 	}
     writeresults(root, LinkName, c4read, kong);
     CloseLink(TheLink);
+    if (DscFile != NULL) {      /* pspy : rapport "# dsc" en fin de sortie */
+        if (DscOk)
+            dsc_rc = dsccmp(root, &DscNet, DscEdges, DscUser, stdout);
+        else {
+            printf("# dsc : %s\n", DscErr);
+            dsc_rc = -1;
+        }
+        fflush(stdout);
+        if (dsc_rc != 0)
+            return 1;
+    }
     
     /*{{{  display result info and return() */
     switch (same) {

@@ -537,6 +537,9 @@ int		writeup(struct tpstats * p, int c4read, int comment)
 			case C4:
 			    printf("   C004");
 			    break;
+			case PERIME:	/* pspy : routeur perime, affiche comme TXXX */
+			    printf("    ...");
+			    break;
 			default:
 			    if (p->links[i] == NULL)
 				printf("    ...");

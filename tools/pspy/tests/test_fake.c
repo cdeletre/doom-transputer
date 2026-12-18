@@ -207,3 +207,65 @@ void t_fake_etat_persiste(void)
     CHECK(fake_reset_count(f, 1) == 0);
     fake_free(f);
 }
+
+/* Programme temoin de pspy (spec, "Programme temoin") : lit 24 octets
+ * sur son lien de boot, repond FF, session, 00, puis attend un boot. */
+static const unsigned char TEMOIN_5A[33] = {
+    0x20, 0x21, 0xB0, 0xD1, 0x24, 0xF2, 0x21, 0xF8, 0x24, 0xF2, 0x21,
+    0xFC, 0xF0, 0xD2, 0x14, 0x72, 0x21, 0x48, 0xF7, 0x25, 0x2A, 0x2F,
+    0x4F, 0xDA, 0x1A, 0x72, 0x60, 0x5C, 0x43, 0xFB, 0x21, 0x2F, 0xFF };
+
+void t_fake_temoin(void)
+{
+    unsigned char c[33], sonde[24], r[8];
+    fake_mc2 *f;
+    int k;
+    for (k = 0; k < 24; k++) sonde[k] = (unsigned char)(0x40 + k);
+    /* la racine recoit le temoin de l'hote (lien 0) */
+    f = fake_new(PETIT, NULL, 0);
+    CHECK(f != NULL);
+    if (!f) return;
+    CHECK(fake_host_write(f, TEMOIN_5A, 33) == 33);
+    CHECK(fake_state(f, FAKE_RACINE) == FAKE_TEMOIN);
+    CHECK(fake_id(f, FAKE_RACINE) == 0x5AFF);
+    CHECK(fake_host_write(f, sonde, 23) == 23);
+    CHECK(fake_host_read(f, r, 8) == 0);
+    CHECK(fake_state(f, FAKE_RACINE) == FAKE_TEMOIN);
+    CHECK(fake_host_write(f, sonde + 23, 1) == 1);
+    CHECK(fake_host_read(f, r, 8) == 3);
+    CHECK(r[0] == 0xFF && r[1] == 0x5A && r[2] == 0x00);
+    CHECK(fake_state(f, FAKE_RACINE) == FAKE_ATTENTE);
+    CHECK(fake_id(f, FAKE_RACINE) == -1);
+    /* autre session (octets 19-20) : toujours le temoin */
+    memcpy(c, TEMOIN_5A, 33);
+    c[19] = 0x20; c[20] = 0x21;
+    CHECK(fake_host_write(f, c, 33) == 33);
+    CHECK(fake_state(f, FAKE_RACINE) == FAKE_TEMOIN);
+    CHECK(fake_id(f, FAKE_RACINE) == 0x01FF);
+    fake_host_write(f, sonde, 24);
+    CHECK(fake_host_read(f, r, 8) == 3);
+    CHECK(r[0] == 0xFF && r[1] == 0x01 && r[2] == 0x00);
+    /* un autre octet change : code inconnu */
+    memcpy(c, TEMOIN_5A, 33);
+    c[24] ^= 1;
+    fake_host_write(f, c, 33);
+    CHECK(fake_state(f, FAKE_RACINE) == FAKE_AUTRE);
+    fake_free(f);
+    /* temoin sur le noeud 1 (lien 0 vers 0) : remis a zero par le
+     * registre du noeud 0 (lien 2), comme un autre programme ; il ne lit
+     * pas ses autres liens */
+    f = fake_new(PETIT, NULL, 0);
+    CHECK(f != NULL);
+    if (!f) return;
+    fake_node_write(f, 1, 0, TEMOIN_5A, 33);
+    CHECK(fake_state(f, 1) == FAKE_TEMOIN);
+    fake_node_write(f, 1, 2, sonde, 24);
+    CHECK(fake_state(f, 1) == FAKE_TEMOIN);
+    for (k = 0; k < 4; k++) poke(f, 0, 1, 0xC0, (unsigned)k);
+    poke(f, 0, 1, 0xC0, 4);
+    fake_wait_ms(f, 10);
+    poke(f, 0, 1, 0xC0, 0);
+    CHECK(fake_state(f, 1) == FAKE_ATTENTE);
+    CHECK(fake_reset_count(f, 1) == 1);
+    fake_free(f);
+}

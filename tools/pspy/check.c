@@ -65,6 +65,7 @@ char *PROGRAM_NAME = "pspy";
 #undef PROGRAM_NAME         /* remove one defined in iserver.h */
 #include "checklib.h"
 #include "cklib.h"
+#include "parsytec.h"           /* pspy : mode Parsytec /pa */
 
 #include "type16.h"
 #include "type32.h"
@@ -98,6 +99,8 @@ void Usage(void)
 	printf(" %cl <name> :  use this link, else TRANSPUTER envr. var, else %s\n", SWITCHAR, DEFAULTLINK);
 	printf(" %cf <file> :  read the network template from this file\n", SWITCHAR);
 	printf(" %cp        :  read the network template from stdin\n", SWITCHAR);
+	printf(" %cpa       :  mode Parsytec : reset des noeuds du MC2 par leur\n", SWITCHAR);
+	printf("              registre 0xC0, lettre p/i/- en fin de ligne\n");
 	printf(" %cx        :  ignore any network template\n", SWITCHAR);
 #ifdef RISCOS
 	printf("              Without -f or -p, discover without an input template.\n");
@@ -151,6 +154,14 @@ char            LinkName[64];
 char            FileName[256];
 static const char *TemplateFile = NULL;
 static int TemplateStdin = FALSE;
+/* pspy : mode Parsytec /pa */
+static int pa_mode = FALSE;
+static int pa_session = 0;          /* marque de session, 1..255 */
+static int pa_explorations = 0;
+static int pa_temoin_lien = -1;     /* lien du temoin en cours de test */
+static int pa_temoin_repondu = FALSE;
+static int info_on = FALSE;         /* /i, pour readprobes() */
+static void pa_rate(struct tpstats *p, int retire);
 
 const char *byte_to_binary(int x) {
     static char b[9];
@@ -374,6 +385,7 @@ void linkspeed(struct tpstats * p){
 	if (WriteLink(TheLink, LINKSPEED, 3, TIMEOUT) == 3){
 		return;
 	} else {
+		pa_rate(p, TRUE);   /* pspy : /pa, message clair et code 1 */
 		writeresults(root, LinkName, c4read, kong);
 		AbortExit(PROGRAM_NAME, "Partial results : Timed out testing link speed for processor %d", p->tpid);
 	}
@@ -383,8 +395,20 @@ void sendid(struct tpstats * p) {
 	unsigned char   int16[2];
 	int16[0] = (unsigned char) p->tpid & 0xFF;
 	int16[1] = (unsigned char) p->tpid >> 8;
+	if (pa_mode) {      /* pspy : numero marque (session << 8) | tpid */
+		unsigned id;
+		if (p->tpid > 254) {
+			writeresults(root, LinkName, c4read, kong);
+			fprintf(stderr, "%s : plus de 254 transputers, /pa impossible\n", PROGRAM_NAME);
+			exit(1);
+		}
+		id = pa_id(pa_session, p->tpid);
+		int16[0] = (unsigned char) (id & 0xFF);
+		int16[1] = (unsigned char) ((id >> 8) & 0xFF);
+	}
 	setroute(TheLink, p->parent, p->route);
 	if (!sendiserver(TheLink, 2, int16)) {
+		pa_rate(p, FALSE);   /* pspy : /pa, message clair et code 1 */
 		writeresults(root, LinkName, c4read, kong);
 		AbortExit(PROGRAM_NAME, "Partial results : Failed to send Transputer id to processor %d", p->tpid);
 	}
@@ -448,6 +472,7 @@ getstats(struct tpstats *p) {
 			p->linkspeed = (float) (256.0E6 / p->linkspeed);
 		}
 	} else {
+		pa_rate(p, TRUE);   /* pspy : /pa, message clair et code 1 */
 		writeresults(root, LinkName, c4read, kong);
 		AbortExit(PROGRAM_NAME, "%d Partial results : Error reading Transputer %d type information", i, p->tpid);
 	}
@@ -507,6 +532,19 @@ int nextcandidate(struct tpstats ** child, struct tpstats ** parent)
     return (success);
 }
 
+/* pspy : controle de coherence d'une reponse "noeud k, lien r" recue sur
+ * le lien l de cur (spec, "Relais") : k existe, son lien r n'est relie a
+ * aucun autre noeud, et son dernier resultat de sonde sur r etait T32 ou
+ * T16 (cur etait alors en attente), ou il est deja relie a cur par l. */
+static int pa_coherent(struct tpstats *k, int r, struct tpstats *cur, int l)
+{
+    if (k == NULL || r < 0 || r > 3 || class(k->tptype) == C4)
+        return FALSE;
+    if (k->links[r] == NULL)
+        return k->linkno[r] == T32 || k->linkno[r] == T16;
+    return k->links[r] == cur && k->linkno[r] == l;
+}
+
 void solve(struct tpstats * current, int length, unsigned char *buffer) {
     struct tpstats *p;
     int             id;
@@ -538,7 +576,35 @@ void solve(struct tpstats * current, int length, unsigned char *buffer) {
 					break;
 				case 5: /* another booted transputer */
 					id = ((int) buffer[2] << 8) + (int) buffer[1];
+					if (pa_mode) {
+						/* pspy : une autre marque = routeur d'un appel
+						 * precedent ; le tpid 255 de la session = temoin */
+						if (pa_id_session((unsigned) id) != pa_session) {
+							current->linkno[buffer[4]] = PERIME;
+							current->links[buffer[4]] = NULL;
+							break;
+						}
+						id = pa_id_tpid((unsigned) id);
+						if (id == PA_TEMOIN) {
+							if ((int) buffer[4] == pa_temoin_lien) {
+								/* le temoin s'est remis en attente (start) */
+								current->linkno[buffer[4]] = T32;
+								pa_temoin_repondu = TRUE;
+							} else
+								current->linkno[buffer[4]] = PERIME;
+							current->links[buffer[4]] = NULL;
+							break;
+						}
+					}
 					for (p = root; (p != NULL) && (p->tpid != id); p = p->next);
+					if (pa_mode && !pa_coherent(p, buffer[3], current, buffer[4])) {
+						/* pspy : un relais (perime sonde sur son lien de
+						 * boot) peut imiter un de nos noeuds : non verifie,
+						 * traite comme perime (remis a zero) */
+						current->linkno[buffer[4]] = PERIME;
+						current->links[buffer[4]] = NULL;
+						break;
+					}
 					if (p == NULL) {
 						writeresults(root, LinkName, c4read, kong);
 						AbortExit(PROGRAM_NAME, " (%d:%d-%d:%d) : Check link connections", current->tpid, buffer[4], id, buffer[3]);
@@ -572,11 +638,195 @@ void solve(struct tpstats * current, int length, unsigned char *buffer) {
     }
 }
 
+/* Les 3 resultats de sonde du routeur de p (boucle d'origine de check()). */
+static int readprobes(struct tpstats *p)
+{
+    int success = TRUE, j = 0;
+    while ((j < 3) && success) {
+        unsigned int length;
+        unsigned char buffer[8];
+        success = getiserver(TheLink, & length,
+            buffer, (unsigned) sizeof(buffer));
+        if (success) {
+            if (buffer[0] == qHALF) /* this always precedes qC4 */
+                j--;
+            solve(p, length, buffer);
+            if (info_on) {
+                writeup(p, 0, info_on);
+                printf("\n");
+            }
+        }
+        j++;
+    }
+    return success;
+}
+
+/* pspy : recharge le routeur (check16 ou check32) sur p. */
+static int loadrouter(struct tpstats *p)
+{
+    switch (bpw(p->tptype)) {
+    case 2:
+        return load(TheLink, p, check16_code.CodeSize, check16_code.Offset,
+                    check16_code.WorkSpace, check16_code.VectorSpace,
+                    check16_code.BytesPerWord, check16_code.Code);
+    case 4:
+        return load(TheLink, p, check32_code.CodeSize, check32_code.Offset,
+                    check32_code.WorkSpace, check32_code.VectorSpace,
+                    check32_code.BytesPerWord, check32_code.Code);
+    }
+    return FALSE;
+}
+
+/* pspy : ce qu'est devenu le lien l de p apres le reset (trace /i). */
+static const char *pa_resultat(struct tpstats *p, int l, char *buf)
+{
+    if (p->links[l] != NULL) {
+        sprintf(buf, "%d:%d", p->links[l]->tpid, p->linkno[l]);
+        return buf;
+    }
+    switch (p->linkno[l]) {
+    case T32: return "T32";
+    case T16: return "T16";
+    case TXXX: return "...";
+    case PERIME: return "perime";
+    }
+    return tptostr(p->linkno[l]);
+}
+
+/* pspy, mode /pa : chargement rate d'un noeud (relais, octets parasites).
+ * Message clair, carte trouvee jusque-la, code 1 (spec, "Relais").
+ * retire : p n'a pas de statistiques (type32 rate), on le sort de la
+ * carte ; son parent garde T32 sur ce lien. */
+static void pa_rate(struct tpstats *p, int retire)
+{
+    struct tpstats *q;
+    if (!pa_mode)
+        return;
+    if (retire && p != root && p->parent != NULL) {
+        for (q = root; q != NULL && q->next != p; q = q->next);
+        if (q != NULL && p->next == NULL) {
+            q->next = NULL;
+            p->parent->links[p->route] = NULL;
+            p->parent->linkno[p->route] = p->tptype;
+        }
+    }
+    writeresults(root, LinkName, c4read, kong);
+    fflush(stdout);
+    fprintf(stderr, "%s : chargement rate du noeud %d, relancer pspy\n",
+            PROGRAM_NAME, p->tpid);
+    exit(1);
+}
+
+/* pspy, mode /pa : une serie de resets sur les liens de mask (N arrete,
+ * registre 0xC0 par le parent, routeur recharge, meme numero, nouvelles
+ * sondes). temoin : lien du temoin demarre par pspy, ou -1. */
+static void pa_serie(struct tpstats *p, unsigned mask, int temoin)
+{
+    int l;
+    for (l = 0; l < 4; l++)
+        if ((mask & (1U << l)) && info_on)
+            fprintf(stderr, "# reset Parsytec : noeud %d lien %d\n", p->tpid, l);
+    if (pa_reset_links(TheLink, p, mask) != 0)
+        pa_rate(p, FALSE);
+    if (!loadrouter(p))
+        pa_rate(p, FALSE);
+    sendid(p);
+    for (l = 0; l < 4; l++)
+        if (mask & (1U << l)) {
+            if (p->links[l] == p) {     /* moi-meme : les deux bouts */
+                int b = p->linkno[l];
+                if (b >= 0 && b < 4 && p->links[b] == p) {
+                    p->links[b] = NULL;
+                    p->linkno[b] = UNKNOWN;
+                }
+            }
+            p->linkno[l] = UNKNOWN;
+            p->links[l] = NULL;
+        }
+    pa_temoin_lien = temoin;
+    pa_temoin_repondu = FALSE;
+    if (!readprobes(p))
+        pa_rate(p, FALSE);
+    pa_temoin_lien = -1;
+}
+
+/* pspy, mode /pa, apres les sondes du noeud p (spec, "Ce que pspy /pa
+ * ajoute", "Relais", "Lettre INMOS / Parsytec" et "Ordre revise le
+ * 2026-12-18"), avant que p ne demarre un voisin :
+ * 1. premiere serie : tous les liens non-boot sauf C004, lien a moitie et
+ *    noeud verifie (un T32 vu avant peut venir du bout d'un relais) ;
+ * 2. si elle ne prouve rien, temoin sur le premier lien qui repond T32
+ *    apres elle, puis deuxieme serie sur ce seul lien ;
+ * 3. lettre. */
+static void pa_noeud(struct tpstats *p)
+{
+    int l, temoin = -1, avant[4];
+    unsigned mask = 0;
+    char lettre = '-', tmp[16];
+    if (p->routelen == 0) {         /* jamais de reset par la racine */
+        strcpy(p->info, " -");
+        return;
+    }
+    for (l = 0; l < 4; l++) {
+        avant[l] = p->links[l] == p ? TXXX : p->linkno[l];
+        if (l == p->bootlink)
+            continue;
+        if ((p->links[l] == NULL && pa_must_reset(p->linkno[l]))
+            || p->links[l] == p)    /* moi-meme : relais possible */
+            mask |= 1U << l;
+    }
+    if (mask != 0) {
+        pa_serie(p, mask, -1);
+        for (l = 0; l < 4; l++) {
+            int apres = p->links[l] == NULL ? p->linkno[l] : TXXX;
+            if (!(mask & (1U << l))) continue;
+            if (info_on)
+                fprintf(stderr, "# lien %d du noeud %d : %s\n", l, p->tpid,
+                        pa_resultat(p, l, tmp));
+            if ((apres == T32 || apres == T16)
+                && avant[l] != T32 && avant[l] != T16)
+                lettre = 'p';       /* muet, perime ou relais devenu T32 */
+        }
+        if (lettre != 'p')
+            for (l = 0; l < 4; l++)
+                if ((mask & (1U << l)) && p->links[l] == NULL
+                    && p->linkno[l] == PERIME)
+                    lettre = 'i';   /* un perime repond encore */
+    }
+    if (lettre == '-') {
+        for (l = 0; l < 4 && temoin < 0; l++)
+            if (l != p->bootlink && p->links[l] == NULL && p->linkno[l] == T32)
+                temoin = l;
+        if (temoin >= 0) {
+            if (info_on)
+                fprintf(stderr, "# temoin : noeud %d lien %d\n", p->tpid, temoin);
+            if (pa_temoin_boot(TheLink, p, temoin, pa_session) != 0)
+                pa_rate(p, FALSE);
+            pa_serie(p, 1U << temoin, temoin);
+            if (info_on)
+                fprintf(stderr, "# lien %d du noeud %d : %s\n", temoin, p->tpid,
+                        pa_temoin_repondu ? "temoin" : pa_resultat(p, temoin, tmp));
+            if (pa_temoin_repondu)
+                lettre = 'i';       /* le temoin tourne encore */
+            else if (p->links[temoin] == NULL
+                     && (p->linkno[temoin] == T32 || p->linkno[temoin] == T16))
+                lettre = 'p';       /* le temoin a ete remis a zero */
+        }
+    }
+    if (info_on)
+        fprintf(stderr, "# lettre noeud %d : %c\n", p->tpid, lettre);
+    sprintf(p->info, " %c", lettre);
+}
+
 void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
     struct c004reset *resets = NULL;
+    info_on = information;
     do {
         int i, success;
         struct tpstats * parent, * p;
+        /* pspy : nouvelle marque a chaque exploration (/cr, /cs) */
+        if (pa_mode && pa_explorations++ > 0)
+            pa_session = pa_session % 255 + 1;
         if (do_reset) {
             if (information) {
                 INFO((", Reset root"));
@@ -665,6 +915,7 @@ void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
                     if (information) {
                         INFO(("\n"));
                     }
+                    pa_rate(p, TRUE);   /* pspy : /pa, message clair et code 1 */
                     writeresults(root, LinkName, c4read, kong);
                     AbortExit(PROGRAM_NAME, "Partial results : Failed to load TYPE32 code on Transputer %d", p-> tpid);
                 }
@@ -681,6 +932,7 @@ void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
                     if (information) {
                         INFO(("\n"));
                     }
+                    pa_rate(p, TRUE);   /* pspy : /pa, message clair et code 1 */
                     writeresults(root, LinkName, c4read, kong);
                     AbortExit(PROGRAM_NAME, "Partial results : Failed to load TYPE16 code on Transputer %d", p-> tpid);
                 }
@@ -737,6 +989,7 @@ void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
                         if (information) {
                             INFO(("\n"));
                         }
+                        pa_rate(p, FALSE);   /* pspy : /pa, message clair et code 1 */
                         writeresults(root, LinkName, c4read, kong);
                         AbortExit(PROGRAM_NAME, "Partial results : Failed to load CHECK16 code on Transputer %d", p-> tpid);
                     }
@@ -753,6 +1006,7 @@ void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
                         if (information) {
                             INFO(("\n"));
                         }
+                        pa_rate(p, FALSE);   /* pspy : /pa, message clair et code 1 */
                         writeresults(root, LinkName, c4read, kong);
                         AbortExit(PROGRAM_NAME, "Partial results : Failed to load CHECK32 code on Transputer %d", p-> tpid);
                     }
@@ -763,28 +1017,14 @@ void check(int subsys, int c4read, int c4reset, int information, int do_reset) {
                     INFO((", id %d, probe\n", p-> tpid));
                 }
 
-                success = TRUE;
-                j = 0;
-                while ((j < 3) && success) {
-                    unsigned int length;
-                    unsigned char buffer[8];
-                    success = getiserver(TheLink, & length,
-                        buffer, (unsigned) sizeof(buffer));
-                    if (success) {
-                        if (buffer[0] == qHALF) /* this always precedes qC4 */
-                            j--;
-                        solve(p, length, buffer);
-                        if (information) {
-                            writeup(p, 0, information);
-                            printf("\n");
-                        }
-                    }
-                    j++;
-                }
+                success = readprobes(p);
                 if (!success) {
+                    pa_rate(p, FALSE);   /* pspy : /pa, message clair et code 1 */
                     writeresults(root, LinkName, c4read, kong);
                     AbortExit(PROGRAM_NAME, "Partial results : Failed to probe links on Transputer %d", p-> tpid);
                 }
+                if (pa_mode)    /* pspy : reset Parsytec, lettre */
+                    pa_noeud(p);
                 for (j = 0; j < 4; j++) {
                     switch (p-> linkno[j]) {
                     case C4:
@@ -952,7 +1192,13 @@ void getparams(int argc, char *argv[],
 		break;
 	    case 'p':
 	    case 'P':
-		TemplateStdin = TRUE;
+		/* pspy : /pa = mode Parsytec, /p seul = modele sur stdin */
+		if ((c[1] == 'a' || c[1] == 'A') && c[2] == '\0')
+		    pa_mode = TRUE;
+		else if (c[1] == '\0')
+		    TemplateStdin = TRUE;
+		else
+		    Usage();
 		break;
 	    case 'x':
 	    case 'X':
@@ -1290,6 +1536,41 @@ int verifyC004(struct c4stats *actual, struct c4stats *wanted)
     return ok;
 }
 
+/* pspy : compare() remplace p->info ; en mode /pa on remet la lettre
+ * de fin de ligne apres la comparaison (noeuds trouves seulement). */
+struct pa_lettre { struct tpstats *p; char c; };
+
+static int pa_compare(struct tpstats *root, struct tpstats *reference)
+{
+    struct tpstats *p;
+    struct pa_lettre *t = NULL;
+    int n = 0, k, same;
+    if (pa_mode) {
+        for (p = root; p != NULL; p = p->next) n++;
+        t = (struct pa_lettre *) Malloc((int) sizeof(*t) * (n + 1));
+        for (n = 0, p = root; p != NULL; p = p->next)
+            if (class(p->tptype) != C4 && p->info[0] == ' ' && p->info[1]
+                && p->info[2] == '\0') {
+                t[n].p = p;
+                t[n].c = p->info[1];
+                n++;
+            }
+    }
+    same = compare(root, reference);
+    if (pa_mode) {
+        for (k = 0; k < n; k++) {
+            size_t len = strlen(t[k].p->info);
+            if (len + 3 < LINESIZE) {
+                t[k].p->info[len] = ' ';
+                t[k].p->info[len + 1] = t[k].c;
+                t[k].p->info[len + 2] = '\0';
+            }
+        }
+        free(t);
+    }
+    return same;
+}
+
 /*{{{  main */
 int main(int argc, char *argv[]) {
     struct tpstats *reference = NULL;
@@ -1310,6 +1591,11 @@ int main(int argc, char *argv[]) {
         AbortExit(PROGRAM_NAME, "-cs requires rediscovery; it cannot be combined with -n");
     if (TemplateFile != NULL && TemplateStdin)
         AbortExit(PROGRAM_NAME, "use either -f or -p for the network template");
+    if (pa_mode) {      /* pspy : marque de session */
+        pa_session = pa_session_new();
+        if (information)
+            fprintf(stderr, "# session Parsytec : %d\n", pa_session);
+    }
     if (kong) {
         FILE *input = template_input();
         if (input != NULL) {
@@ -1370,7 +1656,7 @@ int main(int argc, char *argv[]) {
 			writeresults(reference, LinkName, c4read, kong);
 			*/
 		}
-		same = compare(root, reference);
+		same = pa_compare(root, reference);
 		if (!transputers) {
 			AbortExit(PROGRAM_NAME, "No Transputers found");
 		}
@@ -1420,7 +1706,7 @@ int main(int argc, char *argv[]) {
 			if (information) {
 				INFO(("Matching network to template\n"));
 			}
-			same = compare(root, reference);
+			same = pa_compare(root, reference);
 
 			if (!transputers) {
 				AbortExit(PROGRAM_NAME, "No Transputers found");

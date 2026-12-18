@@ -8,6 +8,8 @@
  * - check32 (occam/check32.occ) : routeur de protocol.txt (chemin, mode
  *   brut, arret, LSPEED), sondes de ses 3 autres liens, retour des paquets
  *   vers son lien de boot, reponse a une sonde par son numero ;
+ * - programme temoin de pspy (spec, "Programme temoin") : lit 24 octets
+ *   sur son lien de boot, y repond FF, session, 00, puis START ;
  * - autre code : ne lit plus rien.
  * Une sortie d'octet qui n'est lue par personne (lien vide, coupe, voisin
  * qui ne lit pas ce lien) bloque le processus occam qui l'envoie : le faux
@@ -61,6 +63,17 @@ static const unsigned char SONDE[23] = {
     0x02 };
 #define SONDE_CODE 21
 
+/* Programme temoin de pspy (spec, "Programme temoin"), sans l'octet de
+ * longueur 0x20. Les octets TEMOIN_H et TEMOIN_L (2h 2l, chiffres de la
+ * session) ne sont pas compares. */
+static const unsigned char TEMOIN[32] = {
+    0x21, 0xB0, 0xD1, 0x24, 0xF2, 0x21, 0xF8, 0x24, 0xF2, 0x21, 0xFC,
+    0xF0, 0xD2, 0x14, 0x72, 0x21, 0x48, 0xF7, 0x20, 0x20, 0x2F, 0x4F,
+    0xDA, 0x1A, 0x72, 0x60, 0x5C, 0x43, 0xFB, 0x21, 0x2F, 0xFF };
+#define TEMOIN_H 18
+#define TEMOIN_L 19
+#define TEMOIN_IN 24            /* ldc 24 ; in : la sonde d'un routeur */
+
 enum { I_SONDE, I_PAQUETS, I_MORT };            /* lien d'un routeur */
 enum { P_ENTETE, P_AVALE, P_ATTEND, P_DONNEES }; /* paquet entrant */
 enum { C_LEN, C_DONNEES, C_TAG, C_CHEMIN };      /* processus COMMAND */
@@ -111,6 +124,8 @@ typedef struct {
     int mt, mc;                 /* le code suit encore type32 / check32 */
     /* type32 */
     int tvit;
+    /* temoin : octets lus */
+    int tlu;
     /* check32 */
     routeur r;
     /* registre 0xC0 / 0x0 : derniere valeur et date d'ecriture */
@@ -161,6 +176,7 @@ static void stop_prog(node *x)
     idle(x);
     x->ld = 0; x->ldn = 0;
     x->tvit = 0;
+    x->tlu = 0;
     memset(&x->r, 0, sizeof x->r);
     x->r.owner = -1;
     x->gen++;
@@ -298,6 +314,30 @@ static int type_byte(fake_mc2 *f, int i, int link, unsigned char b)
         if (!out_byte(f, i, bl, s[k]) || x->gen != g) return 1; /* bloque */
     stop_prog(x);                       /* OPR $1FF : attente de boot */
     x->state = FAKE_ATTENTE;
+    return 1;
+}
+
+/* ---- temoin de pspy ---- */
+
+/* ldlp 4 ; ldl 2 ; ldc 24 ; in sur le lien de boot (rev), puis out de 3
+ * octets du mot #sessFF par ce meme lien, puis START. Une sortie que
+ * personne ne lit bloque le temoin (il ne lit plus rien). */
+static int temoin_byte(fake_mc2 *f, int i, int link, unsigned char b)
+{
+    node *x = &f->n[i];
+    unsigned char s[3];
+    int bl = x->bootlink, k, g = x->gen;
+    (void)b;
+    if (link != bl || x->tlu >= TEMOIN_IN) return 0;
+    if (++x->tlu < TEMOIN_IN) return 1;
+    s[0] = 0xFF;
+    s[1] = (unsigned char)((x->id >> 8) & 0xFF);
+    s[2] = 0;
+    for (k = 0; k < 3; k++)
+        if (!out_byte(f, i, bl, s[k]) || x->gen != g) return 1; /* bloque */
+    stop_prog(x);                       /* START : attente de boot */
+    x->state = FAKE_ATTENTE;
+    x->id = -1;
     return 1;
 }
 
@@ -656,6 +696,20 @@ static void code_done(fake_mc2 *f, int i)
             if (!out_byte(f, i, bl, aa[k])) break;
         return;
     }
+    if (x->cmd == (int)sizeof TEMOIN) {
+        int k2, pareil = 1;
+        for (k2 = 0; k2 < (int)sizeof TEMOIN; k2++)
+            if (k2 != TEMOIN_H && k2 != TEMOIN_L && x->buf[k2] != TEMOIN[k2])
+                pareil = 0;
+        if (pareil) {
+            stop_prog(x);
+            x->state = FAKE_TEMOIN;
+            /* numero du temoin : (session << 8) | 255 */
+            x->id = (((x->buf[TEMOIN_H] & 0x0F) << 4
+                      | (x->buf[TEMOIN_L] & 0x0F)) << 8) | 0xFF;
+            return;
+        }
+    }
     if (x->cmd == boot[0] && memcmp(x->buf, boot + 1, boot[0]) == 0) {
         idle(x);
         x->ld = 1;
@@ -711,6 +765,7 @@ static int deliver_byte(fake_mc2 *f, int i, int link, unsigned char b)
     case FAKE_ATTENTE: r = boot_byte(f, i, link, b); break;
     case FAKE_TYPE:    r = type_byte(f, i, link, b); break;
     case FAKE_ROUTEUR: r = rout_byte(f, i, link, b); break;
+    case FAKE_TEMOIN:  r = temoin_byte(f, i, link, b); break;
     default:           r = 0;           /* code inconnu : ne lit rien */
     }
     f->prof--;
@@ -774,7 +829,7 @@ static void load_state(fake_mc2 *f)
         if (k < 4) continue;
         if (k < 8) { t1 = PASSING; t2 = 0; t3 = 0; m = 0; }
         i = find(f, lg);
-        if (i < 0 || st < FAKE_ATTENTE || st > FAKE_AUTRE) continue;
+        if (i < 0 || st < FAKE_ATTENTE || st > FAKE_TEMOIN) continue;
         if (bl < -1 || bl > 3) bl = -1;
         f->n[i].state = st;
         f->n[i].bootlink = bl;

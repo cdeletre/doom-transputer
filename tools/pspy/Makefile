@@ -11,7 +11,9 @@ HDR     := $(wildcard *.h) $(NCM)/dsc.h $(NCM)/route.h
 
 .PHONY: all check clean
 
-TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
+TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c \
+           tests/test_parsytec.c parsytec.c cklib.c link_fake.c \
+           fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 
 all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy
 
@@ -19,9 +21,9 @@ $(OUT)/test_pspy: $(TESTSRC) $(HDR) tests/test_main.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -I$(NCM) -o $@ $(TESTSRC)
 
-$(OUT)/pspy_sim: check.c cklib.c $(LINKSRC) $(HDR)
+$(OUT)/pspy_sim: check.c cklib.c parsytec.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ check.c cklib.c $(LINKSRC)
+	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ check.c cklib.c parsytec.c $(LINKSRC)
 
 $(OUT)/mtest_sim: mtest.c cklib.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)

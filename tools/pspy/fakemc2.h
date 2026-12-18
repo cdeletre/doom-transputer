@@ -1,14 +1,15 @@
 /* Faux MC2 au niveau du protocole, pour tester pspy sous Linux.
  * Topologie du .dsc, boot par lien (peek, poke, sonde, chargeur), registre
  * de reset 0xC0 des noeuds Parsytec, programmes d'ispy reconnus a leur
- * code : type32 (FAKE_TYPE) et routeur check32 (FAKE_ROUTEUR).
+ * code : type32 (FAKE_TYPE), routeur check32 (FAKE_ROUTEUR) et programme
+ * temoin de pspy /pa (FAKE_TEMOIN).
  * Fichier etat=F : "logique etat id lienboot [tag1 tag2 tag3 bloques]".
  * Licence MIT (voir ../ncmcfg/LICENSE) */
 #ifndef FAKEMC2_H
 #define FAKEMC2_H
 
 #define FAKE_RACINE 20000            /* numero logique du T800 de la B004 */
-enum { FAKE_ATTENTE, FAKE_TYPE, FAKE_ROUTEUR, FAKE_AUTRE };
+enum { FAKE_ATTENTE, FAKE_TYPE, FAKE_ROUTEUR, FAKE_AUTRE, FAKE_TEMOIN };
 
 typedef struct fake_mc2 fake_mc2;
 

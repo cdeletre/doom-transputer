@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include "test_main.h"
 
+/* cklib.c (lie pour parsytec.c) attend le nom du programme */
+char *PROGRAM_NAME = "test_pspy";
+
 int t_checks = 0;
 int t_fails = 0;
 
@@ -20,6 +23,12 @@ void t_fake_routeur_soi(void);
 void t_fake_etat_routeur(void);
 void t_fake_racine_c0_routeur(void);
 void t_fake_options_invalides(void);
+void t_fake_temoin(void);
+void t_pa_id(void);
+void t_pa_temoin_code(void);
+void t_pa_session(void);
+void t_pa_must_reset(void);
+void t_pa_reset_racine(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-28s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -40,6 +49,12 @@ int main(void)
     RUN(t_fake_etat_routeur);
     RUN(t_fake_racine_c0_routeur);
     RUN(t_fake_options_invalides);
+    RUN(t_fake_temoin);
+    RUN(t_pa_id);
+    RUN(t_pa_temoin_code);
+    RUN(t_pa_session);
+    RUN(t_pa_must_reset);
+    RUN(t_pa_reset_racine);
     printf("%d verifications, %d echec(s)\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

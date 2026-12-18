@@ -54,4 +54,210 @@ t_doom_second_sans_pa() {
 }
 t_doom_second_sans_pa
 
+# ---- Mode Parsytec /pa ----
+# Lettre de fin de ligne : ] p, ] i ou ] -. sansl retire la lettre.
+P=tests/data/petit.dsc
+D=$N/exemples/doom3x10.dsc
+tplignes() { grep '^ *[0-9][0-9]* *T[0-9]' "$1"; }
+sansl() { tplignes "$1" | sed 's/ \][ pi-]*$/ ]/'; }
+lettre() { tplignes "$1" | awk -v n="$2" '$1 == n { print $NF }'; }
+
+t_pa_option() {
+    PSPY_FAKE=dsc=$P "$B" -r -PA -x < /dev/null > "$T/opt.out" 2> "$T/opt.err"; rc=$?
+    n=$(lignes "$T/opt.out")
+    PSPY_FAKE=dsc=$P "$B" -px < /dev/null > "$T/opt2.out" 2>&1; rc2=$?
+    n2=$(lignes "$T/opt2.out")
+    "$B" -h > "$T/opt3.out" 2>&1
+    # -p garde son sens (modele sur l'entree standard) : -p -f se contredisent
+    "$B" -p -f inexistant < /dev/null > "$T/opt4.out" 2>&1; rc4=$?
+    "$B" -pa -f inexistant < /dev/null > "$T/opt5.out" 2>&1; rc5=$?
+    if [ "$rc" = 0 ] && [ "$n" = 5 ] && grep -q '\] [pi-]$' "$T/opt.out" \
+       && [ "$rc2" = 0 ] && [ "$n2" = 0 ] && grep -q Usage "$T/opt2.out" \
+       && grep -q -- '-pa ' "$T/opt3.out" \
+       && [ "$rc4" = 1 ] && grep -q 'either -f or -p' "$T/opt4.out" \
+       && [ "$rc5" = 1 ] && ! grep -q 'either -f or -p' "$T/opt5.out" \
+       && grep -q 'cannot open network template' "$T/opt5.out"
+    then ok t_pa_option
+    else ko "t_pa_option (codes $rc $rc2 $rc4 $rc5, $n/$n2 lignes)"
+         cat "$T/opt.out" "$T/opt.err" "$T/opt2.out" "$T/opt4.out" "$T/opt5.out"; fi
+}
+t_pa_option
+
+# Premier appel : /pa trouve le meme reseau qu'ispy.
+t_pa_premier_identique() {
+    PSPY_FAKE=dsc=$D,etat=$T/p1 "$B" -r -pa -x < /dev/null \
+        > "$T/pa1.out" 2> "$T/pa1.err"; rc=$?
+    sansl "$T/pa1.out" > "$T/pa1.sans"
+    tplignes "$T/doom1.out" > "$T/doom1.tp"
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/pa1.out")" = 37 ] \
+       && cmp -s "$T/pa1.sans" "$T/doom1.tp"
+    then ok t_pa_premier_identique
+    else ko "t_pa_premier_identique (code $rc)"; diff "$T/doom1.tp" "$T/pa1.sans"; cat "$T/pa1.err"; fi
+}
+t_pa_premier_identique
+
+# Lettres du premier appel : racine -, les autres p ou -, aucun i.
+NP_DOOM=32  # releve au premier passage (36 noeuds du MC2 : 32 p, 4 -)
+t_pa_lettre_premier() {
+    rac=$(lettre "$T/pa1.out" 0)
+    np=$(tplignes "$T/pa1.out" | grep -c '\] p$')
+    nm=$(tplignes "$T/pa1.out" | grep -c '\] -$')
+    if [ "$rac" = - ] && [ $((np + nm)) = 37 ] && [ "$np" -ge 18 ] \
+       && [ "$np" = "$NP_DOOM" ]
+    then ok "t_pa_lettre_premier ($np p, $nm -)"
+    else ko "t_pa_lettre_premier (racine '$rac', $np p, $nm -)"; cat "$T/pa1.out"; fi
+}
+t_pa_lettre_premier
+
+# Deuxieme appel /r /pa apres un premier appel sans /pa : tout est retrouve.
+t_pa_second() {
+    PSPY_FAKE=dsc=$D,etat=$T/p2 "$B" -r -x < /dev/null > /dev/null 2>&1
+    PSPY_FAKE=dsc=$D,etat=$T/p2 "$B" -r -pa -i -x < /dev/null \
+        > "$T/pa2.out" 2> "$T/pa2.err"; rc=$?
+    cp "$T/p2" "$T/p2.apres2"
+    sansl "$T/pa2.out" > "$T/pa2.sans"
+    # troisieme appel, autre session (la marque depend de l'heure)
+    sleep 1
+    PSPY_FAKE=dsc=$D,etat=$T/p2 "$B" -r -pa -x < /dev/null \
+        > "$T/pa3.out" 2> "$T/pa3.err"; rc3=$?
+    sansl "$T/pa3.out" > "$T/pa3.sans"
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/pa2.out")" = 37 ] \
+       && cmp -s "$T/pa2.sans" "$T/doom1.tp" \
+       && [ "$rc3" = 0 ] && cmp -s "$T/pa3.sans" "$T/doom1.tp"
+    then ok t_pa_second
+    else ko "t_pa_second (codes $rc $rc3)"; cat "$T/pa2.out" "$T/pa2.err" "$T/pa3.out" "$T/pa3.err"; fi
+}
+t_pa_second
+
+# Boucles du tore : seuls des perimes et des temoins (tpid 255) ont ete
+# remis a zero pendant le deuxieme appel. La session finale est la marque
+# des routeurs du fichier d'etat (etat 2).
+# Ordre des series (spec, "Ordre revise le 2026-12-18") dans la trace -i
+# du deuxieme appel : au plus deux series par noeud ; la deuxieme porte sur
+# un seul lien, celui du temoin, demarre juste avant elle, apres la premiere.
+t_pa_ordre() {
+    res=$(awk '
+        # "# reset Parsytec : noeud N lien L" ; "# temoin : noeud N lien L"
+        /^# reset Parsytec : / {
+            nd = $6
+            if (prec != "reset " nd) {          # nouvelle serie
+                serie[nd]++
+                if (serie[nd] == 2 && tem[nd] != $8) bad = bad " temoin:" nd
+                if (serie[nd] == 1 && tem[nd] != "") bad = bad " temoin_avant:" nd
+            }
+            nl[nd "," serie[nd]]++
+            prec = "reset " nd; next }
+        /^# temoin : / { tem[$5] = $7; prec = "temoin"; next }
+        { prec = "" }
+        END { for (k in serie) {
+                  if (serie[k] > 2) bad = bad " series:" k
+                  if (serie[k] == 2) { deux++; if (nl[k ",2"] != 1) bad = bad " liens:" k } }
+              print deux + 0, bad }' "$T/pa2.err")
+    deux=${res%% *}; bad=${res#* }
+    if [ -z "$bad" ] && [ "$deux" -ge 1 ]
+    then ok "t_pa_ordre ($deux noeuds a deux series)"
+    else ko "t_pa_ordre ($res)"; grep '^# \(reset\|temoin\|lien\)' "$T/pa2.err" | head -60; fi
+}
+t_pa_ordre
+
+t_pa_boucles() {
+    r=$(awk '$1 == "reset" { n++ } END { print n + 0 }' "$T/p2.apres2")
+    bad=$(awk '$2 == 2 && NF >= 8 && $3 >= 256 { s = int($3 / 256) }
+               $1 == "reset" { r[NR] = $3 }
+               END { for (k in r) if (r[k] >= 0 && int(r[k] / 256) == s \
+                                      && r[k] % 256 != 255) print r[k] }' "$T/p2.apres2")
+    s=$(awk '$2 == 2 && NF >= 8 { print int($3 / 256); exit }' "$T/p2.apres2")
+    if [ -n "$s" ] && [ "$s" -ge 1 ] && [ "$r" -ge 1 ] && [ -z "$bad" ]
+    then ok "t_pa_boucles (session $s, $r resets)"
+    else ko "t_pa_boucles (session '$s', $r resets, ids : $bad)"; cat "$T/p2.apres2"; fi
+}
+t_pa_boucles
+
+t_pa_jamais_racine() {
+    if grep -qx 'racinec0 0' "$T/p2.apres2" && grep -qx 'racinec0 0' "$T/p2"
+    then ok t_pa_jamais_racine
+    else ko t_pa_jamais_racine; grep racinec0 "$T/p2.apres2" "$T/p2"; fi
+}
+t_pa_jamais_racine
+
+# Le noeud 5 est un routeur perime qui porte le numero 3 (marque 0) : il
+# ne doit pas etre relie au noeud 3 de pspy.
+t_pa_perime_meme_numero() {
+    awk '$1 == 5 && $2 == 2 { $3 = 3; print; next }
+         $1 ~ /^[0-9]+$/ { print $1, 0, -1, -1 }' "$T/p1" > "$T/pm"
+    if ! grep -q '^5 2 3 ' "$T/pm"; then
+        ko "t_pa_perime_meme_numero (etat fabrique)"; cat "$T/pm"; return; fi
+    PSPY_FAKE=dsc=$D,etat=$T/pm "$B" -r -pa -x < /dev/null \
+        > "$T/pm.out" 2> "$T/pm.err"; rc=$?
+    sansl "$T/pm.out" > "$T/pm.sans"
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/pm.out")" = 37 ] \
+       && cmp -s "$T/pm.sans" "$T/doom1.tp" && grep -qx 'reset 5 3' "$T/pm"
+    then ok t_pa_perime_meme_numero
+    else ko "t_pa_perime_meme_numero (code $rc)"; diff "$T/doom1.tp" "$T/pm.sans"; cat "$T/pm.err"; fi
+}
+t_pa_perime_meme_numero
+
+# Lien vraiment vide (coupe) : un seul essai de reset, puis ...
+NV_VIDE=3   # processeur 1 = noeud pspy 3 (releve au premier passage)
+t_pa_lien_vide() {
+    PSPY_FAKE=dsc=$P,coupe=1:3 "$B" -r -pa -i -x < /dev/null \
+        > "$T/lv.out" 2> "$T/lv.err"; rc=$?
+    nr=$(grep -c "^# reset Parsytec : noeud $NV_VIDE lien 3\$" "$T/lv.err")
+    # aucun lien remis a zero deux fois, sauf celui du temoin (2 fois au plus)
+    dbl=$(awk '/^# temoin : / { t[$5 " " $7] = 1 }
+               /^# reset Parsytec : / { n[$6 " " $8]++ }
+               END { for (k in n) if (n[k] > 2 || (n[k] == 2 && !(k in t))) print k }' "$T/lv.err")
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/lv.out")" = 5 ] && [ "$nr" = 1 ] \
+       && [ -z "$dbl" ] && grep -q "^# lien 3 du noeud $NV_VIDE : \.\.\.\$" "$T/lv.err"
+    then ok t_pa_lien_vide
+    else ko "t_pa_lien_vide (code $rc, $nr resets)"; cat "$T/lv.out" "$T/lv.err"; fi
+}
+t_pa_lien_vide
+
+t_pa_lettre_petit() {
+    PSPY_FAKE=dsc=$P "$B" -r -pa -x < /dev/null > "$T/lp.out" 2> "$T/lp.err"; rc=$?
+    nm=$(tplignes "$T/lp.out" | grep -c '\] -$')
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/lp.out")" = 5 ] \
+       && [ "$(lettre "$T/lp.out" 0)" = - ] && [ "$nm" -ge 2 ] \
+       && ! grep -q '\] i$' "$T/lp.out"
+    then ok "t_pa_lettre_petit ($nm -)"
+    else ko "t_pa_lettre_petit (code $rc)"; cat "$T/lp.out" "$T/lp.err"; fi
+}
+t_pa_lettre_petit
+
+# Noeud INMOS (registre sans effet) : lettre i, son temoin est ensuite
+# demarre normalement, aucun noeud perdu.
+t_pa_lettre_sansreg() {
+    PSPY_FAKE=dsc=$P,sansreg=0 "$B" -r -pa -x < /dev/null \
+        > "$T/sr.out" 2> "$T/sr.err"; rc=$?
+    sansl "$T/sr.out" > "$T/sr.sans"
+    sansl "$T/lp.out" > "$T/lp.sans"
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/sr.out")" = 5 ] \
+       && [ "$(lettre "$T/sr.out" 1)" = i ] && cmp -s "$T/sr.sans" "$T/lp.sans"
+    then ok t_pa_lettre_sansreg
+    else ko "t_pa_lettre_sansreg (code $rc)"; cat "$T/sr.out" "$T/sr.err"; fi
+}
+t_pa_lettre_sansreg
+
+# Avec un modele (-f), compare() remplace la fin de ligne : la lettre est
+# remise apres la comparaison.
+t_pa_modele() {
+    PSPY_FAKE=dsc=$D,etat=$T/pmod "$B" -r -pa -f "$T/pa1.out" < /dev/null \
+        > "$T/pmod.out" 2> "$T/pmod.err"; rc=$?
+    nl=$(tplignes "$T/pmod.out" | grep -c ' [pi-]$')
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/pmod.out")" = 37 ] && [ "$nl" = 37 ] \
+       && grep -q CHANGES "$T/pmod.out"
+    then ok t_pa_modele
+    else ko "t_pa_modele (code $rc, $nl lettres)"; cat "$T/pmod.out" "$T/pmod.err"; fi
+}
+t_pa_modele
+
+# Sans /pa, aucune lettre.
+t_sans_pa_sans_lettre() {
+    if ! tplignes "$T/doom1.out" | grep -q '\] [pi-]$'
+    then ok t_sans_pa_sans_lettre
+    else ko t_sans_pa_sans_lettre; fi
+}
+t_sans_pa_sans_lettre
+
 [ "$fails" = 0 ] || { echo "$fails echec(s)"; exit 1; }

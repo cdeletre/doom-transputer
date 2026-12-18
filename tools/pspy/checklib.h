@@ -6,6 +6,7 @@
  */
 
 #define tint_from_link	tint32_from_link
+#define PERIME	 -150	/* pspy : routeur d'un appel precedent (autre marque) */
 #define UNKNOWN	 -140
 #define HALF	 -130
 #define DISK	 -120

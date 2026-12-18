@@ -141,6 +141,8 @@ DA 1A 72 60 5C 43 FB   stl 10 ; ldlp 10 ; ldl 2 ; ldnlp -4 ; ldc 3 ; out   repon
 
 Remettre à zéro un vrai nœud en attente ne change rien pour lui. Ce qui compte est de ne jamais remettre à zéro un de nos nœuds, ce que garantit le contrôle.
 
+**Précision (2026-12-18, trouvée par un test de la tâche 4) :** une réponse avec la marque de la session et le numéro d'un de nos nœuds qui **échoue** au contrôle est classée « non vérifiée » : le lien n'est ni relié ni remis à zéro. Remettre à zéro serait risqué, car un nœud sans registre `0xC0` (ou dont le reset a raté, lettre `i`) garde `PERIME` sur ce lien et ne peut jamais passer le contrôle ; c'est alors lui qui serait remis à zéro. Un numéro inconnu reste « périmé » et remis à zéro. Sur un MC2 tout Parsytec, un relais qui imite un de nos nœuds est remis à zéro de toute façon par le nœud qui le voit sur un lien non-boot (réponse « périmé »).
+
 **Risque restant (déduit) :** avant d'être remis à zéro, un relais pousse les octets de la sonde vers un nœud qui peut être déjà en attente ; ce nœud est alors au milieu d'une commande de boot. S'il est sondé ensuite, il paraît muet et la série de resets de son sondeur le nettoie. S'il doit être chargé par un parent qui a déjà fait sa série, le chargement peut échouer : pspy le dit alors clairement (« chargement rate ... relancer pspy »), sans planter.
 - **Risque connu (déduit, existe déjà avec ispy) :** avant ce reset, le périmé transmet les octets de la sonde sur son ancien chemin. S'ils atteignent un nœud en attente de boot, la sonde y est inoffensive (elle finit par `START`), mais l'octet qui la suit pourrait être pris pour un petit programme. À surveiller dans l'essai de Duncan.
 

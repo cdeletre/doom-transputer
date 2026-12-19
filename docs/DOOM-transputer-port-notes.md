@@ -2299,3 +2299,14 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 - Les liens 0 et 1 du T400 sortent-ils sur le fond de panier de la section d'extension du MC2, vers le NCM ou un connecteur ?
 - Le registre de reset du T400 remet-il à zéro le T805 de la même carte ? Le document renvoie à la notice de la TIP-MFG, que nous n'avons pas.
 - Premier essai sans risque : lire et écrire la VRAM depuis le T805 (`peek`/`poke` en `$90000000`), puis la tester en entier. Il faudrait ajouter à `mtest`/`pspy` une option pour une fenêtre d'adresses.
+
+**Suite (2026-12-19) : remplacer le T400 par un T800 ?** Duncan a des T800 ; le T400 de la VPU tourne à 20 MHz.
+
+Sources : fiches INMOS/SGS-Thomson *IMS T400* et *IMS T805* (transputer.net, `ibooks/dsheets/t400.pdf`, `t805.pdf`, copies non gardées).
+- **Brochage :** le T400 est « pin compatible with IMS T805, IMS T800, IMS T425 » (fiche T400 p. 1). Ses boîtiers : PGA 84, PLCC 84, PQFP/TQFP 100. Le T805 n'existe qu'en PGA 84 et CQFP 100 (fiche T805 p. 1).
+- **Liens 2 et 3 :** à leurs emplacements, le T400 a des broches « HoldToGND » (aux places des LinkIn) et « DoNotWire » (aux places des LinkOut) (fiche T400, fig. 9.3). Sur une carte faite pour un T400, les entrées des liens 2 et 3 d'un T800 seraient donc à la masse (déduit), donc pas de faux boot. Ces liens resteraient en revanche inutilisables : la carte ne sort que 2 liens du processeur de contrôle (notice VPU p. 4).
+- **Vitesse :** elle ne se règle ni par logiciel ni par le quartz. ClockIn reste à 5 MHz ; trois broches ProcSpeedSelect0-2, reliées au + ou à la masse sur la carte, choisissent le multiplicateur : 000 = 20 MHz, 010 = 25 MHz, 011 = 30 MHz (fiche T400 tableau 3.2 ; fiche T805 tableau 4.2). Le T400 n'accepte que 000 (« only the 20 MHz speed select combination is available »). La VPU les a donc sans doute reliées directement à la masse (déduit). D'après la fig. 9.3 (PLCC, numéros à vérifier) : ProcSpeedSelect0 = broche 14, ProcSpeedSelect2 = 17, ProcSpeedSelect1 = 22.
+- **Risques en montant la vitesse :**
+  - La puce doit être prévue pour cette vitesse : chiffre après le tiret (T800-20, -25, -30).
+  - La configuration mémoire (MemConfig) est comptée en cycles du processeur. Réglée pour 20 MHz, elle peut être trop rapide pour la DRAM de 1 Mo à 25 ou 30 MHz (déduit). Le rafraîchissement, lui, est compté en cycles de ClockIn et ne change pas.
+- **Intérêt pour DOOM :** faible. Il reste 1 Mo, 2 liens et toujours pas d'accès à la VRAM. Le flottant du T800 ne sert presque pas, DOOM étant en virgule fixe. Seuls avantages : un seul binaire T8 pour tous les nœuds, et +25/+50 % en vitesse si la carte le permet. **Préalable :** que les liens du processeur de contrôle soient joignables (question ci-dessus).

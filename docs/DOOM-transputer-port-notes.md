@@ -2249,3 +2249,53 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
   - `pspy` pourrait alors utiliser aussi le registre de la racine. Aujourd'hui il l'interdit, car la racine est le T800 de la B004.
 - **Ce qu'il ne changerait pas :** les autres nœuds du MC2 ne sont toujours remis à zéro que par leurs voisins. Les vieux routeurs d'`ispy` resteront en place sans `pspy /pa` ou sans Helios.
 - **Écart à vérifier :** sur la B004, `+$10` est un niveau (1 = reset, 0 = relâché ; `b004link.dos`). Sur la carte Parsytec, un « repeated write cycle in the same manner » annule le reset. Si un logiciel Parsytec écrit deux fois 1, la B004 resterait en reset. À vérifier avant d'utiliser un outil DOS Parsytec sur une B004.
+
+### 18.28 Carte TIP-VPU : le T400 et les 2 Mo de VRAM des maîtres (2026-12-19)
+
+**Question de Duncan :** les 3 maîtres T805 (1100, 1200, 1300) sont des TIP-VPU : 4 Mo de RAM, 2 Mo de VRAM « triple port », et un T400 avec 1 Mo. Le T400, sa RAM et la VRAM ne servent pas. De mémoire, la VRAM est partagée entre le T400 et le T805. Elle n'est pas contiguë aux 4 Mo du T805, donc ni `ispy` ni Helios ne la voient. Y a-t-il un intérêt à s'en servir ?
+
+**Source :** *TIP-VPU Versatile Processing Unit, Hardware Overview*, Parsytec Industrie Systeme, M. Vyskozil, 14.4.92, en allemand (`~/ref/manuels/par-vpu.pdf`, transputer.net). Scan de 7 pages ; numéros de page du PDF.
+
+**Ce que dit le document :**
+- Deux processeurs (p. 3) : un **T400 de contrôle** (« Kontrollprozessor », CP) et un **T805 à 30 MHz de calcul** (« Rechenprozessor », RP).
+- Le T400 a accès à tous les registres de commande, **mais pas à la VRAM** : « keinen Zugriff auf das VRAM, wo der zweite Prozessor seine Berechnungen durchführt » (p. 3). La VRAM n'est donc **pas partagée** avec le T400, contrairement au souvenir de Duncan. Le T400 a sa propre DRAM de 1 Mo, `$80000000`-`$800FFFFF` (p. 6).
+- Carte mémoire du T805 (p. 6) :
+  - DRAM 4 Mo en `$80000000`-`$803FFFFF` ;
+  - **VRAM 2 Mo en `$90000000`-`$901FFFFF`**, soit 256 Mo plus haut que la fin de la DRAM ;
+  - registre de reset `$000000C0` (comme les nœuds Parsytec, §18.11), registre d'analyse `$00000200` ;
+  - registre du mode page `$00000800` (écriture seule) : bit 0 = 1 pour activer le mode page, 0 pour le couper (p. 7).
+- Temps d'accès du T805 (p. 3) :
+
+  | Accès | Cycles | Durée |
+  |---|---|---|
+  | DRAM | 4 | 133 ns |
+  | VRAM dans la même page de 2 Ko | 3 | 100 ns |
+  | VRAM avec changement de page | 7 | 233 ns |
+  | VRAM sans mode page (*) | 5 | 166 ns |
+
+  (*) Après un rafraîchissement, après un cycle du contrôleur de bus, ou quand le mode page est coupé.
+- Le T805 voit aussi une partie des registres du TIP-BUS : « Parameter RAM » `$00040000`, « VRAM Address RAM » `$00060000` (p. 6).
+- Côté T400 : « Event Rechenprozessor » `$00000700` (une écriture déclenche un Event sur le T805), « Reset Bus Interface » `$00000300`. La VPU n'a **ni contrôleur vidéo ni numériseur** : « kein Applikationsteil (Video-Controller, Digitizer, o.ä.) » (p. 7).
+- Liens (p. 4) :
+  - 6 liens et 2 canaux de synchronisation ;
+  - fond de panier à 8 positions : liens 0-3 du T805, 2 positions de synchronisation, liens 0 et 1 du T400 ;
+  - câblage conseillé : les T805 des VPU en chaîne, chaque T400 accroché par un lien à son T805.
+
+**Déductions :**
+- « Triple port » : un port aléatoire pour le T805, plus les ports série de la VRAM vers le TIP-BUS. Le TIP-BUS relie les modules de traitement d'image de Parsytec (cartes d'acquisition TIP-MFG, TIP-CFG). Dans le MC2, il n'y a aucun de ces modules : ces ports ne servent pas (déduit).
+- `ispy`, `mtest` et Helios mesurent la mémoire en montant depuis `$80000000` et s'arrêtent à la fin de la DRAM. Ils ne peuvent donc pas trouver la VRAM (déduit).
+- **Pas besoin d'indiquer le saut à Helios.** Un transputer n'a pas de protection mémoire : un programme Helios peut écrire directement en `$90000000` avec un pointeur (déduit, à essayer). Le gestionnaire de mémoire d'Helios n'en saura rien et ne la donnera à personne d'autre.
+- Pour DOOM, c'est immédiat : toute la mémoire de jeu (cache du WAD, données du niveau) passe par une seule zone, réservée par `I_ZoneBase()` (`src/z_zone.c`). Sur une VPU, `I_ZoneBase()` peut rendre `0x90000000` et 2 Mo, sans `malloc`. Helios garde ses 4 Mo de DRAM pour lui, le code et les piles.
+- **Mode page :** il faut l'activer en écrivant 1 en `$800`, sinon la VRAM est plus lente que la DRAM (166 ns contre 133 ns). Avec le mode page, l'accès séquentiel (copie, lecture de lumps, bandes horizontales) est plus rapide que la DRAM. L'accès au hasard (textures, colonnes avec un pas de 320 octets) est plus lent (233 ns). Elle convient donc mieux à un cache ou à des tampons qu'au rendu.
+
+**Intérêt :**
+- **La VRAM, oui, à terme.** Dans la topologie 3×10, les nœuds de rendu sont des T800 de 2 Mo, qui ne peuvent pas garder tout le WAD. Un maître a 4 + 2 = 6 Mo : il peut garder tout le WAD shareware (4 Mo) et servir les lumps à sa grappe sans repasser par l'hôte. Coût : quelques lignes, `I_ZoneBase` et l'écriture en `$800`. Ce n'est pas urgent : la v1 tient dans les 4 Mo (§10).
+- **Le T400, peu d'intérêt pour DOOM.**
+  - Il est seul (sans mémoire partagée), lent (20 MHz), avec 1 Mo, 2 liens et sans flottant. Ça fait un 36e processeur très modeste, du niveau d'un nœud de grille en plus faible.
+  - Pour le joindre, il faut un lien : soit un lien du T805, mais les 4 sont pris dans `DOOM3X10.DSC`, soit un lien du T400 sorti sur le fond de panier du MC2. Le §12.2 indique « T36 non câblé » : à confirmer.
+  - Usage possible plus tard : un nœud de service (son, entrées), si ses liens sont accessibles.
+
+**À vérifier (questions pour Duncan) :**
+- Les liens 0 et 1 du T400 sortent-ils sur le fond de panier de la section d'extension du MC2, vers le NCM ou un connecteur ?
+- Le registre de reset du T400 remet-il à zéro le T805 de la même carte ? Le document renvoie à la notice de la TIP-MFG, que nous n'avons pas.
+- Premier essai sans risque : lire et écrire la VRAM depuis le T805 (`peek`/`poke` en `$90000000`), puis la tester en entier. Il faudrait ajouter à `mtest`/`pspy` une option pour une fenêtre d'adresses.

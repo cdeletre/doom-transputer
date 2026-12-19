@@ -2331,3 +2331,41 @@ Sources : fiches INMOS/SGS-Thomson *IMS T400* et *IMS T805* (transputer.net, `ib
 - **TIP-Bus :** il ne relie que des cartes TIP, par un câble en façade, et ni la GDS-II ni les nœuds de grille n'en ont. Pour DOOM, le trafic entre maîtres est minime (les tics) ; ce qui limite, ce sont les pixels vers la GDS-II. Le TIP-Bus n'est donc pas sur le chemin critique. Il faudrait en plus retrouver son protocole : une notice TIP-Bus ou les bibliothèques TIP de Parsytec.
 
 **Suite (2026-12-19) : `pspy /t`.** Pour vérifier la VRAM des VPU (et voir ce que fait une VPU sans carte fille), `pspy` a une option `/t <n> <adresse> <taille>`. Elle teste une plage d'adresses d'un nœud depuis le PC, par les poke et peek du protocole de boot, sans charger de programme. Mode d'emploi : `tools/pspy/README.md`, « Tester une plage d'adresses ». Testée sur le faux MC2 seulement.
+
+### 18.29 Question de Duncan : Helios sur la B008 seule, puis le MC2 en cours de route ? (2026-12-19)
+
+**Question :** démarrer Helios sur la B008 (4 TRAM + SCSI), puis ajouter le MC2 plus tard si besoin. Duncan a vu une commande « connect » et pense qu'elle sert à cela.
+
+**Démarrer sur la B008 seule : oui.** C'est ce que fait déjà l'`initrc` de Duncan (`startns -r /helios/etc/B008scsi.map`, §18.11).
+
+**Les commandes d'Helios 1.31 pour relier des réseaux** (*The Helios Operating System* §2.3.12-13 p. 35-37, §2.5 p. 64, §2.7.11-12 p. 89-94 ; *Helios Application Guide* §5.5 p. 73-76 ; usages relevés dans les binaires de Duncan) :
+- `elink`, `dlink`, `plink`, `clink <lien> <-e|-d|-p>` (« connect link ») :
+  - elles activent, coupent ou mettent en attente un lien entre **deux réseaux Helios qui tournent déjà chacun de leur côté**, chacun avec son serveur réseau et son nom (`/jonNet`, `/maryNet`). Le lien est déclaré `ext` dans les deux cartes ;
+  - on partage alors des fichiers et des serveurs, et l'on peut lancer à la main avec `remote /autreNet/02 ...` si la protection des processeurs est coupée. Mais « the user cannot run an application distributed over processors in more than one network » (p. 36), et le serveur réseau ne place jamais un programme dans l'autre réseau (p. 90).
+- `joinnet <processeur> <lien>` agrandit vraiment un réseau, **mais dans l'autre sens** :
+  - un petit réseau **déjà démarré par son propre processeur d'E/S**, avec son serveur réseau, rejoint un grand réseau qui tourne. Son serveur réseau cède ses processeurs au serveur du grand réseau, puis s'arrête ;
+  - les processeurs ainsi ajoutés ne servent qu'aux sessions ouvertes depuis le petit réseau (p. 37, p. 94).
+- `network` ne fait qu'afficher (`list`, `show`, `showall`, `owners`, `info`, `monitor`).
+
+**Conséquences pour le PC de Duncan** (déduit) :
+- **`joinnet` ne convient pas.** Le MC2 n'a pas de ROM de boot. Pour qu'il ait son propre serveur réseau, il faudrait un 2e serveur d'E/S Helios sur un autre hôte (la B004 sur un 2e PC), car sous DOS un seul serveur d'E/S tourne à la fois. Et ses nœuds ne serviraient qu'aux sessions de ce 2e PC.
+- **`elink`/`clink` non plus**, pour la même raison (2 réseaux démarrés séparément), et parce qu'une application ne peut pas s'étaler sur les deux.
+- **Démarrer à la main depuis la B008** (`remote 00 pa_rboot ...`, comme le §2.7.4 p. 78-79) est possible en principe. Les nœuds ne seraient alors pas dans la carte du serveur réseau : le gestionnaire de task forces ne les utiliserait pas, seul `remote` le pourrait (non essayé).
+
+**Ce qui marche sûrement :** deux cartes, et un redémarrage d'Helios pour changer :
+- `B008scsi.map` au quotidien ;
+- une carte B008 + MC2 (produite par `dsc2rm`, comme `b008mc2.rm`) quand on veut le MC2.
+
+Le redémarrage ne coûte qu'environ une minute ; le disque SCSI n'est pas touché. Relancer `startns` sans redémarrer la racine reste **à essayer** (§18.21).
+
+**À essayer, pour un vrai « en cours de route »** (déduit, rien de documenté) :
+- une seule carte B008 + MC2, lancée MC2 éteint, puis allumage du MC2 et configuration du NCM par la version Helios de `ncmcfg` ;
+- reste à voir si le serveur réseau redémarre de lui-même les nœuds qu'il a trouvés morts (il sait relancer un processeur planté, p. 22 et 40).
+
+Deux risques :
+- le `Configure { ...; pa_c.d }` de la carte échouera, NCM éteint, et peut faire échouer `startns`. Il faudrait l'enlever et configurer le NCM par `ncmcfg` ;
+- tant que le MC2 est éteint, ses nœuds sont « crashed ».
+
+**Avantage du démarrage en deux temps** (B008 d'abord, NCM configuré ensuite) : il évite le piège du §18.11.3. Le reset du slot 0 au démarrage d'Helios sort sur la broche 33 du D37, et s'il atteint le NCM, il déconnecte le réseau de l'utilisateur. Configurer le NCM après le démarrage d'Helios contourne cela.
+
+**Pour DOOM :** la variante « hors Helios » du §18.21 va dans le même sens. Helios reste sur la B008, et le maître démarre lui-même les nœuds du MC2 par ses liens en mode dumb.

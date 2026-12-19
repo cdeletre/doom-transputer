@@ -2310,3 +2310,22 @@ Sources : fiches INMOS/SGS-Thomson *IMS T400* et *IMS T805* (transputer.net, `ib
   - La puce doit être prévue pour cette vitesse : chiffre après le tiret (T800-20, -25, -30).
   - La configuration mémoire (MemConfig) est comptée en cycles du processeur. Réglée pour 20 MHz, elle peut être trop rapide pour la DRAM de 1 Mo à 25 ou 30 MHz (déduit). Le rafraîchissement, lui, est compté en cycles de ClockIn et ne change pas.
 - **Intérêt pour DOOM :** faible. Il reste 1 Mo, 2 liens et toujours pas d'accès à la VRAM. Le flottant du T800 ne sert presque pas, DOOM étant en virgule fixe. Seuls avantages : un seul binaire T8 pour tous les nœuds, et +25/+50 % en vitesse si la carte le permet. **Préalable :** que les liens du processeur de contrôle soient joignables (question ci-dessus).
+
+**Réponses de Duncan (2026-12-19) :**
+- Les T400 de ses VPU et ses T800 sont en **PGA** : échange direct possible.
+- Les 2 liens du T400 sortent de la carte. Ils pourraient être câblés au fond de panier : il reste, lui semble-t-il, **8 liens libres** sur les répartiteurs/intégrateurs.
+- Il ne modifiera pas la carte. Le processeur de contrôle reste donc à 20 MHz, et la DRAM limite de toute façon la vitesse.
+- Les **2 Mo de VRAM sont des cartes d'extension** : 2 sont utilisables, la 3e a des broches cassées (à réparer).
+- De mémoire, le 3e port de la VRAM sert au **TIP-Bus**, câblé en parallèle de la RAM. Il relie deux cartes TIP directement par la RAM, à environ 100 Mbit/s.
+
+**Notice TIP-MFG** (`~/ref/manuels/par-mfg.pdf`, transputer.net, V0.9, allemand ; la notice VPU y renvoie pour les registres) :
+- confirme la VRAM de 2 Mo « auf einer Aufsteckplatine », en `$90000000`-`$901FFFFF`, accessible au transputer et à l'interface TIP-Bus, cette dernière étant prioritaire (p. 4, 21) ;
+- 2 connecteurs TIP-Bus (Metral) **en façade** (p. 2, vue du module) ; une « 50 MHz Bus-Clock » (p. 11) ;
+- registres du TIP-Bus : Go `$1000`, Channel RAM `$20000`, Parameter RAM `$30000`, VRAM Address RAM `$40000` (p. 22 ; adresses différentes sur la VPU, notice VPU p. 6). **Leur fonctionnement n'est pas décrit** dans ces deux notices.
+- La notice GDS-II ne parle pas de TIP-Bus : la GDS-II n'en a pas (déduit de `gds2.txt`).
+
+**Conséquences (déduites) :**
+- **Un maître sur trois n'aura pas de VRAM** tant que la 3e carte n'est pas réparée. Le code ne doit pas la supposer présente : `I_ZoneBase()` doit la tester au démarrage (écrire puis relire un motif) et, sinon, se contenter de la DRAM.
+- **À vérifier d'abord avec `pspy`/`mtest` :** sur une VPU sans carte fille, une lecture en `$90000000` rend-elle n'importe quoi, ou bloque-t-elle le T805 ? Un transputer ne connaît pas d'erreur de bus, mais la logique de la carte pourrait retenir MemWait.
+- **Processeurs de contrôle joignables :** 3 × 2 liens = 6 ≤ 8 liens libres. Une fois câblés sur des canaux libres du NCM, ils deviennent de petits nœuds configurables (20 MHz, 1 Mo, 2 liens). Il faudra savoir sur quels canaux ils arrivent, et comment `ncmcfg` et le NCM les nomment : ce ne sont ni des nœuds de grille ni des spéciaux `1100`-`1400` connus.
+- **TIP-Bus :** il ne relie que des cartes TIP, par un câble en façade, et ni la GDS-II ni les nœuds de grille n'en ont. Pour DOOM, le trafic entre maîtres est minime (les tics) ; ce qui limite, ce sont les pixels vers la GDS-II. Le TIP-Bus n'est donc pas sur le chemin critique. Il faudrait en plus retrouver son protocole : une notice TIP-Bus ou les bibliothèques TIP de Parsytec.

@@ -243,3 +243,19 @@ Il renvoie `a1.txt`, `a2.txt`, `b1.txt`, `b2.txt`, `m.txt`, `d.txt` et les journ
 
 - Noms internes, découpage des fichiers de l'adaptateur, format exact des lignes `/i`.
 - Délais d'attente des sondes : ceux d'ispy, sans les modifier sauf besoin mesuré.
+
+## Ajout du 2026-12-19 : `/t`, test d'une plage d'adresses
+
+Demande de l'utilisateur (notes §18.28) : vérifier les 2 Mo de VRAM des TIP-VPU, en `$90000000`-`$901FFFFF`, que `mtest` ne voit pas. `mtest32` teste depuis le bas de la mémoire, et son tableau `[#4000000]INT` s'arrête à `$8FFFFFFF`.
+
+- **Syntaxe :** `pspy ... /t <n> <adresse> <taille>`. Nœud = numéro de la carte de `pspy` ; adresse et taille en hexadécimal, multiples de 4. Plage dans `[$80000074, $FFFFFFFF]` : les adresses positives sont des registres, et le bas de la RAM interne tient les mots des liens et l'en-tête. Sont refusés aussi : la racine, un C004, un 16 bits. Un seul nœud par appel.
+- **Moyen, sans nouveau code transputer :**
+  - arrêt du nœud (`TAG_HALT`), puis son parent en mode brut vers lui (`pa_brut`, comme `pa_reset_links`) ;
+  - écritures en paquets de 28 poke ;
+  - lectures en paquets de 60 mots. Chaque paquet commence par un poke de l'en-tête `$80000070` = `(A55A << 16) | (2 + 4n)`, suivi du peek de l'en-tête et des n peek. Le processus « return packets » de `check32.occ`, chez le parent, lit les 2 premiers octets comme une longueur et renvoie `5A A5` puis les n mots. Déduit des sources, vérifié sur le faux seulement.
+- **Test :**
+  - lecture du premier mot (présence) ;
+  - 2 passes d'écriture puis de relecture. Motif `(a × 9E3779B1) ^ 5A5A5A5A`, puis son complément. Repliement reconnu si la valeur lue est le motif d'une adresse de la plage distante d'une puissance de 2.
+  - Code 0 si bon, 1 sinon. Lignes `# memoire` sur la sortie standard et dans le journal `/j`.
+- **Faux MC2 :** options `mem=P:A:T[:R]`, `bloque=P:A:T` et `colle=P:M`.
+- **Code :** `plage.c`/`plage.h` (licence MIT) ; tests `tests/test_plage.c` et `t_t_*` dans `test_pspy.sh`.

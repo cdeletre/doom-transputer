@@ -513,6 +513,72 @@ t_d_lex() {
 }
 t_d_lex
 
+# ---- /t : test d'une plage d'adresses (noeud 4 = 1100 dans petit.dsc) ----
+t_t_bon() {
+    PSPY_FAKE=dsc=$P,mem=1100:90000000:2000,etat=$T/t1 "$B" -r -pa -x \
+        -t 4 90000000 2000 -j "$T/t1.j" < /dev/null > "$T/t1.out" 2> "$T/t1.err"; rc=$?
+    PSPY_FAKE=dsc=$P,mem=1100:90000000:2000 "$B" -r -x -t 4 '#90000000' 0x2000 \
+        < /dev/null > "$T/t1b.out" 2> "$T/t1b.err"; rc2=$?
+    if [ "$rc" = 0 ] && [ "$(lignes "$T/t1.out")" = 5 ] \
+       && grep -q '^# memoire : noeud 4, 90000000 a 90001FFC (8 Ko)' "$T/t1.out" \
+       && grep -q '^# memoire : bon (2048 mots, 2 passes)' "$T/t1.out" \
+       && grep -q '^# memoire : noeud 4 arrete' "$T/t1.out" \
+       && grep -q '^# memoire : bon' "$T/t1.j" \
+       && grep -q '^1100 0 ' "$T/t1" \
+       && [ "$rc2" = 0 ] && grep -q '^# memoire : bon' "$T/t1b.out"
+    then ok t_t_bon
+    else ko "t_t_bon (codes $rc $rc2)"; cat "$T/t1.out" "$T/t1.err" "$T/t1b.out"; fi
+}
+t_t_bon
+
+t_t_defauts() {
+    PSPY_FAKE=dsc=$P,mem=1100:90000000:2000:1000 "$B" -r -pa -x -t 4 90000000 2000 \
+        < /dev/null > "$T/t2.out" 2> "$T/t2.err"; rc=$?
+    PSPY_FAKE=dsc=$P,mem=1100:90000000:2000,colle=1100:00000100 "$B" -r -pa -x \
+        -t 4 90000000 2000 < /dev/null > "$T/t3.out" 2> "$T/t3.err"; rc2=$?
+    PSPY_FAKE=dsc=$P,bloque=1100:90000000:1000 "$B" -r -pa -x -t 4 90000000 2000 \
+        < /dev/null > "$T/t4.out" 2> "$T/t4.err"; rc3=$?
+    if [ "$rc" = 1 ] && grep -q 'valeur ecrite en 90001000, repliement' "$T/t2.out" \
+       && grep -q '^# memoire : 2048 lectures fausses sur 4096' "$T/t2.out" \
+       && grep -q '^# memoire : dont 2048 repliements' "$T/t2.out" \
+       && [ "$(grep -c '^# memoire faux' "$T/t2.out")" = 16 ] \
+       && [ "$rc2" = 1 ] && grep -q 'bits faux 00000100$' "$T/t3.out" \
+       && ! grep -q 'repliement' "$T/t3.out" \
+       && [ "$rc3" = 1 ] && grep -q '^# memoire : pas de reponse a la lecture de 90000000' "$T/t4.out" \
+       && [ "$(lignes "$T/t4.out")" = 5 ]
+    then ok t_t_defauts
+    else ko "t_t_defauts (codes $rc $rc2 $rc3)"; cat "$T/t2.out" "$T/t3.out" "$T/t4.out"; fi
+}
+t_t_defauts
+
+t_t_refus() {
+    PSPY_FAKE=dsc=$P "$B" -r -x -t 0 90000000 100 < /dev/null > "$T/r1.out" 2>&1; rc=$?
+    PSPY_FAKE=dsc=$P "$B" -r -x -t 9 90000000 100 < /dev/null > "$T/r2.out" 2>&1; rc2=$?
+    PSPY_FAKE=dsc=$P "$B" -r -x -t 4 000000C0 4 < /dev/null > "$T/r3.out" 2>&1; rc3=$?
+    PSPY_FAKE=dsc=$P "$B" -r -x -t 4 90000000 < /dev/null > "$T/r4.out" 2>&1; rc4=$?
+    if [ "$rc" = 1 ] && grep -q '^# memoire : noeud 0 : racine' "$T/r1.out" \
+       && [ "$rc2" = 1 ] && grep -q '^# memoire : noeud 9 absent' "$T/r2.out" \
+       && [ "$rc3" = 1 ] && grep -q 'option T : plage avant 80000074' "$T/r3.out" \
+       && [ "$(lignes "$T/r3.out")" = 0 ] \
+       && [ "$rc4" = 1 ] && grep -q 'option T : noeud, adresse et taille' "$T/r4.out"
+    then ok t_t_refus
+    else ko "t_t_refus (codes $rc $rc2 $rc3 $rc4)"; cat "$T/r1.out" "$T/r2.out" "$T/r3.out" "$T/r4.out"; fi
+}
+t_t_refus
+
+# Noeud loin de la racine (plusieurs routeurs) : processeur 9 de DOOM3X10.
+t_t_doom() {
+    PSPY_FAKE=dsc=$D "$B" -r -pa -x -d "$D" < /dev/null > "$T/t5a.out" 2> /dev/null
+    n=$(sed -n 's/^# dsc : noeud pspy \([0-9]*\) = processeur 9$/\1/p' "$T/t5a.out")
+    PSPY_FAKE=dsc=$D,mem=9:90000000:1000 "$B" -r -pa -x -t "$n" 90000000 1000 \
+        < /dev/null > "$T/t5.out" 2> "$T/t5.err"; rc=$?
+    if [ -n "$n" ] && [ "$rc" = 0 ] && grep -q '^# memoire : bon (1024 mots' "$T/t5.out" \
+       && [ "$(lignes "$T/t5.out")" = 37 ]
+    then ok "t_t_doom (noeud $n)"
+    else ko "t_t_doom (noeud $n, code $rc)"; cat "$T/t5.out" "$T/t5.err"; fi
+}
+t_t_doom
+
 # Executables DOS (OpenWatcom) : construits par la cible dos.
 t_dos_exe() {
     W=${WATCOM:-$HOME/opt/openwatcom}

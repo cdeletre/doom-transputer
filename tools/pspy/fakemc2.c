@@ -41,6 +41,7 @@
 #define MAXN    (DSC_MAXPROC + 1)
 #define MAXCUT  32
 #define MAXMEM  16
+#define MAXZONE 4               /* zones mem= / bloque= par noeud */
 #define MAXRQ   65536
 #define MAXLOG  256
 #define MAXC0   8192            /* ecritures 0xC0 journalisees */
@@ -143,6 +144,13 @@ typedef struct {
     int c0der;                  /* entree du journal 0xC0 sans suivant, -1 */
     struct { unsigned long a, v; } mem[MAXMEM];
     int nmem;
+    /* zones de memoire (options mem= et bloque=) : [a, a+t), reelle sur
+     * r octets (repliement), mots alloues ; bloque : un acces arrete le
+     * noeud (bus qui ne repond pas) */
+    struct { unsigned long a, t, r; unsigned long *mot; int bloque; }
+        zone[MAXZONE];
+    int nzone;
+    unsigned long colle;        /* bits colles a 0 dans les zones */
 } node;
 
 struct fake_mc2 {
@@ -285,9 +293,20 @@ static unsigned long le32(const unsigned char *b)
          | ((unsigned long)b[2] << 16) | ((unsigned long)b[3] << 24);
 }
 
-static unsigned long mem_get(const node *x, unsigned long a)
+/* Zone qui contient l'adresse a, ou -1. */
+static int zone_de(const node *x, unsigned long a)
 {
     int k;
+    for (k = 0; k < x->nzone; k++)
+        if (a >= x->zone[k].a && a - x->zone[k].a < x->zone[k].t) return k;
+    return -1;
+}
+
+static unsigned long mem_get(const node *x, unsigned long a)
+{
+    int k = zone_de(x, a);
+    if (k >= 0)
+        return x->zone[k].mot[((a - x->zone[k].a) % x->zone[k].r) / 4];
     for (k = 0; k < x->nmem; k++)
         if (x->mem[k].a == a) return x->mem[k].v;
     return 0;
@@ -295,7 +314,12 @@ static unsigned long mem_get(const node *x, unsigned long a)
 
 static void mem_put(node *x, unsigned long a, unsigned long v)
 {
-    int k;
+    int k = zone_de(x, a);
+    if (k >= 0) {
+        x->zone[k].mot[((a - x->zone[k].a) % x->zone[k].r) / 4] =
+            v & 0xFFFFFFFFUL & ~x->colle;
+        return;
+    }
     for (k = 0; k < x->nmem; k++)
         if (x->mem[k].a == a) { x->mem[k].v = v; return; }
     if (x->nmem < MAXMEM) {
@@ -770,6 +794,12 @@ static int boot_byte(fake_mc2 *f, int i, int link, unsigned char b)
     if (link != x->bootlink) return 0;
     x->buf[x->have++] = b;
     if (x->have < x->need) return 1;
+    if (x->cmd <= 1 && zone_de(x, le32(x->buf)) >= 0
+        && x->zone[zone_de(x, le32(x->buf))].bloque) {
+        stop_prog(x);                   /* le bus ne repond pas : arret */
+        x->state = FAKE_AUTRE;
+        return 1;
+    }
     if (x->cmd == 0) {
         unsigned long a = le32(x->buf), v = le32(x->buf + 4);
         idle(x);
@@ -881,6 +911,13 @@ static void load_state(fake_mc2 *f)
     fclose(fp);
 }
 
+static void fake_free_zones(fake_mc2 *f)
+{
+    int i, k;
+    for (i = 0; i < f->nn; i++)
+        for (k = 0; k < f->n[i].nzone; k++) free(f->n[i].zone[k].mot);
+}
+
 fake_mc2 *fake_new(const char *opts, char *err, int errlen)
 {
     fake_mc2 *f;
@@ -889,6 +926,10 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
     int u = 1, racine = 2, exact = 0;
     int cut_p[MAXCUT], cut_l[MAXCUT], ncut = 0;
     int nsr[MAXCUT], nnsr = 0;
+    struct { int p, bloque; unsigned long a, t, r; } zo[MAXCUT];
+    int nzo = 0;
+    struct { int p; unsigned long m; } co[MAXCUT];
+    int nco = 0;
     dsc_net net;
     route_edge e[DSC_MAXLINK];
     char m[300];
@@ -918,6 +959,54 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
                 return NULL;
             }
             nsr[nnsr++] = a;
+        }
+        else if (strncmp(tok, "mem=", 4) == 0 || strncmp(tok, "bloque=", 7) == 0) {
+            /* mem=P:A:T[:R] ou bloque=P:A:T, nombres hexadecimaux */
+            char *q = strchr(tok, '=') + 1, *fin;
+            unsigned long v[4];
+            int nv = 0;
+            if (nzo == MAXCUT) {
+                seterr(err, errlen, "trop d'options mem ou bloque (32 au plus)");
+                return NULL;
+            }
+            zo[nzo].p = (int)strtol(q, &fin, 10);
+            while (*fin == ':' && nv < 4) {
+                q = fin + 1;
+                v[nv++] = strtoul(q, &fin, 16);
+                if (fin == q) break;
+            }
+            zo[nzo].bloque = tok[0] == 'b';
+            if (*fin || nv < 2 || nv > (zo[nzo].bloque ? 2 : 3)
+                || v[1] == 0 || (v[0] & 3) || (v[1] & 3)
+                || v[0] > 0xFFFFFFFFUL || v[1] - 1 > 0xFFFFFFFFUL - v[0]
+                || (nv == 3 && (v[2] == 0 || (v[2] & 3) || v[2] > v[1]))) {
+                snprintf(m, sizeof m, "zone invalide : %s", tok);
+                seterr(err, errlen, m);
+                return NULL;
+            }
+            zo[nzo].a = v[0];
+            zo[nzo].t = v[1];
+            zo[nzo].r = nv == 3 ? v[2] : v[1];
+            nzo++;
+        } else if (strncmp(tok, "colle=", 6) == 0) {
+            char *fin;
+            if (nco == MAXCUT) {
+                seterr(err, errlen, "trop d'options colle (32 au plus)");
+                return NULL;
+            }
+            co[nco].p = (int)strtol(tok + 6, &fin, 10);
+            if (*fin != ':') {
+                snprintf(m, sizeof m, "option invalide : %s", tok);
+                seterr(err, errlen, m);
+                return NULL;
+            }
+            co[nco].m = strtoul(fin + 1, &fin, 16);
+            if (*fin) {
+                snprintf(m, sizeof m, "option invalide : %s", tok);
+                seterr(err, errlen, m);
+                return NULL;
+            }
+            nco++;
         }
         else if (strcmp(tok, "x") == 0) exact = 1;
         else if (strncmp(tok, "etat=", 5) == 0 && strlen(tok + 5) < sizeof etat)
@@ -998,6 +1087,43 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
         }
         f->n[i].sansreg = 1;
     }
+    for (k = 0; k < nzo; k++) {
+        node *x;
+        i = find(f, zo[k].p);
+        if (i < 0 || f->n[i].nzone == MAXZONE) {
+            snprintf(m, sizeof m, i < 0 ? "zone : processeur %d inconnu"
+                     : "zone : plus de 4 zones pour le processeur %d", zo[k].p);
+            seterr(err, errlen, m);
+            fake_free_zones(f);
+            free(f);
+            return NULL;
+        }
+        x = &f->n[i];
+        x->zone[x->nzone].a = zo[k].a;
+        x->zone[x->nzone].t = zo[k].t;
+        x->zone[x->nzone].r = zo[k].r;
+        x->zone[x->nzone].bloque = zo[k].bloque;
+        x->zone[x->nzone].mot = zo[k].bloque ? NULL
+            : (unsigned long *)calloc(zo[k].r / 4, sizeof(unsigned long));
+        if (!zo[k].bloque && !x->zone[x->nzone].mot) {
+            seterr(err, errlen, "memoire");
+            fake_free_zones(f);
+            free(f);
+            return NULL;
+        }
+        x->nzone++;
+    }
+    for (k = 0; k < nco; k++) {
+        i = find(f, co[k].p);
+        if (i < 0) {
+            snprintf(m, sizeof m, "colle : processeur %d inconnu", co[k].p);
+            seterr(err, errlen, m);
+            fake_free_zones(f);
+            free(f);
+            return NULL;
+        }
+        f->n[i].colle |= co[k].m;
+    }
     if (f->etat[0]) load_state(f);
     return f;
 }
@@ -1033,6 +1159,7 @@ void fake_free(fake_mc2 *f)
             fclose(fp);
         }
     }
+    fake_free_zones(f);
     free(f);
 }
 

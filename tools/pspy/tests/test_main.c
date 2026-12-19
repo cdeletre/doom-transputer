@@ -24,6 +24,7 @@ void t_fake_etat_routeur(void);
 void t_fake_racine_c0_routeur(void);
 void t_fake_options_invalides(void);
 void t_fake_temoin(void);
+void t_fake_memoire_zones(void);
 void t_pa_id(void);
 void t_pa_temoin_code(void);
 void t_pa_session(void);
@@ -41,6 +42,9 @@ void t_dc_en_trop(void);
 void t_dc_en_trop_inconnu(void);
 void t_dc_boot_autre(void);
 void t_delai_pas_55ms(void);
+void t_pt_args(void);
+void t_pt_motif(void);
+void t_pt_paquets(void);
 
 #define RUN(t) do { int f0 = t_fails; t(); \
     printf("%-28s %s\n", #t, t_fails == f0 ? "ok" : "ECHEC"); } while (0)
@@ -62,6 +66,7 @@ int main(void)
     RUN(t_fake_racine_c0_routeur);
     RUN(t_fake_options_invalides);
     RUN(t_fake_temoin);
+    RUN(t_fake_memoire_zones);
     RUN(t_pa_id);
     RUN(t_pa_temoin_code);
     RUN(t_pa_session);
@@ -79,6 +84,9 @@ int main(void)
     RUN(t_dc_en_trop_inconnu);
     RUN(t_dc_boot_autre);
     RUN(t_delai_pas_55ms);
+    RUN(t_pt_args);
+    RUN(t_pt_motif);
+    RUN(t_pt_paquets);
     printf("%d verifications, %d echec(s)\n", t_checks, t_fails);
     return t_fails ? 1 : 0;
 }

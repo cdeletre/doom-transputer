@@ -19,6 +19,14 @@ enum { FAKE_ATTENTE, FAKE_TYPE, FAKE_ROUTEUR, FAKE_AUTRE, FAKE_TEMOIN };
 typedef struct fake_mc2 fake_mc2;
 
 /* opts : "dsc=F[,u=N][,racine=L][,coupe=P:L]...[,sansreg=P]...[,etat=F][,x]"
+ * plus, pour le test d'une plage d'adresses (pspy /t), des zones de
+ * memoire par processeur P (numero du .dsc, ou FAKE_RACINE), adresses et
+ * tailles en hexadecimal, multiples de 4 :
+ *   mem=P:A:T[:R]  RAM de A a A+T, reelle sur R octets (repliement) ;
+ *   bloque=P:A:T   un peek ou un poke dans la zone arrete le noeud (bus
+ *                  qui ne repond pas) ;
+ *   colle=P:M      bits de M colles a 0 dans les zones mem de P.
+ * Hors zone, la memoire reste la petite table de 16 mots.
  * NULL et err=NULL/errlen=0 autorises pour err. */
 fake_mc2 *fake_new(const char *opts, char *err, int errlen);
 void fake_free(fake_mc2 *f);                 /* ecrit l'etat si etat=F */

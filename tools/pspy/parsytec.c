@@ -99,6 +99,11 @@ static int brut(LINK l, struct tpstats *p, int link)
     return tryroute(l, p, link) && ecrit(l, TPBOOT, sizeof TPBOOT);
 }
 
+int pa_brut(LINK l, struct tpstats *p, int link)
+{
+    return brut(l, p, link);
+}
+
 int pa_temoin_boot(LINK l, struct tpstats *p, int link, int session)
 {
     unsigned char code[33];

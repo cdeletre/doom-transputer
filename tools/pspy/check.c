@@ -66,6 +66,7 @@ char *PROGRAM_NAME = "pspy";
 #include "checklib.h"
 #include "cklib.h"
 #include "parsytec.h"           /* pspy : mode Parsytec /pa */
+#include "plage.h"              /* pspy : /t, test d'une plage d'adresses */
 #include "dsccmp.h"             /* pspy : comparaison au .dsc (/d) */
 
 #include "type16.h"
@@ -108,6 +109,8 @@ void Usage(void)
 	printf(" %ce        :  garde les liens du .dsc tels quels (comme ncmcfg -x)\n", SWITCHAR);
 	printf(" %cj <file> :  journal : lignes de trace de pspy (# reset ...) dans ce\n", SWITCHAR);
 	printf("              fichier, en plus de la sortie d'erreur avec %ci\n", SWITCHAR);
+	printf(" %ct <n> <adr> <taille> :  teste la plage d'adresses (hexa) du noeud n ;\n", SWITCHAR);
+	printf("              le noeud reste arrete (relancer %cr %cpa ensuite)\n", SWITCHAR, SWITCHAR);
 	printf(" %cm <file> :  accepte, sans effet (fichier de carte jamais lu)\n", SWITCHAR);   /* pspy */
 	printf(" %cx        :  ignore any network template\n", SWITCHAR);
 #ifdef RISCOS
@@ -170,6 +173,9 @@ static int DscUser = 1;
 static int DscExact = FALSE;
 /* pspy : /j fichier, journal des lignes de trace de pspy */
 static char *JournalFile = NULL;
+/* pspy : /t noeud adresse taille */
+static int PlageNoeud = -1;
+static unsigned long PlageA, PlageT;
 static FILE *pa_journal = NULL;
 static dsc_net DscNet;
 static route_edge DscEdges[DSC_MAXLINK];
@@ -1312,6 +1318,25 @@ void getparams(int argc, char *argv[],
 		    AbortExit(PROGRAM_NAME, "nom de fichier manquant apres l'option J");
 		JournalFile = *++argv;
 		break;
+	    case 't':
+	    case 'T':
+		/* pspy : /t noeud adresse taille */
+		if (c[1] != '\0')
+		    Usage();
+		if (argc < 4)
+		    AbortExit(PROGRAM_NAME, "option T : noeud, adresse et taille attendus");
+		{
+		    char err[120], *fin;
+		    long n = strtol(argv[1], &fin, 10);
+		    if (*fin != '\0' || fin == argv[1] || n < 0 || n > 32767)
+			AbortExit(PROGRAM_NAME, "option T : numero de noeud invalide");
+		    if (pt_args(argv[2], argv[3], &PlageA, &PlageT, err) != 0)
+			AbortExit(PROGRAM_NAME, "option T : %s", err);
+		    PlageNoeud = (int) n;
+		}
+		argv += 3;
+		argc -= 3;
+		break;
 	    case 'x':
 	    case 'X':
 		*kong = FALSE;
@@ -1683,6 +1708,26 @@ static int pa_compare(struct tpstats *root, struct tpstats *reference)
     return same;
 }
 
+/* pspy : /t, apres l'exploration. 0 bon, 1 mots faux, 2 impossible ou
+ * pas de reponse (lignes "# memoire" sur la sortie standard). */
+static int plage_lance(void)
+{
+    struct tpstats *p = find(root, PlageNoeud);
+    if (p == NULL || p->routelen < 0) {
+        printf("# memoire : noeud %d absent de la carte\n", PlageNoeud);
+        return 2;
+    }
+    if (class(p->tptype) == C4 || bpw(p->tptype) != 4) {
+        printf("# memoire : noeud %d : pas un transputer 32 bits\n", PlageNoeud);
+        return 2;
+    }
+    if (p->routelen == 0) {
+        printf("# memoire : noeud %d : racine (B004), /t impossible\n", PlageNoeud);
+        return 2;
+    }
+    return pt_teste(TheLink, p, PlageA, PlageT, pa_journal);
+}
+
 /*{{{  main */
 int main(int argc, char *argv[]) {
     struct tpstats *reference = NULL;
@@ -1693,6 +1738,7 @@ int main(int argc, char *argv[]) {
     int             c4reset = FALSE, c4set = FALSE, mapfile = FALSE;
     int do_reset = TRUE;
     int DscOk = FALSE, dsc_rc = 0;      /* pspy : /d */
+    int plage_rc = 0;                   /* pspy : /t */
 
     FileName[0] = '\0';
     LinkName[0] = '\0';
@@ -1855,6 +1901,11 @@ int main(int argc, char *argv[]) {
 		c4read = 1;
 	}
     writeresults(root, LinkName, c4read, kong);
+    if (PlageNoeud >= 0) {      /* pspy : /t, le lien est encore ouvert */
+        fflush(stdout);
+        plage_rc = plage_lance();
+        fflush(stdout);
+    }
     CloseLink(TheLink);
     if (DscFile != NULL) {      /* pspy : rapport "# dsc" en fin de sortie */
         if (DscOk)
@@ -1867,6 +1918,8 @@ int main(int argc, char *argv[]) {
         if (dsc_rc != 0)
             return 1;
     }
+    if (plage_rc != 0)          /* pspy : /t */
+        return 1;
     
     /*{{{  display result info and return() */
     switch (same) {

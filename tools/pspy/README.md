@@ -1,6 +1,6 @@
 # pspy : ispy et mtest pour DOS, avec un mode Parsytec
 
-Pour Duncan. Dernière mise à jour : 2026-12-18. Le programme est écrit et passe ses tests sur un faux MC2 sous Linux. **Il n'a jamais tourné sur le vrai matériel.** Ce fichier dit quoi essayer et quoi renvoyer.
+Pour Duncan. Dernière mise à jour : 2026-12-19 (option `/t`). Le programme est écrit et passe ses tests sur un faux MC2 sous Linux. **Il n'a jamais tourné sur le vrai matériel.** Ce fichier dit quoi essayer et quoi renvoyer.
 
 ## À quoi ça sert
 
@@ -9,6 +9,7 @@ Pour Duncan. Dernière mise à jour : 2026-12-18. Le programme est écrit et pas
 - **Le mode `/pa`.** Sur le MultiCluster-2, `ispy` ne marche qu'au premier appel après une configuration du NCM. Ensuite, seul le premier nœud répond. Notre explication (déduite, notes §18.23) : les nœuds suivants font encore tourner le routeur de l'appel précédent. Avec `/pa`, `pspy` remet à zéro ces nœuds par leur registre Parsytec `0xC0` et trouve le réseau à chaque appel, sans repasser par le NCM.
 - **Une lettre en fin de ligne** (`p`, `i` ou `-`) qui dit si ce reset a marché.
 - **`/d`** qui compare le réseau trouvé à un fichier `.dsc`.
+- **`/t`** qui teste une plage d'adresses d'un nœud, par exemple les 2 Mo de VRAM d'une TIP-VPU, qu'`ispy` et `mtest` ne voient pas.
 
 `mtest.exe` est le `mtest` du même dépôt (version 3.22), recompilé. Il lit la sortie de `pspy` comme celle d'`ispy`. Le `MTEST.EXE` du kit de geekdot devrait la lire aussi : c'est **déduit** des sources 3.23 de wotug (même `lex()`), la version exacte du `MTEST.EXE` du kit n'est pas connue.
 
@@ -41,6 +42,7 @@ Options ajoutées :
 | `/d <fichier.dsc>` | compare le réseau trouvé à ce plan, après l'exploration |
 | `/u <n>` | entrée utilisateur du plan, de 1 à 8 (1 par défaut). Sert seulement avec `/d`. |
 | `/e` | garde les liens du `.dsc` tels quels, comme `ncmcfg -x`. Sert seulement avec `/d`. |
+| `/t <n> <adresse> <taille>` | teste la plage d'adresses du nœud `n` (numéro de la carte de `pspy`), adresse et taille en hexadécimal (`90000000`, `#90000000` ou `0x90000000`). Voir « Tester une plage d'adresses ». **Le nœud reste arrêté** : relancer `pspy /r /pa` ensuite. |
 | `/j <fichier>` | journal : les lignes de trace de `pspy` (`# session Parsytec`, `# reset Parsytec`, `# lien`, `# temoin`, `# lettre`, et le message « chargement rate ») vont dans ce fichier, avec ou sans `/i`. Avec `/i`, elles restent aussi sur la sortie d'erreur. La sortie standard ne change pas. Si le fichier ne peut pas être ouvert : `pspy : journal FICHIER impossible a ouvrir`, code de sortie 1, rien n'est exploré. |
 
 **Attention : avec l'`ispy` d'origine, `/pa` est lu comme `/p`.** Il attend alors un modèle de réseau au clavier et paraît bloqué. Ctrl-C pour sortir. C'est pour cela qu'il faut lancer `pspy.exe`, pas `ispy.exe`.
@@ -58,6 +60,48 @@ pspy /r /pa /i /j j.txt > b.txt
 Le premier donne la RAM et sa vitesse pour chaque nœud. Le deuxième écrit le réseau trouvé, puis le rapport du `.dsc`, dans `b.txt`. Le troisième écrit le réseau dans `b.txt` et la trace du mode `/pa` dans `j.txt`.
 
 **Durée (estimation, déduite du faux MC2) :** sans `/i`, `pspy` n'écrit rien avant la fin. Sur DOOM3X10, un appel `/pa` devrait prendre de l'ordre d'une demi-minute à une minute ou deux, soit 2 à 4 fois un `ispy` ordinaire : le faux MC2 compte environ 10 s d'attentes pour un appel sans `/pa` et 25 s avec `/pa` (environ 90 resets de liens), et sous DOS chaque attente de 10 ms dure en fait 55 à 110 ms (pas de 55 ms de l'horloge). Le journal `/j` se remplit au fur et à mesure : s'il ne bouge plus pendant plusieurs minutes, `pspy` est bloqué (Ctrl-C, et garder le journal).
+
+## Tester une plage d'adresses (`/t`)
+
+`pspy /r /pa /t 4 90000000 200000 /j t.txt > t4.txt`
+
+Teste les 2 Mo à partir de `$90000000` sur le nœud 4 de la carte. C'est l'adresse de la VRAM des TIP-VPU, d'après la notice Parsytec de la carte, p. 6 (notes §18.28). L'exploration se fait d'abord, comme d'habitude : la carte sort en entier, puis viennent les lignes `# memoire`. Le numéro du nœud est celui de la carte de `pspy`. Avec `/d`, la ligne `# dsc : noeud pspy N = processeur 1100` le donne pour un maître.
+
+**Comment ça marche.** Aucun programme n'est chargé sur le nœud.
+- `pspy` arrête le nœud, qui se remet en attente de boot (comme pour le reset `/pa`).
+- Son parent lui passe les octets tels quels. `pspy` écrit et lit alors la mémoire du nœud avec les commandes du protocole de boot (poke et peek).
+- Un nœud en attente de boot répond à un peek par le mot lu, sans longueur devant. Le routeur du parent prend les 2 premiers octets reçus pour la longueur d'un paquet. `pspy` écrit donc d'abord, en `$80000070`, un mot d'en-tête qui contient cette longueur, puis lit cet en-tête suivi des mots voulus. Le parent renvoie le tout au PC en un seul paquet.
+
+Tout cela est **déduit** des sources d'`ispy` (`check32.occ`) et vérifié sur le faux MC2 seulement. Le premier essai dira si ça marche sur la vraie machine.
+
+**Le test.** D'abord une lecture du premier mot. Ensuite deux passes : écriture de toute la plage, puis relecture. La 2e passe écrit le complément de la 1re, pour que chaque bit passe par 0 et par 1. Le motif dépend de l'adresse et il est brouillé : un repliement se reconnaît (la plage est plus grande que la mémoire réelle, la fin de la plage retombe sur le début), et un bit collé ne se confond pas avec un repliement. La plage est effacée.
+
+**Durée (estimation) :** 2 Mo font environ 20 Mo d'échanges sur le lien de la B004, soit une à quelques minutes sous DOS. Un point s'affiche à l'écran tous les 64 Ko.
+
+**Les lignes `# memoire`** (sortie standard, et journal `/j` s'il est donné) :
+
+```
+# memoire : noeud 4, 90000000 a 901FFFFC (2048 Ko), 2 passes
+# memoire : bon (524288 mots, 2 passes)
+# memoire : noeud 4 arrete ; relancer pspy /r /pa avant tout autre essai
+```
+
+En cas de problème, à la place de la ligne `bon` :
+- `# memoire faux : ADR lu X attendu Y (passe P) : bits faux B` : mot faux (16 lignes au plus) ;
+- `... : valeur ecrite en ADR2, repliement ?` : on relit en ADR ce qui a été écrit en ADR2. La mémoire réelle est sans doute plus petite que la plage ;
+- `# memoire : N lectures fausses sur M (...), bits faux B`, puis `dont K repliements` le cas échéant ;
+- `# memoire : pas de reponse a la lecture de ADR (bus bloque ? carte absente ?)` : le nœud ne répond plus. Sur une VPU **sans carte fille VRAM**, c'est peut-être ce qui arrive (déduit) ;
+- `# memoire : ecriture bloquee vers le noeud N, paquet de ADR a ADR2` : même chose, pendant l'écriture.
+
+Après une absence de réponse, le nœud et le chemin vers lui sont bloqués. Il faut tout remettre à zéro (`pspy /r /pa`, ou le NCM).
+
+**Refusé d'avance :**
+- une adresse sous `$80000074`. Les adresses `$00000000` à `$7FFFFFFF` sont des registres (le reset `0xC0` en fait partie), et le bas de la RAM interne tient les mots des liens et l'en-tête de `pspy` ;
+- la racine (le T800 de la B004), un C004, un transputer 16 bits.
+
+Code de sortie 1 si le test n'est pas bon, impossible, ou s'il s'est arrêté faute de réponse.
+
+**Un nœud par appel.** Le nœud testé reste arrêté, et les nœuds placés derrière lui ne sont plus joignables. Pour tester les 3 maîtres, faire 3 appels, chacun précédé d'un `pspy /r /pa` si besoin. Ne pas utiliser `/t` avec `| mtest`.
 
 ## La sortie
 
@@ -151,6 +195,10 @@ Chaque appel écrit dans **son propre fichier** (`>` écrase le fichier précéd
 2. Avec `/pa`, deux fois de suite : `pspy /r /pa /i /j j1.txt > b1.txt`, puis `pspy /r /pa /i /j j2.txt > b2.txt`. Les lettres de `b1.txt` et `b2.txt` disent si le reset marche ; `j1.txt` et `j2.txt` gardent la trace.
 3. `pspy /r /pa | mtest > m.txt`
 4. `pspy /r /pa /d doom3x10.dsc /j j3.txt > d.txt` (le NCM est déjà configuré par l'étape 0 : inutile de refaire `ncmcfg`).
+5. VRAM des maîtres, un appel par maître. Le numéro N vient de `d.txt` (`# dsc : noeud pspy N = processeur 1100`, puis 1200, 1300) :
+   - `pspy /r /pa /t N 90000000 200000 /j t1.txt > v1.txt` pour 1100, puis la même chose avec `t2.txt`/`v2.txt` et `t3.txt`/`v3.txt` pour 1200 et 1300 ;
+   - commencer par une VPU **qui a sa carte VRAM**, et faire celle sans carte en dernier, puisqu'elle risque de tout bloquer ;
+   - si une ligne `pas de reponse` sort, noter quelle VPU c'était.
 
 **Sous DOS, `>` ne redirige pas la sortie d'erreur.** Avec `/i`, la trace (`# reset Parsytec : noeud 5 lien 2`, `# lien ...`, `# temoin ...`, `# lettre noeud ...`) défile aussi à l'écran ; c'est `/j` qui la garde dans un fichier. Plus besoin de photos, sauf pour un message qui ne serait pas dans les fichiers.
 
@@ -158,6 +206,7 @@ Chaque appel écrit dans **son propre fichier** (`>` écrase le fichier précéd
 
 - `a1.txt`, `a2.txt`, `b1.txt`, `b2.txt`, `m.txt` et `d.txt` ;
 - les journaux `j1.txt`, `j2.txt` et `j3.txt` ;
+- `v1.txt` à `v3.txt` et `t1.txt` à `t3.txt` (étape 5), avec, pour chaque maître, s'il a sa carte VRAM ;
 - le message d'erreur exact, s'il y en a un, à quelle étape, et si le programme a rendu la main ou non (une photo suffit pour ce qui ne serait pas dans les fichiers).
 
 ### Questions pour Duncan

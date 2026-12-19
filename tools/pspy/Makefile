@@ -24,7 +24,7 @@ DOSHDR  := $(HDR) $(NCM)/port.h
 .PHONY: all check clean dos
 
 TESTSRC := tests/test_main.c tests/test_fake.c tests/test_fake_ispy.c \
-           tests/test_parsytec.c tests/test_lex.c tests/test_dsccmp.c tests/test_delai.c delai.c parsytec.c dsccmp.c cklib.c link_fake.c \
+           tests/test_parsytec.c tests/test_lex.c tests/test_dsccmp.c tests/test_delai.c tests/test_plage.c delai.c parsytec.c plage.c dsccmp.c cklib.c link_fake.c \
            fakemc2.c $(NCM)/dsc.c $(NCM)/route.c
 
 all: $(OUT)/pspy_sim $(OUT)/mtest_sim $(OUT)/test_pspy $(OUT)/test_b004
@@ -38,17 +38,17 @@ $(OUT)/test_b004: tests/test_b004.c link_b004.c delai.c $(HDR) $(NCM)/port.h tes
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -I$(NCM) -o $@ tests/test_b004.c delai.c
 
-$(OUT)/pspy_sim: check.c cklib.c parsytec.c dsccmp.c $(LINKSRC) $(HDR)
+$(OUT)/pspy_sim: check.c cklib.c parsytec.c plage.c dsccmp.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ check.c cklib.c parsytec.c dsccmp.c $(LINKSRC)
+	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ check.c cklib.c parsytec.c plage.c dsccmp.c $(LINKSRC)
 
 $(OUT)/mtest_sim: mtest.c cklib.c $(LINKSRC) $(HDR)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(DEFLINK) -I$(NCM) -o $@ mtest.c cklib.c $(LINKSRC)
 
-$(DOSDIR)/pspy.exe: check.c cklib.c parsytec.c dsccmp.c $(DOSLINK) $(DOSHDR)
+$(DOSDIR)/pspy.exe: check.c cklib.c parsytec.c plage.c dsccmp.c $(DOSLINK) $(DOSHDR)
 	@mkdir -p $(DOSDIR) $(OUT)/dosobj
-	$(WCL) $(WCLFLAGS) -fe=$@ -fo=$(OUT)/dosobj/ check.c cklib.c parsytec.c dsccmp.c $(DOSLINK)
+	$(WCL) $(WCLFLAGS) -fe=$@ -fo=$(OUT)/dosobj/ check.c cklib.c parsytec.c plage.c dsccmp.c $(DOSLINK)
 	@rm -f *.err
 
 $(DOSDIR)/mtest.exe: mtest.c cklib.c $(MTLINK) $(DOSHDR)

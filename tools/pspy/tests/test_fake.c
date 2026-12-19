@@ -269,3 +269,80 @@ void t_fake_temoin(void)
     CHECK(fake_reset_count(f, 1) == 1);
     fake_free(f);
 }
+
+/* Zones de memoire du faux (option mem, bloque, colle), essayees sur la
+ * racine en attente de boot : poke puis peek, reponse lue par l'hote. */
+static void poke_hote(fake_mc2 *f, unsigned long a, unsigned long v)
+{
+    unsigned char b[9];
+    int i;
+    b[0] = 0;
+    for (i = 0; i < 4; i++) {
+        b[1 + i] = (unsigned char)(a >> (8 * i));
+        b[5 + i] = (unsigned char)(v >> (8 * i));
+    }
+    fake_host_write(f, b, 9);
+}
+
+/* Rend la valeur lue, ou -1 si la racine ne repond pas. */
+static long peek_hote(fake_mc2 *f, unsigned long a)
+{
+    unsigned char b[5], r[8];
+    int i;
+    b[0] = 1;
+    for (i = 0; i < 4; i++) b[1 + i] = (unsigned char)(a >> (8 * i));
+    fake_host_write(f, b, 5);
+    if (fake_host_read(f, r, 8) != 4) return -1;
+    return (long)((unsigned long)r[0] | ((unsigned long)r[1] << 8)
+                  | ((unsigned long)r[2] << 16) | ((unsigned long)r[3] << 24));
+}
+
+void t_fake_memoire_zones(void)
+{
+    char err[200];
+    fake_mc2 *f = fake_new(DOOM ",mem=20000:90000000:2000:1000"
+                           ",colle=20000:00000100"
+                           ",bloque=20000:A0000000:1000", err, sizeof err);
+    CHECK(f != NULL);
+    if (!f) { printf("%s\n", err); return; }
+    /* zone de 8 Ko dont 4 Ko reels : 90001010 retombe sur 90000010 */
+    poke_hote(f, 0x90000010UL, 0x12345678UL);
+    CHECK(peek_hote(f, 0x90000010UL) == 0x12345678L);
+    poke_hote(f, 0x90001010UL, 0x0BADCAFEUL);
+    CHECK(peek_hote(f, 0x90000010UL) == 0x0BADCAFEL);
+    /* bit 8 colle a 0 dans les zones, pas ailleurs */
+    poke_hote(f, 0x90000020UL, 0xFFFFFFFFUL);
+    CHECK(peek_hote(f, 0x90000020UL) == 0xFFFFFEFFL);
+    poke_hote(f, 0x80001000UL, 0xFFFFFFFFUL);
+    CHECK(peek_hote(f, 0x80001000UL) == 0xFFFFFFFFL);
+    /* plus de 16 adresses dans une zone : pas de limite MAXMEM */
+    {
+        unsigned long a;
+        int bon = 1;
+        for (a = 0; a < 0x100; a += 4) poke_hote(f, 0x90000100UL + a, a ^ 0x55UL);
+        for (a = 0; a < 0x100; a += 4)
+            if (peek_hote(f, 0x90000100UL + a) != (long)((a ^ 0x55UL) & ~0x100UL)) bon = 0;
+        CHECK(bon);
+    }
+    /* zone bloquante : pas de reponse, la racine ne lit plus rien */
+    CHECK(peek_hote(f, 0xA0000800UL) == -1);
+    CHECK(fake_state(f, FAKE_RACINE) == FAKE_AUTRE);
+    fake_free(f);
+
+    /* options invalides */
+    err[0] = 0;
+    CHECK(fake_new(PETIT ",mem=999:90000000:1000", err, sizeof err) == NULL);
+    CHECK(strstr(err, "999") != NULL);
+    err[0] = 0;
+    CHECK(fake_new(PETIT ",mem=0:90000000:0", err, sizeof err) == NULL);
+    CHECK(err[0] != 0);
+    err[0] = 0;
+    CHECK(fake_new(PETIT ",mem=0:90000002:1000", err, sizeof err) == NULL);
+    CHECK(err[0] != 0);
+    err[0] = 0;
+    CHECK(fake_new(PETIT ",mem=0:90000000:1000:3000", err, sizeof err) == NULL);
+    CHECK(err[0] != 0);
+    err[0] = 0;
+    CHECK(fake_new(PETIT ",colle=999:1", err, sizeof err) == NULL);
+    CHECK(strstr(err, "999") != NULL);
+}

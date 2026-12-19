@@ -29,6 +29,10 @@ int      pa_must_reset(int linkno);
  * programme temoin (spec, "Programme temoin") pour cette session.
  * Rend 33. */
 int      pa_temoin_code(int session, unsigned char *buf);
+/* Route vers p, puis mode brut sur son lien link : les paquets suivants
+ * arrivent sans leur longueur au voisin de ce lien (bootroute de cklib.c).
+ * 1 si les octets sont partis, 0 sinon. */
+int      pa_brut(LINK l, struct tpstats *p, int link);
 /* Demarre le programme temoin sur le voisin en attente du lien link de p,
  * a travers p (route vers p puis mode brut sur link, comme bootroute).
  * N'attend aucune reponse. 0 ou -1. */

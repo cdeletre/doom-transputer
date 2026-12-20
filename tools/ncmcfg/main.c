@@ -34,6 +34,7 @@ static int g_relay = 0;           /* -l : lien du transputer de la carte (relais
 static int quiet = 0;
 static const char *g_jpath = NULL;    /* -j : journal du trafic */
 static const char *g_rpath = NULL;    /* -r : .dsc relu du NCM */
+static pont_set g_ponts;              /* -p : ponts entre NCU (n = 0 : aucun) */
 static int g_jopen = 0;
 static ncm_link g_inner;              /* lien enveloppe par le journal */
 static vscr g_vs;                     /* ecran virtuel (moniteur, -c) */
@@ -48,7 +49,7 @@ static long g_vmaj = 3, g_vmin = 0;   /* -V : version du faux NCM */
 static const char *g_seedpath = NULL; /* -P : plan qui amorce le faux NCM */
 static int g_inject = 0;              /* -E : injection FAKE_INJ_* */
 static const char *g_replay = NULL;   /* -J : journal rejoue au lieu du faux NCM */
-static ncm_conn g_seed[DSC_MAXLINK];
+static ncm_conn g_seed[DSC_MAXLINK + PONT_MAX];
 static int g_nseed = 0;
 #endif
 /* Gros objets en statique : la pile du DOS 16 bits est petite. */
@@ -152,7 +153,7 @@ static int open_link(ncm_link *l, int mute, int nack)
 static void usage_to(FILE *o)
 {
     fprintf(o,
-        "usage : ncmcfg [-v] [-n] [-c] [-r sortie.dsc] [-u n] [-x] [-k] [-q] [-t ms] [-j journal] [-h]"
+        "usage : ncmcfg [-v] [-n] [-c] [-r sortie.dsc] [-u n] [-x] [-p ponts] [-k] [-q] [-t ms] [-j journal] [-h]"
 #ifdef NCMCFG_SIM
         " [-F] [-N code] [-D] [-V maj.min] [-K touches]\n"
         "         [-P plan.dsc] [-E sens|erreur|reset|plus|page] [-J journal]"
@@ -172,6 +173,8 @@ static void usage_to(FILE *o)
         );
     fprintf(o,
         "  -u n utilisateur 1..8 (1)     -x liens exacts du fichier\n"
+        "  -p ponts canaux cables du NCU 0 au NCU 1, ex. 88-95 ou 88-95:95-88\n"
+        "     (pair:impair) : liaisons pair - impair permises par ces ponts\n"
         "  -k pas de remise a zero (14)  -q silencieux\n"
         "  -t ms delai d'attente (5000)\n"
 #if defined(__TRAN)
@@ -262,7 +265,7 @@ static int finish_dsc(int rcread)
         return rcread;
     }
     o = fopen(g_rpath, "w");
-    if (o == NULL || vf_write_dsc(o, &g_vf, &un) != 0) rc = 2;
+    if (o == NULL || vf_write_dsc(o, &g_vf, &g_ponts, &un) != 0) rc = 2;
     if (o != NULL && fclose(o) != 0) rc = 2;
     if (rc != 0) {
         drop_out();
@@ -374,6 +377,20 @@ static int run_main(int argc, char **argv, int nenv)
                 g_rpath = argv[i];
                 break;
             case 'x': exact = 1; break;
+            case 'p':
+                NEEDVAL(a);
+                if (pont_parse(argv[i], &g_ponts, err, (int)sizeof err) != 0) {
+                    fprintf(stderr, "ncmcfg : %s\n", err);
+                    return 1;
+                }
+                for (v = 0; v < g_ponts.n; v++)
+                    if (g_ponts.e[v] >= 64 && g_ponts.e[v] <= 71)
+                        fprintf(stderr, "ncmcfg : attention, pont sur le canal"
+                                " %d du NCU 0 = entree utilisateur %d : un reset"
+                                " qui arrive par ce pont passe pour une sonnerie"
+                                " (README)\n", g_ponts.e[v],
+                                g_ponts.e[v] - 63);
+                break;
             case 'k': keep = 1; break;
             case 'q': quiet = 1; break;
 #ifdef NCMCFG_SIM
@@ -553,7 +570,7 @@ static int run_main(int argc, char **argv, int nenv)
         }
         rc = dsc_read(f, &net, err, (int)sizeof err);
         fclose(f);
-        if (rc != 0 || plan_build(&net, user, exact, &plan, err,
+        if (rc != 0 || plan_build(&net, user, exact, &g_ponts, &plan, err,
                                   (int)sizeof err) != 0) {
             fprintf(stderr, "ncmcfg : %s : %s\n", g_seedpath, err);
             return 1;
@@ -584,7 +601,7 @@ static int run_main(int argc, char **argv, int nenv)
         fprintf(stderr, "ncmcfg : %s : %s\n", file, err);   /* err cite la ligne */
         return 1;
     }
-    if (plan_build(&net, user, exact, &plan, err, (int)sizeof err) != 0) {
+    if (plan_build(&net, user, exact, &g_ponts, &plan, err, (int)sizeof err) != 0) {
         fprintf(stderr, "ncmcfg : %s\n", err);
         return 1;
     }

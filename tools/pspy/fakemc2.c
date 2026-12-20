@@ -1030,7 +1030,7 @@ fake_mc2 *fake_new(const char *opts, char *err, int errlen)
     i = dsc_read(fp, &net, m, sizeof m);
     fclose(fp);
     if (i != 0) { seterr(err, errlen, m); return NULL; }
-    if (route_assign(&net, exact, e, m, sizeof m) != 0) {
+    if (route_assign(&net, exact, DSC_MAXLINK, e, m, sizeof m) != 0) {
         seterr(err, errlen, m);
         return NULL;
     }

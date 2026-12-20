@@ -33,8 +33,13 @@ int  vf_read(ncm_link *l, vscr *v, long timeout_ms, vf_state *s);
 int  vf_compare(FILE *f, const vf_state *s, const ncm_plan *p, vf_diff *d);
 
 /* Ecrit les paires <> du niveau lien en .dsc (liens physiques, a rejouer
- * avec -x). *untranslated compte les paires mises en commentaire.
+ * avec -x). ponts (NULL ou -p) : une paire du NCU 0 qui touche e[k] et une
+ * paire du NCU 1 qui touche o[k] redonnent une seule liaison ; les
+ * liaisons pontees sont ecrites en dernier, dans l'ordre des ponts, pour
+ * qu'un renvoi avec -x -p reprenne les memes ponts. *untranslated compte
+ * les paires mises en commentaire (une moitie de pont seule comprise).
  * 0 / -1 (erreur d'ecriture). */
-int  vf_write_dsc(FILE *f, const vf_state *s, int *untranslated);
+int  vf_write_dsc(FILE *f, const vf_state *s, const pont_set *ponts,
+                  int *untranslated);
 
 #endif

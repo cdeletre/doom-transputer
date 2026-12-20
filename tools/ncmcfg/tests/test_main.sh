@@ -117,6 +117,31 @@ run t_main_doom3x8_verif 0 'conforme au plan (56 paires sur 2 NCU)' -x -c -P $D/
 run t_main_deux_hotes 0 'NCU 0 :  64 <> 0  2 <> 18  16 <> 65' -n -x $D/deux_hotes.dsc
 run t_main_deux_hotes_u2 1 'entree utilisateur 2' -n -x -u 2 $D/deux_hotes.dsc
 run t_main_deux_hotes_renum 1 'plusieurs entrees utilisateur' -n $D/deux_hotes_renum.dsc
+# ponts entre NCU (-p) : deux liaisons pair - impair
+P=$D/pont.dsc
+run t_main_pont_sans_p 1 'voir -p' -n -x $P
+run t_main_pont_plan 0 'ponts (2 sur 8) : 0 L2 - 1 L1 par 88:88 ; 1 L3 - 2 L0 par 89:89' -n -x -p 88-95 $P
+run t_main_pont_plan_ncu0 0 'NCU 0 :  64 <> 0  2 <> 88  32 <> 89' -n -x -p 88-95 $P
+run t_main_pont_plan_ncu1 0 'NCU 1 :  88 <> 16  89 <> 18' -n -x -p 88-95 $P
+run t_main_pont_croise 0 'NCU 1 :  95 <> 16  94 <> 18' -n -x -p 88-95:95-88 $P
+run t_main_pont_epuise 1 'plus de pont libre (1 declare par -p)' -n -x -p 90 $P
+run t_main_pont_envoi 0 'reset=1 nconn=5' -D -x -p 88-95 $P
+run t_main_pont_verif 0 'conforme au plan (5 paires sur 2 NCU)' -x -c -p 88-95 -P $P $P
+run t_main_pont_verif_sans_p 3 'en trop' -x -c -P $P -p 88-95 $D/pipe3.dsc
+run t_main_pont_syntaxe 1 'syntaxe' -n -x -p 88- $P
+run t_main_pont_processeur 1 'processeur' -n -x -p 12 $P
+run t_main_pont_special 1 'processeur special 1200' -n -x -p 88:75 $D/special.dsc
+run t_main_pont_conflit 1 "celui de l'entree utilisateur 1" -n -x -p 64 $P
+run t_main_pont_avert 0 'attention, pont sur le canal 66 du NCU 0 = entree utilisateur 3' -n -x -p 66-67 $P
+run t_main_pont8 0 'conforme au plan (17 paires sur 2 NCU)' -x -c -p 88-95 -P $D/../../exemples/pont8.dsc $D/../../exemples/pont8.dsc
+run t_main_pont8_croise 0 'NCU 1 :  95 <> 16  94 <> 32' -n -x -p 88-95:95-88 $D/../../exemples/pont8.dsc
+out=$(NCMCFG='-p 88-95' "$B" -n -x $P 2>&1); rc=$?
+if [ "$rc" = 0 ] && echo "$out" | grep -q 'ponts (2 sur 8)'; then ok t_main_pont_env; else ko "t_main_pont_env (code $rc) : $out"; fi
+run t_main_pont_deux_hotes_renum 0 'ponts (1 sur 1)' -n -p 88 $D/deux_hotes_renum.dsc
+run t_main_pont_r 0 '' -r $T.r -x -p 88-95:95-88 -P $P
+if grep -q 'rejouer avec -p 88:95,89:94' $T.r && grep -q 'LINK 0 2, 1 1' $T.r; then ok t_main_pont_r_ecrit; else ko "t_main_pont_r_ecrit : $(cat $T.r)"; fi
+run t_main_pont_r_relu 0 'NCU 1 :  95 <> 16  94 <> 18' -n -x -p 88-95:95-88 $T.r
+rm -f $T.r
 run t_main_doom3x10_verif 0 'conforme au plan (71 paires sur 2 NCU)' -x -c -P $D/../../exemples/doom3x10.dsc $D/../../exemples/doom3x10.dsc
 run t_main_r 0 '' -r $T.r -P $D/pipe3.dsc
 run t_main_r_relu 0 '64 <> 0' -n -x $T.r

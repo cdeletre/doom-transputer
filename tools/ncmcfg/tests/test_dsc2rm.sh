@@ -73,5 +73,8 @@ printf 'ancienne carte\r\n' > $T.rm; cp $T.rm $T.ref
 run t_d2r_echec_existant 1 'une seule ligne' -t $T.t $D/pipe3.dsc $T.rm
 cmp -s $T.rm $T.ref && ok t_d2r_echec_existant_intact || ko t_d2r_echec_existant_intact
 rm -f $T.t $T.rm $T.ref $T.d
-if [ $fails = 0 ]; then echo "dsc2rm : OK"; exit 0; fi
+if run t_d2r_croisees 0 'attention, 8 liaison(s) pair - impair (la 1re : 0 L2 - 1 L1)' $D/../../exemples/pont8.dsc $T.rm
+[ -s $T.rm ] && ok t_d2r_croisees_ecrit || ko t_d2r_croisees_ecrit
+rm -f $T.rm
+[ $fails = 0 ]; then echo "dsc2rm : OK"; exit 0; fi
 echo "dsc2rm : $fails echec(s)"; exit 1

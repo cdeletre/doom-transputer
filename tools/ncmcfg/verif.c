@@ -378,24 +378,62 @@ static void w_comment(FILE *f, const vf_pair *q, int *un)
         fprintf(f, "-- NCU %d : %d == xx non traduite\n", q->ncu, q->a);
 }
 
-int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
+int vf_write_dsc(FILE *f, const vf_state *s, const pont_set *ponts,
+                 int *untranslated)
 {
     static wlink lk[512];
-    static char bad[512];
-    int procs[48], nproc = 0, nlk = 0;
+    static char bad[512];               /* 0 lien, 1 non traduite, 2 rien,
+                                           3 moitie de pont recollee,
+                                           4 moitie de pont seule */
+    static int na[512], ca[512], nb[512], cb[512], kp[512], kq[512];
+    int procs[48], nproc = 0, nlk = 0, nit = 0;
     int i, j, u = 0, un = 0, k;
     char vu[9];                             /* entrees utilisateur vues */
     time_t t;
 
+    /* 1. paires du niveau lien ; les moities de pont a part */
+    for (i = 0; i < s->npair; i++) {
+        const vf_pair *q = &s->pair[i];
+        bad[i] = 0;
+        if (q->level != 0 || w_dup(s, i)) { bad[i] = 2; continue; }
+        if (q->kind != '=') { bad[i] = 1; continue; }
+        if (pont_de(ponts, q->ncu, q->a) >= 0
+            || pont_de(ponts, q->ncu, q->b) >= 0) bad[i] = 4;
+    }
+    /* 2. elements : paires simples, puis ponts recolles (ordre des ponts) */
+    for (i = 0; i < s->npair; i++) {
+        const vf_pair *q = &s->pair[i];
+        if (bad[i] != 0 || nit >= 512) continue;
+        na[nit] = nb[nit] = q->ncu; ca[nit] = q->a; cb[nit] = q->b;
+        kp[nit] = i; kq[nit] = -1; nit++;
+    }
+    for (k = 0; ponts != NULL && k < ponts->n; k++) {
+        int i0 = -1, i1 = -1, x0, x1;
+        for (i = 0; i < s->npair; i++) {
+            const vf_pair *q = &s->pair[i];
+            if (bad[i] != 4) continue;
+            if (q->ncu == 0 && (q->a == ponts->e[k] || q->b == ponts->e[k])
+                && i0 < 0) i0 = i;
+            if (q->ncu == 1 && (q->a == ponts->o[k] || q->b == ponts->o[k])
+                && i1 < 0) i1 = i;
+        }
+        if (i0 < 0 || i1 < 0 || nit >= 512) continue;
+        x0 = s->pair[i0].a == ponts->e[k] ? s->pair[i0].b : s->pair[i0].a;
+        x1 = s->pair[i1].a == ponts->o[k] ? s->pair[i1].b : s->pair[i1].a;
+        if (pont_de(ponts, 0, x0) >= 0 || pont_de(ponts, 1, x1) >= 0)
+            continue;                   /* pont relie a un pont : seul */
+        bad[i0] = bad[i1] = 3;
+        na[nit] = 0; ca[nit] = x0; nb[nit] = 1; cb[nit] = x1;
+        kp[nit] = i0; kq[nit] = i1; nit++;
+    }
+
     /* entree principale (hote 10000) : la plus petite entree relue ; les
      * autres deviennent les hotes 10001..10008 */
     memset(vu, 0, sizeof vu);
-    for (i = 0; i < s->npair; i++) {
-        const vf_pair *q = &s->pair[i];
+    for (i = 0; i < nit; i++) {
         int pa, la, pb, lb, ra, rb;
-        if (q->level != 0 || q->kind != '=' || w_dup(s, i)) continue;
-        ra = chan_inv(q->ncu, q->a, &pa, &la);
-        rb = chan_inv(q->ncu, q->b, &pb, &lb);
+        ra = chan_inv(na[i], ca[i], &pa, &la);
+        rb = chan_inv(nb[i], cb[i], &pb, &lb);
         if (ra < 0 || rb < 0 || (ra == 1 && rb == 1)) continue;
         if (ra == 1) vu[pa] = 1;
         if (rb == 1) vu[pb] = 1;
@@ -403,16 +441,16 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
     for (k = 1; k <= 8 && u == 0; k++)
         if (vu[k]) u = k;
 
-    for (i = 0; i < s->npair; i++) {
-        const vf_pair *q = &s->pair[i];
+    for (i = 0; i < nit; i++) {
         int pa, la, pb, lb, ra, rb;
-        bad[i] = 0;
-        if (q->level != 0 || w_dup(s, i)) { bad[i] = 2; continue; }
-        if (q->kind != '=') { bad[i] = 1; continue; }
-        ra = chan_inv(q->ncu, q->a, &pa, &la);
-        rb = chan_inv(q->ncu, q->b, &pb, &lb);
+        ra = chan_inv(na[i], ca[i], &pa, &la);
+        rb = chan_inv(nb[i], cb[i], &pb, &lb);
         if (ra < 0 || rb < 0 || (ra == 1 && rb == 1)
-            || nlk >= DSC_MAXLINK) { bad[i] = 1; continue; }
+            || nlk >= DSC_MAXLINK) {
+            bad[kp[i]] = 1;             /* pont recolle : les deux moities */
+            if (kq[i] >= 0) bad[kq[i]] = 1;
+            continue;
+        }
         if (ra == 1) { pa = (pa == u) ? DSC_HOST : DSC_HOST + pa; la = 0; }
         if (rb == 1) { pb = (pb == u) ? DSC_HOST : DSC_HOST + pb; lb = 0; }
         lk[nlk].pa = pa; lk[nlk].la = la; lk[nlk].pb = pb; lk[nlk].lb = lb;
@@ -448,6 +486,11 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
     fprintf(f, "\n");
     if (u > 1)
         fprintf(f, "-- entree utilisateur %d : rejouer avec -u %d\n", u, u);
+    if (ponts != NULL && ponts->n > 0) {
+        char pt[PONT_TEXTE];
+        pont_texte(ponts, pt);
+        fprintf(f, "-- ponts entre NCU : rejouer avec -p %s\n", pt);
+    }
     fprintf(f, "PROCESSOR 0 %d\n", DSC_HOST);
     k = 1;
     for (j = u + 1; j <= 8; j++)
@@ -455,8 +498,17 @@ int vf_write_dsc(FILE *f, const vf_state *s, int *untranslated)
     for (i = 0; i < nproc; i++) fprintf(f, "PROCESSOR %d %d\n", k + i, procs[i]);
     for (i = 0; i < nlk; i++)
         fprintf(f, "LINK %d %d, %d %d\n", lk[i].pa, lk[i].la, lk[i].pb, lk[i].lb);
-    for (i = 0; i < s->npair; i++)
-        if (bad[i] == 1) w_comment(f, &s->pair[i], &un);
+    for (i = 0; i < s->npair; i++) {
+        const vf_pair *q = &s->pair[i];
+        int c, k2;
+        if (bad[i] == 1) w_comment(f, q, &un);
+        if (bad[i] != 4) continue;
+        un++;
+        c = pont_de(ponts, q->ncu, q->a) >= 0 ? q->a : q->b;
+        k2 = pont_de(ponts, q->ncu, c);
+        fprintf(f, "-- pont %d:%d : seule la moitie du NCU %d (%d <> %d)\n",
+                ponts->e[k2], ponts->o[k2], q->ncu, q->a, q->b);
+    }
     if (untranslated != NULL) *untranslated = un;
     if (fflush(f) != 0 || ferror(f)) return -1;
     return 0;

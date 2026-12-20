@@ -202,7 +202,10 @@ static int dsc_charge(void)
             sprintf(DscErr, "%.100s : %.90s", DscFile, err);
         return FALSE;
     }
-    if (route_assign(&DscNet, DscExact, DscEdges, err, sizeof err) != 0) {
+    /* pspy ne voit que les liens physiques : une liaison pair - impair
+     * passe par un pont entre NCU (ncmcfg -p), autant qu'il en faut. */
+    if (route_assign(&DscNet, DscExact, DSC_MAXLINK, DscEdges, err,
+                     sizeof err) != 0) {
         sprintf(DscErr, "%.150s", err);
         return FALSE;
     }

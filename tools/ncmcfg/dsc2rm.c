@@ -28,6 +28,27 @@ static int nom_valide(const char *s)
     return 1;
 }
 
+/* Liaisons pair - impair (ou hote - lien impair) : seul un pont entre
+ * les NCU (ncmcfg -p) les permet ; le NCM, donc pa_c.d, ne les connait
+ * pas (README, ponts). Avertissement seulement. */
+static void croisees(const dsc_net *n)
+{
+    int i, k = 0, ex = -1;
+    for (i = 0; i < n->nlink; i++) {
+        const dsc_link *l = &n->link[i];
+        int c;
+        if (DSC_IS_HOST(l->pa)) c = l->lb % 2;
+        else if (DSC_IS_HOST(l->pb)) c = l->la % 2;
+        else c = l->la % 2 != l->lb % 2;
+        if (c) { if (ex < 0) ex = i; k++; }
+    }
+    if (k == 0) return;
+    fprintf(stderr, "dsc2rm : attention, %d liaison(s) pair - impair"
+            " (la 1re : %d L%d - %d L%d) : pa_c.d ne sait pas les commuter ;"
+            " configurer avec ncmcfg -x -p (README, ponts)\n", k,
+            n->link[ex].pa, n->link[ex].la, n->link[ex].pb, n->link[ex].lb);
+}
+
 int main(int argc, char **argv)
 {
     static dsc_net net;
@@ -149,5 +170,6 @@ int main(int argc, char **argv)
         if (!existed) remove(files[1]);   /* un fichier ancien reste */
         return 1;
     }
+    croisees(&net);
     return 0;
 }

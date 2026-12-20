@@ -470,6 +470,18 @@ t_d_doom_actuel() {
 }
 t_d_doom_actuel
 
+# Chaine par les ponts entre NCU (ncmcfg -x -p 88-95) : 8 liaisons pair - impair, + l'hote.
+t_d_pont8() {
+    E=$N/exemples/pont8.dsc
+    PSPY_FAKE=dsc=$E,x "$B" -r -d $E -e -x < /dev/null \
+        > "$T/p8.out" 2> "$T/p8.err"; rc=$?
+    if [ "$rc" = 0 ] \
+       && grep -qx '# dsc : 9/9 processeurs, 9/9 liaisons conformes' "$T/p8.out"
+    then ok t_d_pont8
+    else ko "t_d_pont8 (code $rc)"; tail -8 "$T/p8.out"; cat "$T/p8.err"; fi
+}
+t_d_pont8
+
 # avec /pa, les lettres ne genent pas la comparaison
 t_d_doom_pa() {
     PSPY_FAKE=dsc=$D,etat=$T/d1p "$B" -r -pa -d $D -x < /dev/null \

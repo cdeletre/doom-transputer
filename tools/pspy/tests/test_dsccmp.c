@@ -63,7 +63,7 @@ static int charge(const char *nom)
     fclose(f);
     CHECK(r == 0);
     if (r != 0) return -1;
-    r = route_assign(&net, 1, edges, err, sizeof err);
+    r = route_assign(&net, 1, DSC_MAXLINK, edges, err, sizeof err);
     CHECK(r == 0);
     return r;
 }

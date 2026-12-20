@@ -2450,3 +2450,39 @@ Conséquences (déduit) :
   - Entre deux cartes, il faut croiser chaque sortie vers l'entrée d'en face, comme un câble null-modem. Une nappe droite relierait sortie à sortie.
   - Le reset doit suivre : 1200 est remis à zéro par 1100 sur son lien 1 (registre `0xC0`), et 1300 par 1200.
 - La liberté de parité ne sert à rien dans DOOM3X10 aujourd'hui. Elle servirait à relier deux cartes spéciales par des liens de parités différentes (par exemple un maître L1 vers GDS L2).
+
+### 18.32 Remarque de Duncan : un pont entre le NCU pair et le NCU impair (2026-12-20)
+
+**Remarque :** des prises StEx paires et impaires sont libres. On pourrait donc relier le NCU pair au NCU impair, comme Parsytec le fait entre deux MC2/32 pour faire un MC2/64.
+
+**Ce que dit le manuel NCM** [vérifié] :
+- §1.3.2, p. 20 : sur un /32-2, chaque transputer a ses liens 0/2 sur le NCU pair et 1/3 sur l'impair. Le manuel note que seule une **interconnexion des NCU** lèverait les limites du découpage, au prix de canaux libres.
+- Fig. 1.5, p. 21 : les canaux restants servent aux processeurs spéciaux, aux entrées utilisateur **et aux connexions entre NCU**.
+- Fig. 1.7, p. 24 (MC2/64-4 NCU, deux /32-2 reliés, 80 canaux) :
+  - 12 UniLinks entre les deux NCU pairs, 12 entre les deux impairs ;
+  - **8 UniLinks pair (A) ↔ impair (B) et 8 impair (A) ↔ pair (B).**
+  - Le croisement des niveaux existe donc bien dans la gamme Parsytec. Dans un /32-2 seul, il n'y en a pas.
+
+**Pour le MC2/32 de Duncan (déduit, à confirmer)** :
+- **Canaux libres (§18.5) :** NCU pair 88-95 (StExE4) ; NCU impair 64-71 (StExO1, qui a un répartiteur) et 88-95 (StExO4).
+- **Un pont = un canal pair relié par câble à un canal impair.** Une liaison L0/L2 ↔ L1/L3 passe alors :
+  - par le NCU pair (canal du nœud → canal du pont) ;
+  - par le câble ;
+  - puis par le NCU impair (canal du pont → canal du nœud).
+  - Chaque liaison de parités croisées prend un pont. Elle traverse 2 commutateurs au lieu d'un, ce que le MC2/64 fait déjà.
+- **Deux façons :**
+  1. StExE4 ↔ StExO4 : 8 ponts. Il faut un câble StEx 64 broches (ceux du MC2/64, ou fait maison), qui croise chaque sortie vers l'entrée d'en face (liens et resets).
+  2. Sans nouveau répartiteur : nappes HE10 croisées entre des entrées utilisateur libres de StExE1 (canaux 66-71 du NCU pair, 6 au plus) et StExO1 (canaux 64-71 du NCU impair).
+     - **Risque :** le NCM surveille le reset des entrées utilisateur du NCU pair (sonnerie, §18.11.3). Un reset qui arriverait par le pont serait pris pour une demande d'utilisateur, ce qui déconnecte le réseau.
+     - Il faudrait couper les fils de reset dans ces nappes. Le nœud au bout d'un pont devrait alors être remis à zéro par un autre voisin.
+- **Le NCM ne connaît pas ces ponts.** Ce qui le décrit est dans sa propre configuration, celle d'un /32-2 : il ne s'en servirait pas pour ses propres demandes (`hconfig`, MultiTool).
+  - `ncmcfg` envoie lui-même les paires de canaux, NCU par NCU (commande 11, §18.1), donc il pourrait les utiliser.
+  - À vérifier : que le NCM accepte des paires sur les canaux 88-95 (et 64-71 du NCU impair) en mode non interactif.
+- **Il faudrait étendre `ncmcfg`** :
+  - une option pour décrire les ponts (canal pair ↔ canal impair) ;
+  - le plan qui y fait passer les liaisons de parités croisées ;
+  - `-c` qui les vérifie ;
+  - et la renumérotation qui les utilise au lieu d'échouer (limite du §18.25).
+- **Pour DOOM3X10 : pas nécessaire.** Toutes les liaisons respectent déjà la parité, et les cartes spéciales peuvent être câblées en direct (§18.31). Un pont servirait à :
+  - une variante qui en a besoin (tore 3 × 3 du §18.30 avec une entrée utilisateur sur le pont) ;
+  - ou à envoyer tel quel un `.dsc` écrit sans souci de parité.

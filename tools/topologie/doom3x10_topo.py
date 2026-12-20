@@ -185,8 +185,9 @@ for c, X in enumerate(XC):
         fil(b + j, 2, b + j + 1, 0)
         fil(b + 5 + j, 2, b + 6 + j, 0)
     x4 = X + 4 * DX
-    fil(b + 9, 2, b + 5, 0, [(x4 + 8, -DY), (x4 + 8, -DY - 8),
-                            (X - 8, -DY - 8), (X - 8, -DY)])
+    # 9 L2 -> 0 L0 (cablage de Duncan, 2026-12-20) : une seule chaine paire
+    fil(b + 9, 2, b, 0, [(x4 + 8, -DY), (x4 + 8, -DY - 15),
+                         (X - 15, -DY - 15), (X - 15, 0)])
     for j in range(5):                       # L3 -> L1 : verticales
         fil(b + j, 3, b + 5 + j, 1)
     for i in range(1, 5):                    # L3 -> L1 : diagonales
@@ -244,15 +245,15 @@ for n, x in ((30, x30), (31, x31)):
     attache(n, 2, x + S, YP, "D")
     attache(n, 3, x, YP + S, "H")
     attache(n, 1, x, YP - S, "B")
-fil(0, 0, 30, 0, [(XC[0] - 16, 0), (XC[0] - 16, YP)])
-fil(10, 0, 30, 2, [(XC[1] - 16, 0), (XC[1] - 16, YP)])
-fil(20, 0, 31, 0, [(XC[2] - 16, 0), (XC[2] - 16, YP)])
+fil(5, 0, 30, 0, [(XC[0] - 9, -DY), (XC[0] - 9, YP)])
+fil(15, 0, 30, 2, [(XC[1] - 9, -DY), (XC[1] - 9, YP)])
+fil(25, 0, 31, 0, [(XC[2] - 9, -DY), (XC[2] - 9, YP)])
 fil(30, 1, 31, 1, [(x30, YP - 12), (x31, YP - 12)])
 libre(30, 3)
 libre(31, 2)
 libre(31, 3)
 P.texte((x30 + x31) / 2, YP - 17,
-        "nœuds 30 et 31 en pont entre les grappes "
+        "nœuds 30 et 31 en pont entre les grappes, par les nœuds 5, 15 et 25 "
         "(libres aussi pour le son, le cache du WAD…)", 8)
 
 
@@ -290,14 +291,17 @@ leg = [
       "R", NOIR)],
     [("Nœuds 0 à 31 : T800 25 MHz, 2 Mo (MTM-2).   1100, 1200, 1300 : T805.   "
       "1400 : GDS-II (lien 2 libre).", "R", NOIR)],
-    [("Grappe : rangée du haut en chaîne 0-1-2-3-4 et rangée du bas en anneau "
-      "5-6-7-8-9-5 (L2 → L0) ; anneau de 10 par L3 → L1 : "
+    [("Grappe : liens pairs en une seule chaîne 5-6-7-8-9-0-1-2-3-4 (L2 → L0, "
+      "9 → 0 : câblage de Duncan) ; anneau de 10 par L3 → L1 : "
       "0-5-4-9-3-8-2-7-1-6-0.", "R", NOIR)],
     [("Un maître atteint toute sa grappe en 4 sauts au plus (2,7 en moyenne) "
       "et la GDS en 1 saut ; chaque entrée utilisateur est à 1 saut d'un "
-      "maître.", "R", NOIR)],
+      "maître ; un pont est à 3 sauts d'un maître.", "R", NOIR)],
+    [("Liaisons entre maîtres et vers la GDS-II : ici par les NCU ; elles peuvent "
+      "aussi être câblées en direct, HE10 à HE10 (Duncan), sans changer le "
+      "fichier.", "R", NOIR)],
     [("USER1 et USER2 : 1er et 2e HE10 de StExE1 (ordre déduit, à confirmer)."
-      "   D'après DOOM3X10.DSC du 2026-12-16 ; schéma du 2026-12-19.",
+      "   D'après DOOM3X10.DSC du 2026-12-20 ; schéma du 2026-12-20.",
       "R", NOIR)],
 ]
 for i, l in enumerate(leg):

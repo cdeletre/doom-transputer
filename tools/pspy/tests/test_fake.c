@@ -5,7 +5,7 @@
 #include "test_main.h"
 #include "../fakemc2.h"
 
-#define DOOM "dsc=../ncmcfg/exemples/doom3x10.dsc"
+#define DOOM "dsc=tests/data/doom3x10-20261216.dsc"
 #define PETIT "dsc=tests/data/petit.dsc"
 
 static void ecrit_etat(const char *nom, const char *texte)

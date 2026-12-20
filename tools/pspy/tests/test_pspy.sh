@@ -18,6 +18,9 @@ t_aide
 # Sous Linux, les options commencent par '-' (SWITCHAR de check.c) ; -x
 # ignore le modele (l'entree standard n'est pas un terminal).
 N=../ncmcfg
+# DOOM3X10 du 2026-12-16 (avant le cablage 9-0), fige : les scenarios /pa
+# ci-dessous dependent de la numerotation qu'il donne.
+DOOM=tests/data/doom3x10-20261216.dsc
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 lignes() { grep -c '^ *[0-9][0-9]* *T[0-9]' "$1"; }
@@ -32,7 +35,7 @@ t_spec_premier() {
 t_spec_premier
 
 t_doom_premier() {
-    PSPY_FAKE=dsc=$N/exemples/doom3x10.dsc,etat=$T/e2 \
+    PSPY_FAKE=dsc=$DOOM,etat=$T/e2 \
         "$B" -r -x < /dev/null > "$T/doom1.out" 2> "$T/doom1.err"; rc=$?
     n=$(lignes "$T/doom1.out")
     if [ "$rc" = 0 ] && [ "$n" = 37 ]; then ok t_doom_premier
@@ -43,7 +46,7 @@ t_doom_premier
 # Symptome de Duncan : au deuxieme appel sans /pa, les routeurs perimes
 # repondent aux sondes avec leurs anciens numeros.
 t_doom_second_sans_pa() {
-    PSPY_FAKE=dsc=$N/exemples/doom3x10.dsc,etat=$T/e2 \
+    PSPY_FAKE=dsc=$DOOM,etat=$T/e2 \
         "$B" -r -x < /dev/null > "$T/doom2.out" 2> "$T/doom2.err"; rc=$?
     n=$(lignes "$T/doom2.out")
     n1=$(lignes "$T/doom1.out")
@@ -57,7 +60,7 @@ t_doom_second_sans_pa
 # ---- Mode Parsytec /pa ----
 # Lettre de fin de ligne : ] p, ] i ou ] -. sansl retire la lettre.
 P=tests/data/petit.dsc
-D=$N/exemples/doom3x10.dsc
+D=$DOOM
 tplignes() { grep '^ *[0-9][0-9]* *T[0-9]' "$1"; }
 sansl() { tplignes "$1" | sed 's/ \][ pi-]*$/ ]/'; }
 lettre() { tplignes "$1" | awk -v n="$2" '$1 == n { print $NF }'; }
@@ -424,7 +427,7 @@ t_vitesse_format
 # test_pspy.
 t_lex_sortie_pspy() {
     S=$(dirname "$B")/sortie_pspy.txt
-    PSPY_FAKE=dsc=$N/exemples/doom3x10.dsc,etat=$T/e_lex \
+    PSPY_FAKE=dsc=$DOOM,etat=$T/e_lex \
         "$B" -r -pa -x < /dev/null > "$T/lex.out" 2> "$T/lex.err"; rc=$?
     { echo "# ligne de commentaire pspy"
       sed '5s/ 1\.80M/ 292k/' "$T/lex.out"
@@ -452,6 +455,20 @@ t_d_doom() {
     else ko "t_d_doom (code $rc)"; tail -8 "$T/d1.out"; cat "$T/d1.err"; fi
 }
 t_d_doom
+
+# Le DOOM3X10 actuel des exemples (cablage 9-0 du 2026-12-20), avec /pa.
+t_d_doom_actuel() {
+    E=$N/exemples/doom3x10.dsc
+    PSPY_FAKE=dsc=$E "$B" -r -pa -d $E -x < /dev/null \
+        > "$T/da2.out" 2> "$T/da2.err"; rc=$?
+    if [ "$rc" = 0 ] \
+       && grep -qx '# dsc : 36/36 processeurs, 70/70 liaisons conformes' "$T/da2.out" \
+       && [ "$(lignes "$T/da2.out")" = 37 ] \
+       && ! grep -q '^# dsc \(manque\|en trop\|autre\|absent\)' "$T/da2.out"
+    then ok t_d_doom_actuel
+    else ko "t_d_doom_actuel (code $rc)"; tail -8 "$T/da2.out"; cat "$T/da2.err"; fi
+}
+t_d_doom_actuel
 
 # avec /pa, les lettres ne genent pas la comparaison
 t_d_doom_pa() {

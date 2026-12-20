@@ -11,7 +11,7 @@
 #include "../type32.h"
 #include "../check32.h"
 
-#define DOOM   "dsc=../ncmcfg/exemples/doom3x10.dsc"
+#define DOOM   "dsc=tests/data/doom3x10-20261216.dsc"
 #define PETIT  "dsc=tests/data/petit.dsc"
 #define BOUCLE "dsc=tests/data/boucle.dsc,x"
 

@@ -2430,3 +2430,23 @@ C'est un petit mieux, sans inconvénient trouvé. Le débit reste limité par le
 - **Risques côté carte de configuration** (pas de notice de cette carte ici, à confirmer) :
   - le T800-25 qui la rejoint doit y être réglé à 25 MHz au plus, si elle a un réglage d'horloge ;
   - le programme du NCM doit tourner sur un T800 et pas seulement sur un T805 (déduit : probable, les T805 n'ajoutent que des instructions de mise au point). À vérifier tout de suite après l'échange, avec `ncmcfg -c` ou MTOOL.
+
+**Suite (2026-12-20) : le câblage de Duncan est adopté.**
+- `doom3x10.dsc` et `gen_doom3x10.py` sont refaits :
+  - dans chaque grappe, `9 L2 – 0 L0` remplace `9 L2 – 5 L0` ;
+  - les ponts passent par les nœuds 5, 15 et 25 (`5 L0 – 30 L0`, `15 L0 – 30 L2`, `25 L0 – 31 L0`) ;
+  - toujours 71 liaisons, parité respectée ; `ncmcfg -x -c` en simulation : conforme.
+- Le schéma `tools/topologie/doom3x10_topo.py` suit.
+- Les tests `/pa` de `pspy` gardent l'ancien fichier, figé dans `tools/pspy/tests/data/doom3x10-20261216.dsc`, car leurs scénarios dépendent de la numérotation qu'il donne. Un test `/pa /d` vérifie aussi le nouveau.
+
+**Information de Duncan (2026-12-20) : les cartes spéciales peuvent se passer des NCU.** Les liens des maîtres (1100-1300) et de la GDS-II arrivent sur des HE10, par câble plat. On peut donc les câbler en direct entre ces cartes, sans passer par les C004 des NCU, et la parité ne compte plus pour ces liaisons.
+
+Conséquences (déduit) :
+- **`doom3x10.dsc` reste valable tel quel.** Ses 5 liaisons entre maîtres et vers la GDS-II respectent déjà la parité.
+  - Câblées en direct, elles sont simplement en dehors du NCM : il commute leurs canaux vers des HE10 débranchés, sans effet.
+  - `pspy /d` et `dsc2rm` voient le même réseau.
+  - Il ne faut alors rien d'autre de branché sur ces canaux.
+- **À vérifier avant un câble direct :** un UniLink porte pour chaque lien LinkIn/LinkOut **et** ResetIn/ResetOut (§18.11.3, `docs/convertisseur-unilink.md`).
+  - Entre deux cartes, il faut croiser chaque sortie vers l'entrée d'en face, comme un câble null-modem. Une nappe droite relierait sortie à sortie.
+  - Le reset doit suivre : 1200 est remis à zéro par 1100 sur son lien 1 (registre `0xC0`), et 1300 par 1200.
+- La liberté de parité ne sert à rien dans DOOM3X10 aujourd'hui. Elle servirait à relier deux cartes spéciales par des liens de parités différentes (par exemple un maître L1 vers GDS L2).

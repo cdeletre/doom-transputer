@@ -2369,3 +2369,34 @@ Deux risques :
 **Avantage du démarrage en deux temps** (B008 d'abord, NCM configuré ensuite) : il évite le piège du §18.11.3. Le reset du slot 0 au démarrage d'Helios sort sur la broche 33 du D37, et s'il atteint le NCM, il déconnecte le réseau de l'utilisateur. Configurer le NCM après le démarrage d'Helios contourne cela.
 
 **Pour DOOM :** la variante « hors Helios » du §18.21 va dans le même sens. Helios reste sur la B008, et le maître démarre lui-même les nœuds du MC2 par ses liens en mode dumb.
+
+### 18.30 Question de Duncan : grappes en tore 3 × 3 plutôt que 2 × 5 ? (2026-12-20)
+
+**Proposition :**
+- 3 grappes en tore 3 × 3 (27 nœuds), dont 5 transputers restent libres ;
+- l'un d'eux relie les 3 grappes, et son dernier lien sert d'entrée utilisateur 3 ou va au bloc des 4 restants ;
+- ce bloc irait au lien libre de la GDS-II (L2).
+
+**Sauts depuis le maître** (calcul par plus courts chemins, maître relié à un nœud de la grappe) :
+
+| Grappe | Nœuds | Sauts max | Moyenne | Répartition (sauts : nœuds) | Lien interne le plus chargé |
+|---|---|---|---|---|---|
+| 2 × 5 actuelle (§18.25) | 10 | 4 | 2,70 | 1:1, 2:3, 3:4, 4:2 | 3,9 bandes |
+| tore 3 × 3 moins une liaison | 9 | 3 | 2,44 | 1:1, 2:3, 3:5 | 3,0 bandes |
+
+Le tore 3 × 3 utilise les 4 liens de chaque nœud. Pour y brancher le maître, il faut donc couper une liaison, comme pour le 2 × 5.
+
+**Lecture (déduit) :**
+- **Moins de sauts, mais pas plus de débit.** Toutes les bandes d'une grappe passent par l'unique lien grappe → maître, puis par le lien maître → GDS. C'est environ 43 Ko par image et par grappe, soit à 35 images/s environ 1,5 Mo/s, 83 % d'un lien à 1,8 Mo/s. Ce goulot est le même avec 9 ou 10 nœuds. Les sauts en plus n'ajoutent que de la latence. Les liens internes portent au plus 4 bandes, loin du lien vers le maître.
+- **27 nœuds au lieu de 30 :** 10 % de calcul de rendu en moins. Ce n'est pas le facteur limitant : au-delà de 8 à 12 nœuds, c'est la partie répliquée (parcours du BSP, logique de jeu) qui domine (§4.1, et les mesures sur PC du 2026-12-10).
+- **Le gain réel de la proposition : une 4e entrée dans la GDS-II.** Un bloc qui rend directement vers GDS L2 fait passer l'image par 4 liens au lieu de 3. On passerait d'environ 83 % à environ 62 % de charge par lien à 35 images/s. C'est indépendant de la forme des grappes. En contrepartie :
+  - le programme de la GDS-II doit lire 4 entrées ;
+  - le bloc reçoit les tics par le pont ;
+  - un bloc de 4 nœuds T800-25 calcule moins vite qu'une grappe : il faut lui donner une part d'image plus petite.
+
+**Contraintes de parité (NCM, §18.5) :**
+- un pont n'a que 2 liens pairs. Relié aux 3 grappes, il y en a une qui doit lui offrir un lien impair, donc perdre aussi une liaison de colonne ;
+- son dernier lien est alors impair, et ne peut **pas** servir d'entrée utilisateur, puisque les entrées arrivent sur L0 ou L2. L'entrée 3 doit aller sur le bloc de 4, qui garde des liens pairs libres ;
+- GDS L2 est pair : il se relie au L0 ou L2 d'un nœud du bloc.
+
+**Non fait :** le `.dsc` de cette variante. Il est faisable avec un générateur comme `gen_doom3x10.py`, et ses vérifications de parité.

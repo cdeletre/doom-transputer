@@ -67,10 +67,10 @@ static int parite[R_NE];
  * L'hote n'a pas de contrainte de lien. Inverser toutes les parites d'une
  * composante garde ces bornes : on s'en sert pour rendre l'arete hote paire.
  * Le code reverifie tout de meme les bornes (prudence) et renvoie -1. */
-static int parites(const dsc_net *n, char *err, int errlen)
+static int parites(const dsc_net *n, int nponts, char *err, int errlen)
 {
-    char m[160];
-    int nv = n->nproc + 2, fict = n->nproc + 1, hote, ne, i, v, e, k;
+    char m[200];
+    int nv = n->nproc + 2, fict = n->nproc + 1, hote, ne, i, v, e, k, nimp;
     int sp, nc, depart, c;
 
     hote = indice(n, DSC_HOST);
@@ -157,19 +157,23 @@ static int parites(const dsc_net *n, char *err, int errlen)
     /* verifications de prudence. Limite connue : l'alternance ne rend
      * paire qu'une arete d'hote par composante (on inverse la composante
      * entiere) ; avec plusieurs entrees utilisateur (10000..10008) dans le
-     * meme reseau, elle peut echouer alors qu'une solution existe. */
-    for (e = 0, k = 0; e < n->nlink; e++)
+     * meme reseau, elle peut echouer alors qu'une solution existe. Une
+     * arete d'hote restee impaire passe alors par un pont, s'il y en a
+     * (route_assign). */
+    for (e = 0, k = 0, nimp = 0; e < n->nlink; e++) {
         if (ia[e] < 0 || ib[e] < 0) k++;
-    for (e = 0; e < n->nlink; e++)
+        if ((ia[e] < 0 || ib[e] < 0) && parite[e]) nimp++;
+    }
+    for (e = 0; e < n->nlink && nimp > nponts; e++)
         if ((ia[e] < 0 || ib[e] < 0) && parite[e]) {
             if (k > 1)
                 sprintf(m, "plusieurs entrees utilisateur : renumerotation"
                         " non trouvee (processeur %d) ; ecrire des liens"
-                        " compatibles et utiliser -x",
+                        " compatibles et utiliser -x, ou un pont (-p)",
                         ia[e] < 0 ? n->link[e].pb : n->link[e].pa);
             else
                 sprintf(m, "arete de l'hote vers le processeur %d : pas de"
-                        " lien pair possible",
+                        " lien pair possible (ou un pont, -p)",
                         ia[e] < 0 ? n->link[e].pb : n->link[e].pa);
             msg(err, errlen, m);
             return -1;
@@ -201,30 +205,49 @@ static int choisir(int p, int l, int par)
     return -1;
 }
 
-static int exact_verif(const dsc_net *n, route_edge *out,
+/* Message d'une arete croisee sans pont libre. */
+static void sans_pont(char *m, int nponts)
+{
+    if (nponts == 0) strcat(m, " (sans pont : voir -p)");
+    else sprintf(m + strlen(m), " ; plus de pont libre (%d declare%s par -p)",
+                 nponts, nponts > 1 ? "s" : "");
+}
+
+static int exact_verif(const dsc_net *n, int nponts, route_edge *out,
                        char *err, int errlen)
 {
-    char m[128];
-    int i;
+    char m[200];
+    int i, np = 0;
     for (i = 0; i < n->nlink; i++) {
         const dsc_link *l = &n->link[i];
         out[i].pa = l->pa; out[i].pha = (DSC_IS_HOST(l->pa)) ? -1 : l->la;
         out[i].pb = l->pb; out[i].phb = (DSC_IS_HOST(l->pb)) ? -1 : l->lb;
+        out[i].pont = -1;
         if (DSC_IS_HOST(l->pa) || DSC_IS_HOST(l->pb)) {
             int p = (DSC_IS_HOST(l->pa)) ? l->pb : l->pa;
             int k = (DSC_IS_HOST(l->pa)) ? l->lb : l->la;
             if (k % 2) {
-                sprintf(m, "hote relie au lien impair %d du processeur %d"
-                        " (doit etre pair : NCU 0)", k, p);
+                if (np < nponts) {
+                    out[i].pont = np++;
+                } else {
+                    sprintf(m, "hote relie au lien impair %d du processeur %d"
+                            " (doit etre pair : NCU 0)", k, p);
+                    sans_pont(m, nponts);
+                    msg(err, errlen, m);
+                    return -1;
+                }
+            }
+        } else if (l->la % 2 != l->lb % 2) {
+            if (np < nponts) {
+                out[i].pont = np++;
+            } else {
+                sprintf(m, "lien %d du processeur %d relie au lien %d du"
+                        " processeur %d : pair et impair incompatibles",
+                        l->la, l->pa, l->lb, l->pb);
+                sans_pont(m, nponts);
                 msg(err, errlen, m);
                 return -1;
             }
-        } else if (l->la % 2 != l->lb % 2) {
-            sprintf(m, "lien %d du processeur %d relie au lien %d du"
-                    " processeur %d : pair et impair incompatibles",
-                    l->la, l->pa, l->lb, l->pb);
-            msg(err, errlen, m);
-            return -1;
         }
         if (ia[i] >= 0) {
             if (occupe[ia[i]][l->la]) goto double_a;
@@ -248,11 +271,11 @@ double_b:
     return -1;
 }
 
-int route_assign(const dsc_net *n, int exact, route_edge *out,
+int route_assign(const dsc_net *n, int exact, int nponts, route_edge *out,
                  char *err, int errlen)
 {
     char m[128];
-    int i;
+    int i, np = 0;
     memset(occupe, 0, sizeof occupe);
     for (i = 0; i < n->nlink; i++) {
         const dsc_link *l = &n->link[i];
@@ -267,12 +290,13 @@ int route_assign(const dsc_net *n, int exact, route_edge *out,
             return -1;
         }
     }
-    if (exact) return exact_verif(n, out, err, errlen);
-    /* Fichier deja compatible : on le garde tel quel (aucun changement). */
-    if (exact_verif(n, out, NULL, 0) == 0) return 0;
+    if (exact) return exact_verif(n, nponts, out, err, errlen);
+    /* Fichier deja compatible : on le garde tel quel (aucun changement,
+     * aucun pont). */
+    if (exact_verif(n, 0, out, NULL, 0) == 0) return 0;
     memset(occupe, 0, sizeof occupe);
 
-    if (parites(n, err, errlen) != 0) return -1;
+    if (parites(n, nponts, err, errlen) != 0) return -1;
     for (i = 0; i < n->nlink; i++) {
         const dsc_link *l = &n->link[i];
         int x = -1, y = -1;
@@ -292,6 +316,8 @@ int route_assign(const dsc_net *n, int exact, route_edge *out,
         }
         out[i].pa = l->pa; out[i].pha = x;
         out[i].pb = l->pb; out[i].phb = y;
+        /* arete d'hote restee impaire : par un pont (parites a compte) */
+        out[i].pont = ((ia[i] < 0 || ib[i] < 0) && parite[i]) ? np++ : -1;
     }
     return 0;
 }

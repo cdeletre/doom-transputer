@@ -41,23 +41,31 @@ static int verifie(const dsc_net *n, const route_edge *out)
         const route_edge *e = &out[i];
         if (e->pa != n->link[i].pa || e->pb != n->link[i].pb) mauvais++;
         if (e->pa == DSC_HOST || e->pb == DSC_HOST) nhote++;
-        if (e->pa == DSC_HOST) {
-            if (e->pha != -1 || e->phb < 0 || e->phb > 3 || e->phb % 2)
+        if (DSC_IS_HOST(e->pa)) {
+            if (e->pha != -1 || e->phb < 0 || e->phb > 3
+                || (e->phb % 2 != 0) != (e->pont >= 0))
                 mauvais++;
-        } else if (e->pb == DSC_HOST) {
-            if (e->phb != -1 || e->pha < 0 || e->pha > 3 || e->pha % 2)
+        } else if (DSC_IS_HOST(e->pb)) {
+            if (e->phb != -1 || e->pha < 0 || e->pha > 3
+                || (e->pha % 2 != 0) != (e->pont >= 0))
                 mauvais++;
         } else {
             if (e->pha < 0 || e->pha > 3 || e->phb < 0 || e->phb > 3)
                 mauvais++;
-            else if (e->pha % 2 != e->phb % 2)
+            else if ((e->pha % 2 != e->phb % 2) != (e->pont >= 0))
                 mauvais++;
+        }
+        /* ponts numerotes 0, 1, 2... dans l'ordre du fichier */
+        if (e->pont >= 0) {
+            int k, avant = 0;
+            for (k = 0; k < i; k++) if (out[k].pont >= 0) avant++;
+            if (e->pont != avant) mauvais++;
         }
         for (j = 0; j < i; j++) {
             const route_edge *f = &out[j];
-            if (e->pa != DSC_HOST && ((f->pa == e->pa && f->pha == e->pha)
+            if (!DSC_IS_HOST(e->pa) && ((f->pa == e->pa && f->pha == e->pha)
                     || (f->pb == e->pa && f->phb == e->pha))) mauvais++;
-            if (e->pb != DSC_HOST && ((f->pa == e->pb && f->pha == e->phb)
+            if (!DSC_IS_HOST(e->pb) && ((f->pa == e->pb && f->pha == e->phb)
                     || (f->pb == e->pb && f->phb == e->phb))) mauvais++;
         }
         if (e->pa == e->pb && e->pha == e->phb) mauvais++;
@@ -84,13 +92,13 @@ void t_route_pipe_inchange(void)
     char err[128];
     int i;
     CHECK(lire_fichier(DATA_DIR "/pipe3.dsc", &n) == 0);
-    CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
     for (i = 0; i < n.nlink; i++) {
         CHECK(out[i].pha == (n.link[i].pa == DSC_HOST ? -1 : n.link[i].la));
         CHECK(out[i].phb == (n.link[i].pb == DSC_HOST ? -1 : n.link[i].lb));
     }
-    CHECK(route_assign(&n, 1, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 1, 0, out, err, sizeof err) == 0);
 }
 
 void t_route_pair_impair(void)
@@ -100,7 +108,7 @@ void t_route_pair_impair(void)
     char err[128];
     CHECK(lire_chaine("#\n#\nPROCESSOR 0 0\nPROCESSOR 1 1\n"
                       "LINK 0 0, 1 1\n", &n) == 0);
-    CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
     CHECK(out[0].pha % 2 == out[0].phb % 2);
 }
@@ -117,7 +125,7 @@ void t_route_anneau4(void)
                       "LINK 1 2, 2 3\nLINK 1 3, 2 2\n"
                       "LINK 2 0, 3 1\nLINK 2 1, 3 0\n"
                       "LINK 3 2, 0 3\nLINK 3 3, 0 2\n", &n) == 0);
-    CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
     for (p = 0; p < 4; p++) CHECK(pairs(&n, out, p) == 2);
 }
@@ -129,7 +137,7 @@ void t_route_hote_pair(void)
     char err[128];
     CHECK(lire_chaine("#\n#\nPROCESSOR 0 10000\nPROCESSOR 1 0\n"
                       "LINK 10000 2, 0 1\n", &n) == 0);
-    CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
     CHECK(out[0].pha == -1);
     CHECK(out[0].phb == 0 || out[0].phb == 2);
@@ -143,7 +151,7 @@ void t_route_exact_refus(void)
     CHECK(lire_chaine("#\n#\nPROCESSOR 0 0\nPROCESSOR 1 1\n"
                       "LINK 0 0, 1 1\n", &n) == 0);
     err[0] = '\0';
-    CHECK(route_assign(&n, 1, out, err, sizeof err) == -1);
+    CHECK(route_assign(&n, 1, 0, out, err, sizeof err) == -1);
     CHECK(strchr(err, '0') != NULL);
     CHECK(strchr(err, '1') != NULL);
     printf("    (message : %s)\n", err);
@@ -151,7 +159,7 @@ void t_route_exact_refus(void)
     CHECK(lire_chaine("#\n#\nPROCESSOR 0 10000\nPROCESSOR 1 7\n"
                       "LINK 10000 2, 7 1\n", &n) == 0);
     err[0] = '\0';
-    CHECK(route_assign(&n, 1, out, err, sizeof err) == -1);
+    CHECK(route_assign(&n, 1, 0, out, err, sizeof err) == -1);
     CHECK(strstr(err, "7") != NULL);
 }
 
@@ -166,7 +174,7 @@ void t_route_triangle_double(void)
                       "LINK 0 0, 1 0\nLINK 0 1, 1 2\n"
                       "LINK 1 1, 2 0\nLINK 1 3, 2 1\n"
                       "LINK 2 2, 0 2\nLINK 2 3, 0 3\n", &n) == 0);
-    CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
     for (p = 0; p < 3; p++) CHECK(pairs(&n, out, p) == 2);
 }
@@ -177,7 +185,7 @@ void t_route_special(void)
     route_edge out[DSC_MAXLINK];
     char err[128];
     CHECK(lire_fichier(DATA_DIR "/special.dsc", &n) == 0);
-    CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
     CHECK(verifie(&n, out) == 0);
 }
 
@@ -243,7 +251,7 @@ static void essai(int nn, int hote, int fois)
     for (k = 0; k < fois; k++) {
         aleatoire(&n, nn, hote);
         CHECK(n.nlink == 2 * nn);
-        CHECK(route_assign(&n, 0, out, err, sizeof err) == 0);
+        CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == 0);
         CHECK(verifie(&n, out) == 0);
         bon = 1;
         for (p = 0; p < nn; p++)
@@ -259,4 +267,92 @@ void t_route_aleatoire(void)
     essai(48, 0, 50);
     essai(32, 1, 50);
     essai(47, 1, 50);
+}
+
+/* Nombre d'aretes qui passent par un pont. */
+static int nponts(const dsc_net *n, const route_edge *out)
+{
+    int i, k = 0;
+    for (i = 0; i < n->nlink; i++) if (out[i].pont >= 0) k++;
+    return k;
+}
+
+/* -x : une liaison pair - impair passe par un pont s'il en reste un. */
+void t_route_pont_exact(void)
+{
+    dsc_net n;
+    route_edge out[DSC_MAXLINK];
+    char err[160];
+    CHECK(lire_chaine("#\n#\nPROCESSOR 0 10000\nPROCESSOR 1 0\nPROCESSOR 2 1\n"
+                      "LINK 10000 0, 0 0\nLINK 0 2, 1 1\nLINK 0 1, 1 3\n",
+                      &n) == 0);
+    CHECK(route_assign(&n, 1, 1, out, err, sizeof err) == 0);
+    CHECK(verifie(&n, out) == 0);
+    CHECK(out[0].pont == -1 && out[1].pont == 0 && out[2].pont == -1);
+    CHECK(out[1].pha == 2 && out[1].phb == 1);        /* liens gardes */
+    err[0] = '\0';
+    CHECK(route_assign(&n, 1, 0, out, err, sizeof err) == -1);
+    CHECK(strstr(err, "pont") != NULL);
+    printf("    (message : %s)\n", err);
+}
+
+/* -x : plus de liaisons croisees que de ponts. */
+void t_route_pont_epuise(void)
+{
+    dsc_net n;
+    route_edge out[DSC_MAXLINK];
+    char err[160];
+    CHECK(lire_chaine("#\n#\nPROCESSOR 0 0\nPROCESSOR 1 1\n"
+                      "LINK 0 0, 1 1\nLINK 0 3, 1 2\n", &n) == 0);
+    CHECK(route_assign(&n, 1, 2, out, err, sizeof err) == 0);
+    CHECK(nponts(&n, out) == 2 && out[0].pont == 0 && out[1].pont == 1);
+    err[0] = '\0';
+    CHECK(route_assign(&n, 1, 1, out, err, sizeof err) == -1);
+    CHECK(strstr(err, "pont") != NULL);
+}
+
+/* -x : l'hote (NCU 0) sur un lien impair, par un pont. */
+void t_route_pont_hote_impair(void)
+{
+    dsc_net n;
+    route_edge out[DSC_MAXLINK];
+    char err[160];
+    CHECK(lire_chaine("#\n#\nPROCESSOR 0 10000\nPROCESSOR 1 7\n"
+                      "LINK 10000 2, 7 1\n", &n) == 0);
+    CHECK(route_assign(&n, 1, 1, out, err, sizeof err) == 0);
+    CHECK(out[0].pont == 0 && out[0].phb == 1);
+    CHECK(verifie(&n, out) == 0);
+}
+
+/* Sans -x : un fichier compatible reste tel quel, sans pont ; un fichier
+ * a renumeroter est renumerote, sans pont si possible. */
+void t_route_pont_sans_x(void)
+{
+    dsc_net n;
+    route_edge out[DSC_MAXLINK];
+    char err[160];
+    CHECK(lire_fichier(DATA_DIR "/pipe3.dsc", &n) == 0);
+    CHECK(route_assign(&n, 0, 8, out, err, sizeof err) == 0);
+    CHECK(nponts(&n, out) == 0 && verifie(&n, out) == 0);
+    CHECK(lire_chaine("#\n#\nPROCESSOR 0 0\nPROCESSOR 1 1\n"
+                      "LINK 0 0, 1 1\n", &n) == 0);
+    CHECK(route_assign(&n, 0, 8, out, err, sizeof err) == 0);
+    CHECK(nponts(&n, out) == 0 && verifie(&n, out) == 0);
+}
+
+/* Sans -x, deux entrees utilisateur : la limite connue de la
+ * renumerotation (une seule arete d'hote rendue paire par composante) est
+ * levee par un pont pour l'autre arete d'hote. */
+void t_route_pont_deux_hotes(void)
+{
+    dsc_net n;
+    route_edge out[DSC_MAXLINK];
+    char err[160];
+    CHECK(lire_fichier(DATA_DIR "/deux_hotes_renum.dsc", &n) == 0);
+    err[0] = '\0';
+    CHECK(route_assign(&n, 0, 0, out, err, sizeof err) == -1);
+    CHECK(strstr(err, "-p") != NULL);
+    printf("    (message : %s)\n", err);
+    CHECK(route_assign(&n, 0, 1, out, err, sizeof err) == 0);
+    CHECK(nponts(&n, out) <= 1 && verifie(&n, out) == 0);
 }

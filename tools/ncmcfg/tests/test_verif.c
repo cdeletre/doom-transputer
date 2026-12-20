@@ -31,7 +31,7 @@ static void load_plan(void)
     if (fp == NULL) return;
     CHECK(dsc_read(fp, &net, err, sizeof err) == 0);
     fclose(fp);
-    CHECK(plan_build(&net, 1, 0, &plan, err, sizeof err) == 0);
+    CHECK(plan_build(&net, 1, 0, NULL, &plan, err, sizeof err) == 0);
     CHECK(plan.nconn == 3);
 }
 
@@ -371,22 +371,29 @@ static int meme_plan(const ncm_plan *p, const ncm_plan *q)
 static ncm_plan plan2;
 static dsc_net net2;
 
-/* plan (sans -x) -> graine -> vf_read -> .dsc -> dsc_read -> plan exact */
-static void aller_retour(const char *chaine, const char *nom, int user)
+/* plan (sans -x) -> graine -> vf_read -> .dsc -> dsc_read -> plan exact.
+ * ponts != NULL : -p, et le plan de depart est en -x. */
+static void aller_retour_p(const char *chaine, const char *nom, int user,
+                           const char *ponts)
 {
     FILE *fp, *o;
-    char err[128];
+    char err[160];
     int un = -1;
     static char txt[4096];
     size_t n;
+    pont_set ps, *pp = NULL;
 
+    if (ponts != NULL) {
+        CHECK(pont_parse(ponts, &ps, err, (int)sizeof err) == 0);
+        pp = &ps;
+    }
     if (nom != NULL) fp = fopen(nom, "r");
     else { fp = tmpfile(); if (fp) { fputs(chaine, fp); rewind(fp); } }
     CHECK(fp != NULL);
     if (fp == NULL) return;
     CHECK(dsc_read(fp, &net, err, sizeof err) == 0);
     fclose(fp);
-    CHECK(plan_build(&net, user, 0, &plan, err, sizeof err) == 0);
+    CHECK(plan_build(&net, user, pp != NULL, pp, &plan, err, sizeof err) == 0);
     fakencm_init(&f);
     fakencm_seed(&f, plan.conn, plan.nconn);
     link_sim_init(&l, &f);
@@ -394,18 +401,29 @@ static void aller_retour(const char *chaine, const char *nom, int user)
     o = tmpfile();
     CHECK(o != NULL);
     if (o == NULL) return;
-    CHECK(vf_write_dsc(o, &st, &un) == 0);
+    CHECK(vf_write_dsc(o, &st, pp, &un) == 0);
     CHECK(un == 0);
     rewind(o);
     n = fread(txt, 1, sizeof txt - 1, o);
     txt[n] = '\0';
     if (user == 2) CHECK(strstr(txt, "-u 2") != NULL);
     else CHECK(strstr(txt, "rejouer avec -u") == NULL);
+    if (pp != NULL) {
+        char e[PONT_TEXTE + 40];
+        sprintf(e, "rejouer avec -p ");
+        pont_texte(pp, e + strlen(e));
+        CHECK(strstr(txt, e) != NULL);
+    }
     rewind(o);
     CHECK(dsc_read(o, &net2, err, sizeof err) == 0);
     fclose(o);
-    CHECK(plan_build(&net2, user, 1, &plan2, err, sizeof err) == 0);
+    CHECK(plan_build(&net2, user, 1, pp, &plan2, err, sizeof err) == 0);
     CHECK(meme_plan(&plan, &plan2));
+}
+
+static void aller_retour(const char *chaine, const char *nom, int user)
+{
+    aller_retour_p(chaine, nom, user, NULL);
 }
 
 static const char *anneau4 =
@@ -425,6 +443,59 @@ void t_vf_aller_retour_u2(void)
     aller_retour(NULL, DATA_DIR "/pipe3.dsc", 2);
 }
 
+/* -r avec des ponts : les deux moities (NCU 0 et NCU 1) redonnent la
+ * liaison pair - impair, et l'hote sur un lien impair. */
+void t_vf_aller_retour_ponts(void)
+{
+    aller_retour_p("#\n#\nPROCESSOR 0 10000\nPROCESSOR 1 0\nPROCESSOR 2 1\n"
+                   "PROCESSOR 3 2\n"
+                   "LINK 10000 0, 0 1\nLINK 0 2, 1 1\nLINK 1 0, 2 3\n"
+                   "LINK 0 0, 2 2\n", NULL, 1, "88-95:95-88");
+    aller_retour_p("#\n#\nPROCESSOR 0 10000\nPROCESSOR 1 0\nPROCESSOR 2 1\n"
+                   "LINK 10000 0, 0 0\nLINK 0 2, 1 1\n", NULL, 2, "66:64,67:65");
+}
+
+/* Une moitie de pont sans l'autre : mise en commentaire ; sans -p, les
+ * paires d'un pont ne sont pas traduites. */
+void t_vf_pont_moitie(void)
+{
+    FILE *o;
+    char err[128], txt[2048];
+    int un = 0;
+    size_t n;
+    pont_set ps;
+    CHECK(pont_parse("88-95", &ps, err, (int)sizeof err) == 0);
+    memset(&st, 0, sizeof st);
+    st.npair = 3;
+    st.pair[0].ncu = 0; st.pair[0].level = 0;
+    st.pair[0].a = 64; st.pair[0].b = 0; st.pair[0].kind = '=';
+    st.pair[1].ncu = 0; st.pair[1].level = 0;
+    st.pair[1].a = 2; st.pair[1].b = 89; st.pair[1].kind = '=';
+    st.pair[2].ncu = 1; st.pair[2].level = 0;          /* autre pont */
+    st.pair[2].a = 90; st.pair[2].b = 16; st.pair[2].kind = '=';
+    o = tmpfile();
+    CHECK(o != NULL);
+    if (o == NULL) return;
+    CHECK(vf_write_dsc(o, &st, &ps, &un) == 0);
+    CHECK(un == 2);
+    rewind(o);
+    n = fread(txt, 1, sizeof txt - 1, o);
+    txt[n] = '\0';
+    CHECK(strstr(txt, "-- pont 89:89 : seule la moitie du NCU 0 (2 <> 89)") != NULL);
+    CHECK(strstr(txt, "-- pont 90:90 : seule la moitie du NCU 1 (90 <> 16)") != NULL);
+    rewind(o);
+    CHECK(dsc_read(o, &net, err, sizeof err) == 0);
+    CHECK(net.nlink == 1);
+    fclose(o);
+    /* sans -p : les deux paires des canaux 88-95 ne sont pas traduites */
+    o = tmpfile();
+    CHECK(o != NULL);
+    if (o == NULL) return;
+    CHECK(vf_write_dsc(o, &st, NULL, &un) == 0);
+    CHECK(un == 2);
+    fclose(o);
+}
+
 void t_vf_non_traduite(void)
 {
     FILE *o = tmpfile();
@@ -440,7 +511,7 @@ void t_vf_non_traduite(void)
     st.pair[1].a = 64; st.pair[1].b = 0; st.pair[1].kind = '=';
     st.pair[2].ncu = 0; st.pair[2].level = 1;     /* reset : ignore */
     st.pair[2].a = 1; st.pair[2].b = 2; st.pair[2].kind = '=';
-    CHECK(vf_write_dsc(o, &st, &un) == 0);
+    CHECK(vf_write_dsc(o, &st, NULL, &un) == 0);
     CHECK(un == 1);
     rewind(o);
     CHECK(dsc_read(o, &net, err, sizeof err) == 0);
@@ -481,7 +552,7 @@ void t_vf_deux_hotes(void)
     if (fp == NULL) return;
     CHECK(dsc_read(fp, &net, err, sizeof err) == 0);
     fclose(fp);
-    CHECK(plan_build(&net, 1, 1, &plan, err, sizeof err) == 0);
+    CHECK(plan_build(&net, 1, 1, NULL, &plan, err, sizeof err) == 0);
     for (i = 0; i < plan.nconn; i++) {
         if (plan.conn[i].ncu == 0 && plan.conn[i].a == 64 && plan.conn[i].b == 0) n64++;
         if (plan.conn[i].ncu == 0 && plan.conn[i].a == 16 && plan.conn[i].b == 65) n65++;
@@ -489,10 +560,10 @@ void t_vf_deux_hotes(void)
     CHECK(n64 == 1 && n65 == 1);
     /* -u 2 : 10000 et 10002 tombent sur la meme entree */
     err[0] = '\0';
-    CHECK(plan_build(&net, 2, 1, &plan2, err, sizeof err) == -1);
+    CHECK(plan_build(&net, 2, 1, NULL, &plan2, err, sizeof err) == -1);
     CHECK(strstr(err, "entree utilisateur 2") != NULL);
     /* relecture (-r) : l'entree 2 redevient 10002 */
-    CHECK(plan_build(&net, 1, 1, &plan, err, sizeof err) == 0);
+    CHECK(plan_build(&net, 1, 1, NULL, &plan, err, sizeof err) == 0);
     fakencm_init(&f);
     fakencm_seed(&f, plan.conn, plan.nconn);
     link_sim_init(&l, &f);
@@ -500,7 +571,7 @@ void t_vf_deux_hotes(void)
     o = tmpfile();
     CHECK(o != NULL);
     if (o == NULL) return;
-    CHECK(vf_write_dsc(o, &st, &un) == 0);
+    CHECK(vf_write_dsc(o, &st, NULL, &un) == 0);
     CHECK(un == 0);
     rewind(o);
     k = fread(txt, 1, sizeof txt - 1, o);
@@ -511,6 +582,6 @@ void t_vf_deux_hotes(void)
     rewind(o);
     CHECK(dsc_read(o, &net2, err, sizeof err) == 0);
     fclose(o);
-    CHECK(plan_build(&net2, 1, 1, &plan2, err, sizeof err) == 0);
+    CHECK(plan_build(&net2, 1, 1, NULL, &plan2, err, sizeof err) == 0);
     CHECK(meme_plan(&plan, &plan2));
 }

@@ -2486,3 +2486,28 @@ Conséquences (déduit) :
 - **Pour DOOM3X10 : pas nécessaire.** Toutes les liaisons respectent déjà la parité, et les cartes spéciales peuvent être câblées en direct (§18.31). Un pont servirait à :
   - une variante qui en a besoin (tore 3 × 3 du §18.30 avec une entrée utilisateur sur le pont) ;
   - ou à envoyer tel quel un `.dsc` écrit sans souci de parité.
+
+### 18.33 Option des ponts dans `ncmcfg` (`-p`) et essai prévu StExE4 ↔ StExO4 (2026-12-20)
+
+**Information de Duncan :** il a des connecteurs et de la nappe 64 conducteurs torsadée. Il essaiera plus tard un câble **croisé** entre StExE4 et StExO4.
+
+**Ce qui est fait** (`tools/ncmcfg`, README « Ponts entre les NCU ») :
+- `-p` décrit les ponts : `-p 88-95` pour un câble où le canal 88 du NCU pair arrive sur le canal 88 de l'impair ; `-p 88-95:95-88` si l'ordre est retourné ; ou une liste `e:o`. 16 ponts au plus.
+- Avec `-x`, chaque liaison pair - impair et chaque lien d'hôte impair prend le pont suivant. Il en sort deux paires : NCU pair `canal pair <> e`, NCU impair `o <> canal impair`.
+- Sans `-x`, les ponts ne servent qu'à une liaison d'hôte restée impaire. Cela lève la limite de renumérotation du §18.25.
+- `-c` compare aussi les paires des ponts. `-r -p` recolle les deux moitiés en une ligne `LINK`.
+- Refus : canaux des processeurs 0-31, canal d'une entrée utilisateur ou d'un spécial du fichier. Avertissement pour les canaux 64-71 du NCU pair (sonnerie, §18.4, §18.11.3).
+- `dsc2rm` avertit qu'une liaison pair - impair ne peut pas être commutée par `pa_c.d` : le NCM ne connaît pas les ponts (déduit).
+- `pspy /d` accepte les liaisons pair - impair (il ne voit que les liens physiques).
+- `exemples/pont8.dsc` : une chaîne hôte – 0 – … – 8 dont les 8 liaisons L2 → L1 prennent les 8 ponts, dans l'ordre 88 à 95.
+- Vérifié en simulation seulement : `make check-ncmcfg`, `make check-pspy` (`t_d_pont8` : 9/9 liaisons conformes).
+
+**Essai proposé à Duncan** (README de `ncmcfg`) :
+1. `ncmcfg -n -x -p 88-95 PONT8.DSC`, puis l'envoi, puis `-c` : 17 paires, conforme. Un refus de la commande 11 (code 2) voudrait dire que le NCM n'accepte pas les canaux 88-95.
+2. `pspy /r /pa /d PONT8.DSC /e` : si le câble est droit, 9/9 liaisons conformes. Si le nœud 0 trouve le nœud 8 sur son lien 2, l'ordre est retourné : renvoyer avec `-p 88-95:95-88` et refaire `/d`. Si rien ne répond au-delà du nœud 0, le câble ne croise pas, ou les resets ne passent pas.
+
+**À confirmer :**
+- le brochage des prises StEx (64 broches, 8 UniLinks), qui n'est pas dans nos documents. Le relever au testeur sur un répartiteur existant (StEx → 8 HE10) ;
+- que le câble croise bien chaque sortie (lien et reset) vers l'entrée d'en face. Deux sorties face à face ne passent rien et risquent d'en souffrir (déduit) : vérifier le câble à l'ohmmètre avant de le brancher ;
+- que le NCM accepte les paires sur les canaux 88-95 en mode non interactif ;
+- qu'un reset passe le pont : le nœud au bout d'une liaison pontée est remis à zéro par son voisin, à travers deux commutateurs C004 et le câble.

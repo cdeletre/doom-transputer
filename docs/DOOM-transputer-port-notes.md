@@ -2158,3 +2158,27 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 - il a fait tourner une fractale sur les 32 nœuds en pipeline, et en a encore la vidéo.
 
 **Lecture (déduite) :** cohérent avec le §18.23. `ispy` charge un petit programme dans chaque transputer pour explorer : après son passage, les nœuds ne sont plus en attente de boot. Un nouveau reset par USER1 (`ispy /r`) n'atteint que le premier nœud, par la paire du niveau reset ; les suivants ne sont remis à zéro que par leur voisin (registre `0xC0` des nœuds Parsytec, §18.11), ce que fait le boot Parsytec (`pa_rboot`, `pa_reset`) et pas `ispy`. Le premier `ispy` réussit parce que le NCM laisse tous les nœuds remis à zéro au démarrage (à confirmer). La fractale sur 32 nœuds montre que la chaîne de resets marchait avec un outil Parsytec : savoir lequel (MultiTool, `iserver` + `.btl`, Helios ?) dirait comment.
+
+### 18.33 Option des ponts dans `ncmcfg` (`-p`) et essai prévu StExE4 ↔ StExO4 (2026-12-20)
+
+**Information de Duncan :** il a des connecteurs et de la nappe 64 conducteurs torsadée. Il essaiera plus tard un câble **croisé** entre StExE4 et StExO4.
+
+**Ce qui est fait** (`tools/ncmcfg`, README « Ponts entre les NCU ») :
+- `-p` décrit les ponts : `-p 88-95` pour un câble où le canal 88 du NCU pair arrive sur le canal 88 de l'impair ; `-p 88-95:95-88` si l'ordre est retourné ; ou une liste `e:o`. 16 ponts au plus.
+- Avec `-x`, chaque liaison pair - impair et chaque lien d'hôte impair prend le pont suivant. Il en sort deux paires : NCU pair `canal pair <> e`, NCU impair `o <> canal impair`.
+- Sans `-x`, les ponts ne servent qu'à une liaison d'hôte restée impaire. Cela lève la limite de renumérotation du §18.25.
+- `-c` compare aussi les paires des ponts. `-r -p` recolle les deux moitiés en une ligne `LINK`.
+- Refus : canaux des processeurs 0-31, canal d'une entrée utilisateur ou d'un spécial du fichier. Avertissement pour les canaux 64-71 du NCU pair (sonnerie, §18.4, §18.11.3).
+- `dsc2rm` avertit qu'une liaison pair - impair ne peut pas être commutée par `pa_c.d` : le NCM ne connaît pas les ponts (déduit).
+- `exemples/pont8.dsc` : une chaîne hôte – 0 – … – 8 dont les 8 liaisons L2 → L1 prennent les 8 ponts, dans l'ordre 88 à 95.
+- Vérifié en simulation seulement : `make check-ncmcfg`.
+
+**Essai proposé à Duncan** (README de `ncmcfg`) :
+1. `ncmcfg -n -x -p 88-95 PONT8.DSC`, puis l'envoi, puis `-c` : 17 paires, conforme. Un refus de la commande 11 (code 2) voudrait dire que le NCM n'accepte pas les canaux 88-95.
+2. Démarrer la chaîne, ou l'explorer depuis l'hôte. Si le nœud 0 trouve le nœud 1 sur son lien 2, et ainsi de suite, le câble est droit. S'il trouve le nœud 8, l'ordre est retourné : renvoyer avec `-p 88-95:95-88`. Si rien ne répond au-delà du nœud 0, le câble ne croise pas, ou les resets ne passent pas.
+
+**À confirmer :**
+- le brochage des prises StEx (64 broches, 8 UniLinks), qui n'est pas dans nos documents. Le relever au testeur sur un répartiteur existant (StEx → 8 HE10) ;
+- que le câble croise bien chaque sortie (lien et reset) vers l'entrée d'en face. Deux sorties face à face ne passent rien et risquent d'en souffrir (déduit) : vérifier le câble à l'ohmmètre avant de le brancher ;
+- que le NCM accepte les paires sur les canaux 88-95 en mode non interactif ;
+- qu'un reset passe le pont : le nœud au bout d'une liaison pontée est remis à zéro par son voisin, à travers deux commutateurs C004 et le câble.

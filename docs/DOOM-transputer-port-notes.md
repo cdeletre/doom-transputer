@@ -2400,3 +2400,33 @@ Le tore 3 × 3 utilise les 4 liens de chaque nœud. Pour y brancher le maître, 
 - GDS L2 est pair : il se relie au L0 ou L2 d'un nœud du bloc.
 
 **Non fait :** le `.dsc` de cette variante. Il est faisable avec un générateur comme `gen_doom3x10.py`, et ses vérifications de parité.
+
+### 18.31 Questions de Duncan : câblage d'une grappe de DOOM3X10, et un T805-30 sur une MTM-2 (2026-12-20)
+
+**1. Dans une grappe, T9 L2 → T0 L0 au lieu de T5 L0, et le pont (T30) sur T5 L0.**
+
+Les liaisons paires deviennent une seule chaîne 5-6-7-8-9-0-1-2-3-4 au lieu de « chaîne 0-4 + anneau 5-9 ». Parité respectée (pair-pair).
+
+Calcul, maître sur T4 L2 comme aujourd'hui :
+
+| Câblage | Sauts max | Moyenne | Lien interne le plus chargé | Pont → maître |
+|---|---|---|---|---|
+| actuel (9-5, pont sur 0) | 4 | 2,70 | 3,9 bandes | 4 sauts |
+| Duncan (9-0, pont sur 5) | 4 | 2,70 | 3,25 bandes | 3 sauts |
+
+Lecture :
+- les distances au maître ne changent pas ;
+- la charge se répartit un peu mieux (−17 % sur le lien interne le plus chargé) ;
+- le pont est un saut plus près du maître.
+
+C'est un petit mieux, sans inconvénient trouvé. Le débit reste limité par le lien grappe → maître (§18.30).
+
+**2. Échanger le T805-30 de la carte de configuration avec le T800-25 d'un nœud de la grille.**
+- **Faisable sans modifier la carte** [vérifié, notice MTM-2 v1.4 §2.2.3, PDF p. 15-16]. Chaque section de la MTM-2 a un bloc de cavaliers (J11, J21) :
+  - colonnes 4-6 = horloge : 25 MHz = 4B 5A 6B, **30 MHz = 4A 5A 6B** ;
+  - colonnes 7-8 = temps d'accès de la DRAM. À 30 MHz : 70 ns = 7B, 80 ns = 8A, 100 ns = 8B. Le réglage dépend des boîtiers de DRAM de la section (marquage -7, -8 ou -10) ;
+  - le scan porte des annotations à la main : coche sur « 30 MHz / 70 ns = 7B », et « kompatibel mit älteren Boards? » à côté du 30 MHz.
+- **Gain pour DOOM (déduit) : quasi nul.** Les bandes sont réparties à parts égales, et l'image attend le nœud le plus lent. Un nœud 20 % plus rapide parmi 30 ne change rien, sauf à lui donner une bande plus large. La RAM reste de 2 Mo.
+- **Risques côté carte de configuration** (pas de notice de cette carte ici, à confirmer) :
+  - le T800-25 qui la rejoint doit y être réglé à 25 MHz au plus, si elle a un réglage d'horloge ;
+  - le programme du NCM doit tourner sur un T800 et pas seulement sur un T805 (déduit : probable, les T805 n'ajoutent que des instructions de mise au point). À vérifier tout de suite après l'échange, avec `ncmcfg -c` ou MTOOL.

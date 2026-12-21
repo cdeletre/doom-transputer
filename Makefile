@@ -102,30 +102,10 @@ check-align:
 	  echo "$$run: no misaligned access"; \
 	done
 
-# Mire G300 de la GDS-II : version simulee et verifications
-check-mire:
-	$(MAKE) -C tools/g300mire check
-
-# ncmcfg : lecture .dsc et protocole NCM (tests du coeur portable)
-check-ncmcfg:
-	$(MAKE) -C tools/ncmcfg check
-
 clean:
 	rm -rf build build32 build_uc build_al
-	$(MAKE) -C tools/g300mire clean
-	$(MAKE) -C tools/ncmcfg clean
 
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
-.PHONY: all check-c89 check-uchar check-align check-mire check-ncmcfg test clean
+.PHONY: all check-c89 check-uchar check-align test clean
 
-# Documents MC2 en PostScript (groff) et PDF (mdpdf), dans build/docs/
-DOCS_MC2 = MC2-boot-config manuel-outils-MC2-helios131 convertisseur-unilink
-docs:
-	@mkdir -p build/docs
-	@for d in $(DOCS_MC2); do \
-	  python3 -I tools/mdpdf/md2ms.py docs/$$d.md > build/docs/$$d.ms && \
-	  groff -Kutf8 -t -Tps -dpaper=a4 -P-pa4 build/docs/$$d.ms > build/docs/$$d.ps && \
-	  python3 -I tools/mdpdf/mdpdf.py docs/$$d.md build/docs/$$d.pdf && \
-	  echo "build/docs/$$d.ps build/docs/$$d.pdf"; done
-.PHONY: docs

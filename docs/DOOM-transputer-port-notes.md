@@ -10,6 +10,8 @@
 > - SCSI uniquement sur la B008 ;
 > - débit mesuré de **1,8 Mo/s** par lien.
 
+> **Mise à jour du 2026-12-21 :** les outils Parsytec écrits pendant ce portage (`ncmcfg`, `dsc2rm`, `pspy`, `g300mire`, `tdis`, `helios-rm`) et les docs MC2 (`MC2-boot-config.md`, `manuel-outils-MC2-helios131.md`, `convertisseur-unilink.md`) ont quitté ce dépôt. Ils sont dans le dépôt des outils Parsytec de Duncan, [RetroTransputers/Parsytec-Transputers-Tools](https://github.com/RetroTransputers/Parsytec-Transputers-Tools), aux mêmes chemins (`tools/…`, `docs/…`). Les notes restent ici : les chemins qu'elles citent désignent désormais ce dépôt-là.
+
 ---
 
 ## 0. Verdict en bref

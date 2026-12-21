@@ -26,19 +26,22 @@ Lire au minimum : §0 (verdict), §10 (réponses de Duncan), §12.2 (topologie),
 | `platform/pc/` | Couche plateforme PC sans affichage (PPM, empreintes, son muet) |
 | `sim/` | `gds_sim` : simulateur du rendu réparti (N nœuds + GDS-II) |
 | `tests/` | Tests unitaires |
-| `tools/g300mire/` | Mire de test G300 pour la vraie GDS-II (**licence MIT**, voir son README) |
-| `tools/ncmcfg/` | Configuration du réseau MC2/32 par ConfigIn depuis un `.dsc` (**licence MIT**, DOS et Helios, voir son README) |
-| `tools/tdis/` | `tdis.py` : désassembleur transputer minimal (`python3 tdis.py fichier [début] [fin]`) ; `hannot.py` : nomme les appels de bibliothèque Helios et les chaînes |
-| `tools/helios-rm/` | Resource maps Helios de test pour le MC2 (`b008mc2.rm`) |
 | `tools/mdpdf/` | `md2ms.py` (Markdown → groff → PostScript) et `mdpdf.py` (Markdown → PDF), bibliothèque standard seulement |
 | `upstream/` | Source linuxdoom-1.10 intacte (référence) |
-| `docs/` | Notes de portage ; `MC2-boot-config.md` (pistes de boot et de configuration du MC2) ; `manuel-outils-MC2-helios131.md` (manuel des outils Parsytec sous Helios 1.31) ; `convertisseur-unilink.md` (schéma du convertisseur INMOS <-> UniLink et voyants) |
+| `docs/` | Notes de portage (`DOOM-transputer-port-notes.md`) ; `superpowers/` (conceptions et plans) |
 
 Documentation **hors dépôt** (droits de tiers, ne jamais committer) : `~/ref/` — manuels Parsytec scannés
 (GDS-II, MultiCluster-2, MTM-2, MultiTool Server), fichiers de Duncan, archive NCM extraite, en-têtes Helios,
 désassemblage de `NCMCTRLM.CEX`. Voir `~/ref/README.md`. Les PDF sont des scans : les lire page par page
 en image (outil Read avec `pages`, ou `pdftoppm` si `poppler-utils` est installé) ; l'OCR `*.txt` est approximatif,
 surtout dans les tableaux et figures.
+
+## Outils Parsytec (hors de ce dépôt)
+
+`ncmcfg`, `dsc2rm`, `pspy`, la mire G300 (`g300mire`), `tdis`, la carte de ressources de test et les docs MC2
+(démarrage du NCM, outils Parsytec sous Helios 1.31, convertisseur UniLink) sont dans le dépôt des outils Parsytec
+de Duncan : https://github.com/RetroTransputers/Parsytec-Transputers-Tools (clone local `~/Parsytec-Transputers-Tools`, `make check`).
+Les notes de portage restent ici, et les renvois « notes §… » de ces outils les désignent.
 
 ## Commandes
 
@@ -48,16 +51,12 @@ make test            # FixedMul exact au bit près
 make check-c89       # cœur + gds en -std=c89 -pedantic, gcc ET clang
 make check-uchar     # 3 démos identiques avec char non signé
 make check-align     # aucun accès non aligné (UBSan), démos + cartes E1
-make check-mire      # mire G300 : contraintes du manuel et ordre des registres (G300 simulé)
-make docs            # docs MC2 en .ps et .pdf dans build/docs/
-make check-ncmcfg    # ncmcfg : tests du coeur, faux NCM, syntaxe Helios, build/ncmcfg/ncmcfg.exe (OpenWatcom)
 ```
 
 Les tests de démo demandent `wad/DOOM1.WAD` (v1.9 shareware) et un lien `wad/doom1.wad`.
 Rendu de référence vs réparti : voir README.md (`-framelog`, `diff` = 0 différence attendue).
 
-**Avant tout commit qui touche `src/`, `gds/` ou `tools/g300mire/` :** `make check-c89 test check-uchar check-align check-mire`.
-Avant tout commit qui touche `tools/ncmcfg/` : `make check-ncmcfg`.
+**Avant tout commit qui touche `src/` ou `gds/` :** `make check-c89 test check-uchar check-align`.
 
 ## Règles
 

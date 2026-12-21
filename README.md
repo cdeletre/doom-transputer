@@ -80,15 +80,18 @@ Options ajoutées depuis :
 | `make check-uchar` | Les 3 démos sont identiques image par image avec `char` non signé (comme sous Helios C 2.08) |
 | `make check-align` | Aucun accès mémoire non aligné (UBSan) sur les 3 démos et les 9 cartes de l'épisode 1. Un T800 lirait une valeur fausse sans erreur. |
 | `make test` | `FixedMul` est exact au bit près |
-| `make check-mire` | La mire G300 (`tools/g300mire`) respecte les contraintes du manuel GDS-II et écrit les registres dans le bon ordre (G300 simulé) |
 
 Les lumps du WAD dont la disposition n'est pas garantie sont lus octet par octet (`M_ReadShortLE` / `M_ReadLongLE`) : TEXTURE1/2 et toutes les données de carte. Les structures encore plaquées sur le WAD sont vérifiées à la compilation (`w_wad.c`).
 
 Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-warp`).
 
-## Mire G300
+## Outils Parsytec
 
-[tools/g300mire](tools/g300mire/README.md) est le premier test d'affichage sur la vraie GDS-II. Le programme règle le G300 en 640×480 et dessine une mire, puis mesure la fréquence de VSYNC. Il se compile sous Helios avec `c -o g300mire g300mire.c`.
+Les outils écrits pour le MultiCluster-2 pendant ce portage sont dans le dépôt des outils Parsytec de Duncan, [RetroTransputers/Parsytec-Transputers-Tools](https://github.com/RetroTransputers/Parsytec-Transputers-Tools) (licence MIT, sauf pspy) :
+- `ncmcfg` : configure le réseau du MC2/32 par le lien Config In du NCM depuis un fichier `.dsc`, vérifie et relit la configuration ; `dsc2rm` : du `.dsc` à la carte de ressources Helios ;
+- `pspy` : `ispy` / `mtest` pour DOS, avec un mode Parsytec qui remet à zéro les nœuds du MC2 ;
+- `g300mire` : mire de test du G300 de la GDS-II, premier test d'affichage avant DOOM ;
+- `tdis` (désassembleur transputer), une carte de ressources Helios de test, et les docs sur le démarrage du NCM, les outils Parsytec sous Helios 1.31 et le convertisseur INMOS ↔ UniLink.
 
 ## Contributeurs
 
@@ -98,7 +101,6 @@ Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-w
 
 Ce projet est distribué sous la **GNU General Public License version 2** (fichier [LICENSE](LICENSE)).
 - Le code de `src/` dérive de `linuxdoom-1.10` d'id Software, publié sous GPL v2 en 1999. Les en-têtes des fichiers citent encore l'ancienne « DOOM Source Code License » de 1997 : c'est la réédition sous GPL v2 qui s'applique.
-- Tout le dépôt suit donc la GPL v2, sauf la mire G300.
-- **Exception : [tools/g300mire](tools/g300mire)** ne contient aucun code de DOOM. Elle est sous licence **MIT** (fichier [tools/g300mire/LICENSE](tools/g300mire/LICENSE)).
+- Tout le dépôt suit donc la GPL v2.
 - Les fichiers WAD ne sont pas fournis. `DOOM1.WAD` (shareware) reste la propriété d'id Software.
 

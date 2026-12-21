@@ -2159,6 +2159,42 @@ Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
 
 **Lecture (déduite) :** cohérent avec le §18.23. `ispy` charge un petit programme dans chaque transputer pour explorer : après son passage, les nœuds ne sont plus en attente de boot. Un nouveau reset par USER1 (`ispy /r`) n'atteint que le premier nœud, par la paire du niveau reset ; les suivants ne sont remis à zéro que par leur voisin (registre `0xC0` des nœuds Parsytec, §18.11), ce que fait le boot Parsytec (`pa_rboot`, `pa_reset`) et pas `ispy`. Le premier `ispy` réussit parce que le NCM laisse tous les nœuds remis à zéro au démarrage (à confirmer). La fractale sur 32 nœuds montre que la chaîne de resets marchait avec un outil Parsytec : savoir lequel (MultiTool, `iserver` + `.btl`, Helios ?) dirait comment.
 
+### 18.32 Remarque de Duncan : un pont entre le NCU pair et le NCU impair (2026-12-20)
+
+**Remarque :** des prises StEx paires et impaires sont libres. On pourrait donc relier le NCU pair au NCU impair, comme Parsytec le fait entre deux MC2/32 pour faire un MC2/64.
+
+**Ce que dit le manuel NCM** [vérifié] :
+- §1.3.2, p. 20 : sur un /32-2, chaque transputer a ses liens 0/2 sur le NCU pair et 1/3 sur l'impair. Le manuel note que seule une **interconnexion des NCU** lèverait les limites du découpage, au prix de canaux libres.
+- Fig. 1.5, p. 21 : les canaux restants servent aux processeurs spéciaux, aux entrées utilisateur **et aux connexions entre NCU**.
+- Fig. 1.7, p. 24 (MC2/64-4 NCU, deux /32-2 reliés, 80 canaux) :
+  - 12 UniLinks entre les deux NCU pairs, 12 entre les deux impairs ;
+  - **8 UniLinks pair (A) ↔ impair (B) et 8 impair (A) ↔ pair (B).**
+  - Le croisement des niveaux existe donc bien dans la gamme Parsytec. Dans un /32-2 seul, il n'y en a pas.
+
+**Pour le MC2/32 de Duncan (déduit, à confirmer)** :
+- **Canaux libres (§18.5) :** NCU pair 88-95 (StExE4) ; NCU impair 64-71 (StExO1, qui a un répartiteur) et 88-95 (StExO4).
+- **Un pont = un canal pair relié par câble à un canal impair.** Une liaison L0/L2 ↔ L1/L3 passe alors :
+  - par le NCU pair (canal du nœud → canal du pont) ;
+  - par le câble ;
+  - puis par le NCU impair (canal du pont → canal du nœud).
+  - Chaque liaison de parités croisées prend un pont. Elle traverse 2 commutateurs au lieu d'un, ce que le MC2/64 fait déjà.
+- **Deux façons :**
+  1. StExE4 ↔ StExO4 : 8 ponts. Il faut un câble StEx 64 broches (ceux du MC2/64, ou fait maison), qui croise chaque sortie vers l'entrée d'en face (liens et resets).
+  2. Sans nouveau répartiteur : nappes HE10 croisées entre des entrées utilisateur libres de StExE1 (canaux 66-71 du NCU pair, 6 au plus) et StExO1 (canaux 64-71 du NCU impair).
+     - **Risque :** le NCM surveille le reset des entrées utilisateur du NCU pair (sonnerie, §18.11.3). Un reset qui arriverait par le pont serait pris pour une demande d'utilisateur, ce qui déconnecte le réseau.
+     - Il faudrait couper les fils de reset dans ces nappes. Le nœud au bout d'un pont devrait alors être remis à zéro par un autre voisin.
+- **Le NCM ne connaît pas ces ponts.** Ce qui le décrit est dans sa propre configuration, celle d'un /32-2 : il ne s'en servirait pas pour ses propres demandes (`hconfig`, MultiTool).
+  - `ncmcfg` envoie lui-même les paires de canaux, NCU par NCU (commande 11, §18.1), donc il pourrait les utiliser.
+  - À vérifier : que le NCM accepte des paires sur les canaux 88-95 (et 64-71 du NCU impair) en mode non interactif.
+- **Il faudrait étendre `ncmcfg`** :
+  - une option pour décrire les ponts (canal pair ↔ canal impair) ;
+  - le plan qui y fait passer les liaisons de parités croisées ;
+  - `-c` qui les vérifie ;
+  - et la renumérotation qui les utilise au lieu d'échouer (limite du §18.25).
+- **Pour DOOM3X10 : pas nécessaire.** Toutes les liaisons respectent déjà la parité (§18.25). Un pont servirait à :
+  - une variante de topologie qui en a besoin (par exemple une entrée utilisateur branchée sur un lien impair) ;
+  - ou à envoyer tel quel un `.dsc` écrit sans souci de parité.
+
 ### 18.33 Option des ponts dans `ncmcfg` (`-p`) et essai prévu StExE4 ↔ StExO4 (2026-12-20)
 
 **Information de Duncan :** il a des connecteurs et de la nappe 64 conducteurs torsadée. Il essaiera plus tard un câble **croisé** entre StExE4 et StExO4.

@@ -2553,3 +2553,55 @@ Conséquences (déduit) :
 - le lien de la B004 choisi pour USER1 (1 ou 2), et la place du convertisseur.
 
 **Ce qui reste à écrire, pour cet essai comme pour la machine complète :** la couche plateforme Helios de DOOM (liens, envoi des bandes ou des empreintes, tics venus du relais au lieu de l'horloge) et, pour l'essai 2, le programme de la GDS-II qui lit 3 entrées. Rien de cela n'est propre aux VPU : DOOM3X10 ajoutera seulement les grappes derrière chaque maître.
+
+### 18.35 Notes INMOS TN46 et TN37, et un 2e lien de 1300 vers la GDS-II : `doom3vpu3.dsc` et `doom3x10b.dsc` (2026-12-22)
+
+**Lectures de Duncan :**
+- **TN46**, « A transputer based distributed graphics display » (INMOS, 72-TCH-046) : <https://www.transputer.net/tn/46/tn46.pdf>
+- **TN37**, « High performance graphics with the IMS T800 », P. Atkin et J. Packer, mars 1988 (72-TCH-037-00) : <https://www.transputer.net/tn/37/tn37.pdf>
+
+Les deux PDF ne vont pas dans git : leur licence interdit de les modifier et de les utiliser commercialement.
+
+**TN46 : le découpage R/G/B.**
+- La mémoire d'image y est répartie sur plusieurs « serial port TRAM » : chacune a un T800 et 1,25 Mo de VRAM (§4). Une carte d'affichage mélange leurs sorties en vidéo, par 3 canaux de pixels de 8 bits (§5.2.1).
+- Le découpage R/G/B est le mode « High resolution 24 bit » (§6.2, fig. 31) : 3 systèmes 8 bits, un par couleur primaire, chacun avec son processeur, sa VRAM et ses 4 liens. Le gain vient de ce que chaque couleur a ses propres entrées de liens (§7 : « distributing the frame store »).
+- **Pour DOOM, ça n'apporte rien** (avis de Duncan, confirmé) :
+  - DOOM est en 8 bits palettisé, et c'est la table de couleurs du G300 qui produit le R/G/B. 3 plans de couleur feraient 3 octets par pixel au lieu d'un ;
+  - la GDS-II n'a qu'un T800, une VRAM et un G300 : on ne peut pas la couper en 3 mémoires d'image.
+- **Ce que la TN46 confirme :** un T800 peut recevoir les pixels par ses liens « directly into the frame store » (§3.2.2). C'est notre réception en VRAM par le DMA des liens, le mode « Data sink » de la §6.1.
+
+**Débit d'un lien : correction.**
+- TN46 §3.2.2 et TN37 §3.1 donnent, pour le T800 : **1,7 Mo/s** dans un sens, 2,35 Mo/s en bidirectionnel, et 6,8 Mo/s au plus pour 4 liens entrant dans un T800.
+- Le §10.6 et le §12.6 comptaient 1,8 Mo/s. Avec 1,7 Mo/s, le 320×200 doublé en largeur (128 000 octets par image) sur 3 liens donne **75 %** de chaque lien à 30 images/s (et non 71 %), et **88 %** à 35 images/s (et non 83 %). Le 36 % du §18.34 devient 38 %.
+
+**TN37 : ce qui sert.**
+- §5.3 : les liens de commandes et les liens de pixels sont séparés. Une image finie part vers la carte graphique pendant que la suivante se calcule. C'est notre conception : la chaîne porte les tics, chaque VPU a son lien vers la GDS-II.
+- §6.4 : leur simulateur de vol plafonne à **17 images/s au lieu de 27** possibles, parce que la carte n'a que 2 tampons et doit attendre le retour de trame pour les échanger. Ils concluent qu'il faut plus de tampons. Ça confirme notre triple tampon (3 images de 640×480 en VRAM, §10.6).
+- §6.3 : le processeur de la carte graphique resterait inoccupé, ils lui font dessiner le tableau de bord. Chez nous, il fait l'agrandissement vertical.
+- §6.1 : ils visent un retard de 2 à 3 images au plus entre la commande et l'écran.
+
+**Question de Duncan : relier le lien 2 de la GDS-II, libre dans `doom3vpu2.dsc` et `doom3x10.dsc`, à une VPU à la place d'USER2.**
+- La seule VPU possible est **1300**, par son L0 : 1100 L0 reste sur USER1, et 1200 a ses 4 liens pris. 1300 a alors 2 liens vers la GDS-II (L0 et L3), et la GDS-II ses 4 entrées prises.
+- 1300 L0 et GDS L2 sont pairs, donc sur le NCU 0 (§18.3). Vérifié en simulation : `NCU 0 : 64 <> 72  74 <> 78  76 <> 79` pour l'essai 3 ; 71 paires conformes pour DOOM3X10B.
+- Ce qu'on perd : le maître de la B008 n'entre plus que par USER1. Les tics vers 1300 font 2 sauts au lieu de 1 (environ 8 octets par tic, négligeable) ; le WAD descend par un seul bout de la chaîne.
+
+**Qui limite, le calcul ou les liens ?** (estimations, à remplacer par les mesures `-timedemo` de la phase 1)
+- À 15 images/s avec 3 VPU (§18.34), une VPU rend environ 21 300 pixels en 67 ms : de l'ordre de **3 µs par pixel**, logique de jeu comprise. Un lien transporte 2 octets par pixel rendu (doublement en largeur) en **1,2 µs**. Une VPU produit donc ses pixels **2 à 3 fois plus lentement** qu'un lien ne les transporte.
+- **3 VPU seules, ou 2 VPU avec 2 liens chacune :** le calcul limite. Les liens sont à 20-40 %. Le 2e lien de 1300 ne fait rien gagner dans l'essai 3.
+- **4 VPU avec 1 lien chacune** (hypothèse : il n'y a que 3 VPU, T35 est réservé à la TIP-CFG) : encore le calcul, avec des liens vers 40-50 %. Les liens ne limitent que si on envoie plus d'octets par pixel calculé, par exemple une image déjà agrandie en 640×480 (307 Ko) : 3 liens plafonnent alors vers 16 images/s.
+- **DOOM3X10, environ 11 processeurs par lien vers la GDS-II :**
+  - en 320×200 doublé, 3 liens plafonnent vers **40 images/s**, juste au-dessus du plafond du moteur (35 tics/s, §4.1) : à 35 images/s, chaque lien est à 88 %. Les liens ne limitent pas encore, mais sans marge. Avec 4 entrées, on descend à 66 % (le §18.30 donnait 83 % → 62 % avec 1,8 Mo/s) ;
+  - en rendu natif 640×400 (256 000 octets par image), 3 liens plafonnent vers **20 images/s**, et 4 liens vers **26 images/s**. C'est là que le calcul de 33 nœuds peut dépasser les liens, et que le 2e lien de 1300 sert (+33 %).
+- **Par rapport au §18.30**, qui proposait la 4e entrée par un bloc de 4 nœuds T800-25 relié à GDS L2 : ici la 4e entrée vient d'une VPU déjà en place, sans toucher aux grappes ni à la parité des ponts. Le bloc de 4 n'est pas nécessaire.
+- Pour équilibrer les 4 entrées, 1200 peut confier une partie de ses pixels à 1300 par le lien de chaîne 1200 L3 → 1300 L1, qui ne porte presque que les tics ; 1300 les renvoie sur son 2e lien. Le coût est un relais sur 1300 (DMA de lien et bande passante mémoire), à mesurer.
+
+**Fichiers** (dépôt des outils Parsytec, `tools/ncmcfg/exemples/`, avec leur schéma PNG) :
+
+| Fichier | Script | Liaisons |
+|---|---|---|
+| `doom3vpu3.dsc` | `gen_doom3vpu.py 3` | celles de l'essai 2, plus 1300 L0 – 1400 L2 |
+| `doom3x10b.dsc` | `gen_doom3x10.py b` | celles de `doom3x10.dsc`, sans USER2, plus 1300 L0 – 1400 L2 |
+
+- `ncmcfg -x -c` sur le faux NCM : conforme au plan, 7 paires (essai 3) et 71 paires (DOOM3X10B) ; `dsc2rm` les accepte. Tests ajoutés à `make check`.
+- L'essai 3 se démarre comme les essais 1 et 2 (§18.34). Le programme de la GDS-II doit alors lire 4 entrées, dont 2 venant de 1300.
+- **Choix à faire après les mesures de la phase 1 :** garder USER2 (`doom3x10.dsc`) ou donner le lien à 1300 (`doom3x10b.dsc`). Les deux se changent par le NCM, sans recâbler.

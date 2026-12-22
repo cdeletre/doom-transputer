@@ -2538,7 +2538,9 @@ Conséquences (déduit) :
 - `dsc2rm` produit la carte Helios. Comme le lien 3 de la B004 est pris par ConfigIn, il faut lui donner le lien vers USER1, par exemple `dsc2rm -h 00:2 doom3vpu1.dsc doom3vpu1.rm`.
 - Les liaisons entre VPU et vers la GDS-II peuvent aussi être câblées en direct, HE10 à HE10, liens et resets croisés (§18.31).
 
-**Schémas** : `tools/topologie/doom3vpu_topo.py 1|2 fichier.dsc sortie.pdf`, sur `topopdf.py` (le dessinateur de `doom3x10_topo.py`, mis en module). Le script vérifie que les fils dessinés sont exactement les `LINK` du `.dsc`. Le PC, la B004 et ConfigIn sont dessinés en plus.
+**Schémas** : `doom3vpu1.png` et `doom3vpu2.png`, à côté des `.dsc` dans le dépôt des outils Parsytec, dessinés par `tools/topologie/doom3vpu.py` de ce dépôt. Le script vérifie que les fils dessinés sont exactement les `LINK` du `.dsc`. Le PC, la B004 et ConfigIn sont dessinés en plus.
+
+**Suite (2026-12-22) : un schéma pour chaque exemple.** Le dépôt des outils a maintenant `tools/topologie` : un schéma PNG à côté de chaque exemple `.dsc` de `ncmcfg` (`doom3x8`, `doom3x10`, `doom3vpu1`, `doom3vpu2`, `pont8`), chacun vérifié contre son fichier par `make check-topo`. Les scripts de schéma ne sont plus dans ce dépôt.
 
 **Démarrage proposé** (déduit, à essayer dans cet ordre) :
 1. `ncmcfg -l 3 doom3vpu1.dsc`, puis `-c` pour vérifier.

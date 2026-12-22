@@ -209,7 +209,8 @@ class Doc:
         size, pad = 8.5, 3.0
         ncol = max(len(r) for r in rows)
         rows = [r + [''] * (ncol - len(r)) for r in rows]
-        nat = [max(self.f['R'].width(re.sub(r'[`*]', '', r[c]), size) for r in rows) + 2 * pad
+        nat = [max(self.f['B' if ri == 0 else 'R'].width(re.sub(r'[`*]', '', r[c]), size)
+                   for ri, r in enumerate(rows)) + 2 * pad
                for c in range(ncol)]
         tot = sum(nat)
         if tot <= TW:

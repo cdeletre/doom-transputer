@@ -2513,3 +2513,41 @@ Conséquences (déduit) :
 - que le câble croise bien chaque sortie (lien et reset) vers l'entrée d'en face. Deux sorties face à face ne passent rien et risquent d'en souffrir (déduit) : vérifier le câble à l'ohmmètre avant de le brancher ;
 - que le NCM accepte les paires sur les canaux 88-95 en mode non interactif ;
 - qu'un reset passe le pont : le nœud au bout d'une liaison pontée est remis à zéro par son voisin, à travers deux commutateurs C004 et le câble.
+
+### 18.34 Premier essai parallèle sur les 3 VPU seules, depuis la B004 : `doom3vpu1.dsc` et `doom3vpu2.dsc` (2026-12-22)
+
+**Question de Duncan :** faire les premiers essais parallèles de DOOM sur les 3 T805-30 des VPU (1100, 1200, 1300), sans aucun nœud de la B008, en organisant le découpage autrement. But : essayer d'abord depuis la B004, plus simple à brancher au MC2.
+
+**Réponse : oui, et le découpage ne change presque pas** (déduit du code et de la simulation) :
+- Chaque nœud de rendu fait déjà tourner tout le jeu, en même temps que les autres, et ne dessine que sa bande (§11). Le rendu à 3 bandes (106/108/106) est vérifié identique au bit près à la référence : 0 image différente sur 11 119 ; `gds_sim` part de ces 3 bandes.
+- Le maître du schéma complet (§5) ne rend rien : il donne les tics (indispensables pour les fondus, §11), les commandes du joueur, le WAD et le son. Pour l'essai, ce rôle se réduit à un relais tenu par **1100** : il reçoit les tics et les touches de l'hôte, rend sa bande, et relaie à 1200, qui relaie à 1300. Avec une démo, il n'y a que les tics.
+- 1100 peut recevoir une bande un peu plus étroite pour compenser le relais ; l'équilibrage dynamique (§5) le fera de toute façon.
+- Mémoire : 4 Mo de DRAM par VPU, plus 2 Mo de VRAM sur 2 des 3 cartes (§18.28). C'est plus que les nœuds de grille (2 Mo).
+- **La B004** (T800-20, 2 Mo, §1) ne calcule rien : racine Helios et accès aux fichiers du PC. Son lien 3 reste sur ConfigIn, comme pour `ncmcfg -l 3` (§18.16). Un de ses liens 1 ou 2 va à USER1, par le convertisseur UniLink, avec le reset.
+- Estimation (non mesurée) : de l'ordre de 10 à 20 images/s avec 3 VPU (§4.1 : 15-30 avec 4 nœuds). À 15 images/s, chaque VPU envoie environ 43 Ko × 15 ≈ 0,65 Mo/s sur son lien vers la GDS-II, soit 36 % d'un lien à 1,8 Mo/s : le lien ne limite pas.
+
+**Deux essais, deux fichiers.** Ils sont dans le dépôt des outils Parsytec : `tools/ncmcfg/exemples/doom3vpu1.dsc` et `doom3vpu2.dsc`, produits par `gen_doom3vpu.py 1|2`. Les liaisons sont celles des cartes spéciales de `doom3x10.dsc` (§18.25), sans les grappes ni USER2 : pour passer ensuite aux 30 nœuds, rien n'est à recâbler.
+
+| Essai | Liaisons | Ce qu'il prouve |
+|---|---|---|
+| 1, sans GDS-II | USER1 (`10000`) – 1100 L0 ; 1100 L1 – 1200 L1 ; 1200 L3 – 1300 L1 | Chaque VPU renvoie à l'hôte, par la chaîne, l'empreinte (CRC) de sa bande à chaque image. Le PC les compare à `-framelog` du rendu de référence : rendu réparti exact sur le vrai matériel, sans rien afficher. |
+| 2, avec GDS-II | les mêmes, plus 1100 L3 – 1400 L1, 1200 L0 – 1400 L0, 1300 L3 – 1400 L3 | Chaque VPU envoie sa bande à la GDS-II par son propre lien ; la GDS-II assemble les 3 bandes et affiche. GDS L2 reste libre. |
+
+- Toutes les liaisons sont paire-paire ou impaire-impaire : avec `-x`, aucun lien n'est renuméroté.
+- Vérifié en simulation : `ncmcfg -n -x` donne `NCU 0 : 64 <> 72`, `NCU 1 : 72 <> 74  75 <> 76` (essai 1) ; `ncmcfg -x -c` sur le faux NCM : « conforme au plan », 3 paires (essai 1) et 6 paires (essai 2), sur 2 NCU.
+- `dsc2rm` produit la carte Helios. Comme le lien 3 de la B004 est pris par ConfigIn, il faut lui donner le lien vers USER1, par exemple `dsc2rm -h 00:2 doom3vpu1.dsc doom3vpu1.rm`.
+- Les liaisons entre VPU et vers la GDS-II peuvent aussi être câblées en direct, HE10 à HE10, liens et resets croisés (§18.31).
+
+**Schémas** : `tools/topologie/doom3vpu_topo.py 1|2 fichier.dsc sortie.pdf`, sur `topopdf.py` (le dessinateur de `doom3x10_topo.py`, mis en module). Le script vérifie que les fils dessinés sont exactement les `LINK` du `.dsc`. Le PC, la B004 et ConfigIn sont dessinés en plus.
+
+**Démarrage proposé** (déduit, à essayer dans cet ordre) :
+1. `ncmcfg -l 3 doom3vpu1.dsc`, puis `-c` pour vérifier.
+2. `pspy /r /pa /d doom3vpu1.dsc` : les 3 VPU doivent répondre, liaisons conformes au plan. `pspy` remet 1200 et 1300 à zéro par leur voisin (registre `0xC0`, §18.26), et 1100 par le reset de l'entrée utilisateur.
+3. Helios sur la B004 avec la carte de `dsc2rm`, **sans** la ligne `Configure { ...; pa_c.d }` : `pa_c.d` ne sonne que par le registre `0xC0`, que la B004 n'a pas (§18.11.1, §18.12). Le NCM est déjà configuré par l'étape 1. Garder `startns -r` (§18.11.3).
+
+**À confirmer :**
+- que le reset de la B004 (prise Subsystem) atteint bien 1100 par USER1, et qu'il ne déconnecte pas le réseau, comme le craint le §18.11.3 ;
+- que le serveur réseau d'Helios démarre 1100, puis 1200 et 1300, depuis une racine B004 avec `startns -r` ;
+- le lien de la B004 choisi pour USER1 (1 ou 2), et la place du convertisseur.
+
+**Ce qui reste à écrire, pour cet essai comme pour la machine complète :** la couche plateforme Helios de DOOM (liens, envoi des bandes ou des empreintes, tics venus du relais au lieu de l'horloge) et, pour l'essai 2, le programme de la GDS-II qui lit 3 entrées. Rien de cela n'est propre aux VPU : DOOM3X10 ajoutera seulement les grappes derrière chaque maître.

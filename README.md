@@ -64,6 +64,7 @@ Options de `doom_pc` :
 - Avec 3 nœuds, chaque lien transporte environ 43 Ko par image, soit 1,27 Mo/s à 30 fps (71 % d'un lien à 1,8 Mo/s).
 - La zone mémoire minimale qui fait passer les 3 démos est de 896 Ko (build PC 64 bits).
 - Mesures détaillées, limites et risques : `docs/DOOM-transputer-port-notes.md`, section 11.
+- Projets possibles une fois DOOM en place (simulateur de vol INMOS…) : `docs/idees-pour-plus-tard.md`.
 
 Options ajoutées depuis :
 

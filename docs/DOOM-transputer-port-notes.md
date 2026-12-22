@@ -85,7 +85,7 @@
   - une NCU gère les liens pairs, l'autre les liens impairs ;
   - le gestionnaire logiciel s'appelle NCM (Network Configuration Manager).
   - → **La topologie peut se reconfigurer par logiciel.** La table de l'Annexe 2 n'est qu'**une** configuration.
-  - Les C004 ajoutent un peu de latence mais ne limitent pas le débit d'un lien.
+  - ~~Les C004 ajoutent un peu de latence mais ne limitent pas le débit d'un lien.~~ **Faux, corrigé au §18.36** : chaque C004 retarde le signal de 1,6 à 2 bits et réduit le débit d'un lien (INMOS TN19).
 - Les liens tournent à 20 Mbit/s par défaut, dans le MC2 comme vers l'extérieur.
 - Une interface SCSI existe en face arrière, reliée à un contrôleur de stockage dans la section d'extension.
 
@@ -2605,3 +2605,37 @@ Les deux PDF ne vont pas dans git : leur licence interdit de les modifier et de 
 - `ncmcfg -x -c` sur le faux NCM : conforme au plan, 7 paires (essai 3) et 71 paires (DOOM3X10B) ; `dsc2rm` les accepte. Tests ajoutés à `make check`.
 - L'essai 3 se démarre comme les essais 1 et 2 (§18.34). Le programme de la GDS-II doit alors lire 4 entrées, dont 2 venant de 1300.
 - **Choix à faire après les mesures de la phase 1 :** garder USER2 (`doom3x10.dsc`) ou donner le lien à 1300 (`doom3x10b.dsc`). Les deux se changent par le NCM, sans recâbler.
+
+### 18.36 Débit d'un lien à travers un C004 : remarque de Duncan, et câblage direct VPU ↔ GDS-II par les HE10 (2026-12-22)
+
+**Remarque de Duncan :** le C004 réduit le débit d'un lien. Le sujet revient souvent sur les forums. Duncan a en mémoire environ **1,3 Mo/s** à travers un C004, contre environ 1,7 Mo/s en direct. Il va le mesurer sous ISPY sur sa B008. Il propose donc de câbler les VPU et la GDS-II **en direct**, par les HE10 à l'arrière des cartes, sans passer par les NCU.
+
+**Ce que disent les sources :**
+- **INMOS TN19**, « Designs and applications for the IMS C004 », G. Hill, septembre 1988 (72-TCH-019) : <https://www.transputer.net/tn/19/tn19.pdf>.
+  - §1 et §2 : le C004 resynchronise chaque signal sur son horloge interne, ce qui introduit **1,6 à 2 bits de retard**, 1,75 en moyenne.
+  - §3 : chaque octet demande un paquet de données et un paquet d'acquittement, donc **« the communication bandwidth is reduced by each IMS C004 »**. La note ne chiffre pas la perte.
+- **Simulateur de vol reconstruit** (<https://www.transputer.net/fs/fs.asp>) : avec un C004 entre les processeurs de remplissage et la carte graphique, l'auteur compte 1380 Ko/s par lien. Son relevé `rspy -L` donne 1381 à 1436 Ko/s pour la plupart des liens de T800. La page ne dit pas, lien par lien, lesquels passent par le C004.
+- **Pourquoi la perte est réelle** (déduit) : l'émetteur n'envoie l'octet suivant qu'après avoir reçu l'acquittement. Le C004 retarde à la fois l'octet (aller) et l'acquittement (retour), soit environ 3,5 bits par octet. Un octet sur le lien occupe environ 11,5 bits à 20 Mbit/s, d'où les 1,7 Mo/s. Il passe à environ 14 à 15 bits, soit **1,35 à 1,4 Mo/s**. C'est cohérent avec les 1,38 Mo/s de fs.asp et les 1,3 Mo/s dont Duncan se souvient.
+- **Dans le MC2**, une connexion de NCU traverse **un seul** C004 (§18.3, p. 13). Les liaisons de `doom3x10.dsc` passent toutes par les NCU, donc chacune est limitée de cette façon.
+
+**Mesure proposée sur la B008** (pour Duncan, avec ISPY) : sur une même carte, comparer un lien câblé en dur (liens 1 et 2 du pipeline) avec un lien qui passe par le C004 (liens 0 et 3, §18.13). C'est le même transputer et le même câble, donc seul le C004 change. Le résultat remplacera les 1,3 à 1,4 Mo/s estimés ici.
+
+**Conséquence pour DOOM** : plafond d'images/s pour le 320×200 doublé en largeur (128 000 octets par image).
+
+| Entrées de la GDS-II | Direct (1,7 Mo/s) | Par un C004 (1,38 Mo/s) | Par un C004 (1,3 Mo/s) |
+|---|---|---|---|
+| 3 liens (`doom3vpu2`, `doom3x10`) | 39,8 | 32,3 | 30,5 |
+| 4 liens (`doom3vpu3`, `doom3x10b`) | 53,1 | 43,1 | 40,6 |
+
+- **Par les NCU, avec 3 entrées, 30 images/s fixes passent juste**, et 35 images/s sont impossibles. Les 75 % et 88 % du §18.35 deviennent environ 93 % et 108 %.
+- **La proposition de Duncan est donc la bonne pour les VPU.** Câblées en direct, les liaisons VPU ↔ GDS-II retrouvent les 1,7 Mo/s, et 30 images/s passent avec 25 % de marge. Le §18.31 l'avait déjà prévu, sans changer les `.dsc` : le NCM commute alors des canaux vers des HE10 débranchés, sans effet.
+  - Pour l'essai sur les 3 VPU, toutes les liaisons sont entre cartes spéciales. On peut tout câbler en direct, y compris la chaîne 1100 – 1200 – 1300, et le NCM ne sert plus que pour USER1.
+  - Il faut croiser les sorties vers les entrées d'en face, liens et resets, comme un câble null-modem (§18.31).
+- **Pour DOOM3X10, ça ne suffit pas.** Les grappes, des nœuds de grille, n'ont pas de HE10 : le lien grappe → VPU passe forcément par un NCU. Ce lien porte environ 10/11 d'un tiers de l'image (la VPU rend aussi sa part), ce qui donne un plafond de **33,5 à 35,6 images/s**. Avec les liaisons VPU ↔ GDS-II en direct, c'est ce lien qui limite, à peu près au niveau du plafond du moteur (35 tics/s). Pour viser plus haut ou une résolution plus grande :
+  - donner aux VPU une part plus grande, puisque leurs pixels ne passent pas par la grappe ;
+  - ou faire entrer une grappe par 2 liens, en libérant un lien de VPU. C'est à étudier avec `doom3x10b.dsc`.
+- **Les tics, le WAD et l'hôte** passent eux aussi par des C004 (celui de la B008, puis celui d'un NCU). C'est sans gêne : les tics font quelques octets, et le WAD ne compte qu'au chargement.
+
+**Points à confirmer :**
+- le débit mesuré par Duncan à travers le C004 de sa B008, et celui d'un lien direct ;
+- que les HE10 à l'arrière des VPU et de la GDS-II portent bien les mêmes liens que ceux qui vont aux NCU (§18.31), et ce qui se passe si le NCM connecte aussi ces canaux.

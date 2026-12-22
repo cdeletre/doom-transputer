@@ -1509,6 +1509,18 @@ C'est ce que font déjà `boot_ncm` et `boot_ncm.exe`. On le note pour un outil 
   - Si la GDS-II est 1700 : liens 0/2 = NCU 0, canaux 84/85 ; liens 1/3 = NCU 1, canaux 84/85.
   - **À trancher par l'écran « V » du moniteur** (usage des processeurs spéciaux), ou par un essai de connexion.
   - **Sans effet pour la version 1 de DOOM,** dont les liens vers la GDS-II sont câblés en dur (section 12.2).
+  - **Remarque de Duncan et explication (2026-12-16).** Duncan relève lui aussi l'incohérence et pense que le manuel NCM a raison. Le manuel NCM est cohérent avec lui-même : fig. 1.5 (p. 21), 16 UniLinks du sous-système d'E/S vers **chacun** des deux NCU, 8 canaux libres sur le NCU pair et 16 sur l'impair ; table p. 128, processeurs spéciaux sur les canaux 72-87 des deux NCU. Le manuel du MC2 ne l'est pas : la fig. 4.6 (p. 53) parle de « odd level » dans son texte, mais ses prises portent StExE2 (corrigé à la main) et StExE4.
+    - **Explication (déduite) :** la fig. 4.6 correspond exactement à la table du **MC2/16-1** de la p. 128, où les 4 liens d'un processeur spécial sont sur l'unique NCU : prise E2 (80-87), MSC L0-3 = 80-83 (1400) et GDS/TFG L0-3 = 84-87 (1300) ; prise E4 (88-95), MSC = 88-91 (1200) et GDS/TFG = 92-95 (1100). C'est aussi la colonne « Model-16 » de la table 4.1 (E2 et E4 utilisées, prises impaires libres). Le manuel du MC2 décrit donc le câblage standard d'un modèle 16, et dit lui-même que la correspondance des prises d'extension dépend des modules d'E/S et se recâble dans les plans de connecteurs (p. 51 et 53).
+    - **Pour un MC2/32-2, c'est la table p. 128 qui compte,** puisque c'est celle que le NCM applique : liens 0/2 d'un processeur spécial sur le NCU pair, liens 1/3 sur le NCU impair, canaux 72-87 (prises E3 + E2 et O3 + O2). Je suis d'accord avec Duncan. La conclusion du §17.3 (GDS-II sur le seul NCU impair, canaux 84-87) est donc à abandonner pour un /32-2.
+    - **Reste à vérifier sur la machine :** quelles nappes vont vraiment à la section d'extension dans les plans de connecteurs de gauche (StExE2/E4 seules = câblage de modèle 16, peut-être une machine agrandie ; E2/E3 + O2/O3 = câblage /32-2). Si le câblage ne suit pas la p. 128, le NCM reliera les mauvais canaux pour 1100-1800.
+  - **Câblage réel, d'après Duncan (2026-12-16) :** il n'y a que 4 répartiteurs physiques (une prise StEx de 64 broches → 8 UniLinks HE10 en nappe), sans place pour en ajouter. Ils reçoivent StExE1 (haut droit, les 8 entrées utilisateur), StExE3 (bas droit), StExO1 (haut gauche) et StExO3 (bas gauche). Les HE10 et les prises StEx peuvent se brancher n'importe où : seul compte le canal NCU auquel un lien arrive.
+    - **Déduit :** E3 et O3 portent les canaux 72-79 des deux NCU, exactement ceux que la table p. 128 donne aux processeurs spéciaux 1100, 1200, 1300 et 1400 (4 cartes × 4 liens = 16 UniLinks). 1500-1800 demanderaient 80-87 (E2/O2), non sortis. O1 (canaux 64-71 du NCU impair) n'a pas d'usage connu : les entrées utilisateur sont sur le NCU 0 seulement (p. 133).
+    - **Ce que le NCM fait des processeurs spéciaux (chaînes de `NCM4M32.BIN`) :** ce sont des « administrated devices » (`SPECIAL 1` à `SPECIAL 8`), avec leurs propres commandes du moniteur (allouer, libérer, écran « Display usage of administrated devices ») et l'erreur -804 « Device(s) not available ». Ce n'est donc pas qu'une convention de câblage : le NCM les gère comme une ressource réservée à un utilisateur à la fois. La table canal ↔ numéro n'a pas été trouvée telle quelle dans le binaire (ni en octets, ni en mots de 16 ou 32 bits) : elle est sans doute calculée dans le code. `NCM4M32.BIN` et `NCMIM32.BIN` n'ont **pas** été désassemblés ; aucune source du NCM n'est dans les fichiers de Duncan (les `.TSR` de MTOOL ne sont que des plis TDS de chargement autour du code compilé `.CPR`).
+    - **Essai proposé (sans désassemblage) :** envoyer l'exemple Parsytec `CONFIG/EXAMPLES/SPECIAL.DSC` (hôte 10000, deux nœuds 0 et 1, `1100` relié par ses liens 0 et 1), avec `ncmcfg`, puis regarder l'écran « S » du moniteur (connexions physiques de chaque NCU) et l'écran « V » (usage des « administrated devices ») : ils montrent directement quels canaux le NCM a pris pour 1100. Si la demande échoue avec -804 (« administrated device » indisponible) ou -805 (« device does not exist »), le NCM ne connaît pas 1100 sur cette machine (manuel NCM, annexe C).
+    - **Suite (2026-12-16) :** Duncan confirme 32 UniLinks sortis, 8 pour les utilisateurs, 24 libres. Les nappes de l'extension MC2/64 ne sont pas dans le châssis ; StExE2, E4, O2 et O4 sont disponibles. Il demande s'il vaut mieux recâbler le répartiteur de StExO1.
+      - D'après la fig. 1.5 (p. 21), sur un /32-2 le NCU pair laisse 8 canaux inutilisés et l'impair 16 : par déduction 88-95 sur le pair (E4), 64-71 et 88-95 sur l'impair (O1, O4). Seules E2 et O2 (canaux 80-87) servent : liens 0/2 et 1/3 des spéciaux 1500-1800.
+      - **Conseil (déduit) :** remplacer O1 par **E2**. 1500-1800 auront alors leurs liens 0 et 2 (2 liens chacun) ; leurs liens 1 et 3 (O2) resteront non sortis, il ne faudra pas les demander. E2 plutôt que O2 parce que le NCU pair porte aussi les entrées utilisateur (64-71) : c'est le côté qui peut relier le plus de choses.
+      - **Avant de recâbler :** vérifier à l'écran « S » (connexions physiques), pendant une configuration, que le NCM n'utilise aucun canal 64-71 du NCU impair (connexions entre NCU ?).
 - Dans une resource map Helios pour `hconfig` (p. 117, 122-126) :
   - le nœud hôte s'appelle `00` et n'est pas envoyé au NCM ;
   - les noms 1-1023 sont des processeurs du MC2 ;
@@ -1616,7 +1628,7 @@ Source : `helios13/` extrait de `helios-ncm.tar.gz` dans `~/ref/helios13-extract
   - Il s'emploie dans la resource map, sans `hconfig` ni `ncm_mod.rm` : `Configure { driver; MC2/32-2; pa_c.d }`, à côté de `Reset { driver;; pa_ra.d }`. Voir `etc/4x8.rm` (exemple 32 nœuds + MSC + ETN) et `etc/temp.rm` (4 nœuds), tous deux déjà compilés en `.map` sur la machine de Duncan.
   - Options trouvées dans le binaire : `debug`, `inmos`, `MC2/32-2`, `MC2/64-4`, `MC2/16-1`, `SC16` … `SC320`.
   - Messages trouvés dans le binaire : « ringing the NCM », « allocating link %d to the NCM », « set link … into dumb mode », « channel to NCM is %d », « sending request code %d », chaînes `PROC` / `LINK`, « reading back actual connections », « NCM reply: pin %d, links %d %d %d %d », « connecting /%s link %d to /%s link %d ». Il relit donc la renumérotation faite par le NCM et la donne au serveur réseau à la volée.
-  - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm).
+  - Il refuse « external links » et lit un attribut `pin` par processeur (`attrib pin=1100` pour MSC dans 4x8.rm). **Précision (sources, 2026-12-16) :** il ne refuse pas la carte ; il signale « cannot yet cope with external links » et coupe ce lien (`RmBreakLink`), puis continue (§18.11.4).
   - Message « the root processor does not have a connection to the NCM » : voir plus bas comment le pilote trouve ce lien (désassemblage, 18.11.1).
   - Le lien 0 vide de `Multi00` dans les exemples n'y joue aucun rôle.
 - **L'`initrc` actuel de Duncan** (`etc/initrc`) lance `startns -r /helios/etc/B008scsi.map` (B008, 4 nœuds en chaîne, ETH et SCSI). Ni `hconfig` ni `pa_c.d` n'y sont utilisés.
@@ -1644,9 +1656,9 @@ Fichiers hors dépôt : `~/ref/analyse/helios13/pa_c/` (index des désassemblage
   - Il faut que le fil de reset de l'entrée utilisateur du MC2 soit relié au **port de sous-système de la B008**. D'après le guide B008 (§2.3.1, tableau 1), ce port sort sur le connecteur D 37 broches : notSubSystemReset broche 33, notSubSystemAnalyse broche 15, notSubSystemError broche 34. Le cavalier JP2 (« SUBSYS » / « DOWN ») décide si ce port pilote aussi les TRAM 1-9.
   - Si ce reset n'arrive pas au MC2, la sonnerie échoue comme celle de `saconfig`. `ncmcfg` par ConfigIn reste alors la voie qui ne dépend pas de ce fil.
 - **Non vérifié :**
-  - le sens exact des valeurs écrites (1 = reset actif ?) et l'unité des attentes ;
+  - ~~le sens exact des valeurs écrites (1 = reset actif ?) et l'unité des attentes~~ **réglé par les sources (§18.11.4) :** 1 = reset actif, attentes en µs (5 ms et 10 ms) ;
   - si le reset du sous-système de la B008 atteint effectivement le T212 du NCU ;
-  - le rôle du « pin » : un attribut `pin=` sinon le nom numérique du processeur (« processor %s has pin %d »), à lire dans la fonction en 0xe30.
+  - ~~le rôle du « pin »~~ **réglé (§18.11.2 et §18.11.4) :** c'est le numéro logique envoyé au NCM dans les lignes `PROC`.
 
 #### 18.11.2 Carte de test `tools/helios-rm/b008mc2.rm` (2026-12-13)
 
@@ -1688,6 +1700,7 @@ Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pou
   3. Si aucun voisin ne convient, on renvoie une erreur.
 - **Boot de P :** on suit le lien indiqué, puis on demande au serveur réseau l'action 3 par ce lien. En cas d'échec : « failed to boot /%s via link %d of /%s ».
 - Pour `01`, le seul voisin actif est la racine `00`, le T805 de la B008. Le reset de `01` est donc demandé au T805, qui n'a pas de reset par lien. **Non établi :** ce que fait réellement l'action 10 sur une racine INMOS. `netagent` (`~/ref/analyse/helios13/netagent/`, table de demandes 1-14 en 0x324) n'utilise ni `0xC0` ni `SoftReset` ; l'action passe peut-être ailleurs.
+  - **Correction (sources, 2026-12-16) :** c'était faux. L'action 10 est `NA_ParsytecReset` : `netagent` écrit bien dans le registre `0xC0` (0, 1, 2, 3, `1 << lien`, 5 ms, 0, 10 ms ; `Parsytec_Reset()` de `netagent.c`, en 0x1010 dans le binaire, que mon désassemblage avait manqué). L'action 3 (`NA_ParsytecBoot`) fait le même reset juste avant le boot par lien. Détails et conséquences pour la B008 : §18.11.4.
 - `netserv` dit seulement « warning, trying to boot processor %P which has not been reset » : il **continue** quand même.
 
 **Ce qui compense** (manuel NCM) :
@@ -1705,6 +1718,37 @@ Le reset Parsytec par lien n'existe pas sur la B008. Si `pa_ra.d` en dépend pou
 - **Correction (même jour) :** la B004 a bien un port de sous-système piloté par son transputer : la prise « Subsystem », broches a22-26 du connecteur de bord (manuel B004 §2.3, p. 17 : « Subsystem = Addressable Latch »). Son Down, lui, recopie le Up et réinitialise le transputer de la B004 (§2.2.4).
   - **Duncan confirme (2026-12-13) qu'il sortait bien par SubSystemNotReset**, pas par DownNotReset. Le câblage n'était donc pas en cause.
   - La vraie cause de l'échec de `saconfig` est dans son code : il ne sonne que par le registre Parsytec `0xC0` (voir 18.12).
+
+#### 18.11.4 Relecture des §18.11 contre les sources originales (2026-12-16)
+
+Sources : `pa_c.c` 1.6, `pa_ra.c` 1.6, `netagent.c` 1.39 et `netaux.h` du dépôt Helios-NG (§18.22), copiés dans `~/ref/helios-ng-src/parsytec/`. Les binaires `pa_c.d`, `pa_ra.d` et `lib/netagent` du dépôt sont identiques (md5) à ceux de Duncan : ces sources sont donc exactement celles de ses binaires. (`lib/netserv` diffère, il n'a pas été comparé plus loin.)
+
+**Confirmé tel quel :**
+- choix du lien vers le NCM (voisin nommé `NCM` → réseau « sensible », sinon premier lien de la racine vers un processeur du bloc `Configure`, sinon erreur) ;
+- mode Parsytec par défaut (registre `0xC0`), option `inmos` (port de sous-système, reset à 0, analyse à 4), séquences d'écriture du §18.11.1 ;
+- échange pendant le reset : lire 15 octets, les renvoyer, lire le numéro de canal (4 octets) ; si le réseau n'est pas « sensible », le lien est libéré ensuite ;
+- numéros NCM (« pin ») du §18.11.2 : processeurs d'E/S exclus, racine −1, nom de 4 caractères finissant par `00`, sinon attribut `pin=` (0 = erreur fatale), sinon compteur 1, 2, 3… dans l'ordre de la liste des processeurs du bloc ;
+- séparateurs d'options : espace, tabulation, `,`, `:`.
+
+**Réglé par les commentaires du source :**
+- **1 = reset actif.** En mode `inmos` : analyse ← 0, 10 ms, analyse ← 1, 10 ms, reset ← 1, 10 ms, reset ← 0, 10 ms, analyse ← 0, 10 ms, puis reset ← 1 (« Now ring up the NCM ») maintenu pendant l'échange, et reset ← 0 à la fin. Les durées viennent de `tr_reset.c`.
+- **`Delay()` est en µs** : `Delay(5000)` est commenté « 5 Msec ».
+
+**Nouveau :**
+- **`pa_c.d` envoie toujours le code 5** (configuration avec renumérotation d'Euler). Le champ `Limited` vaut TRUE par défaut et aucune option ne le remet à FALSE : `MC2/16-1` et `SC16`…`SC320` sont acceptées mais ne changent rien. La branche du code 1 (96 canaux par NCU) n'est jamais prise.
+- **Requête exacte** (chaque ligne précédée de sa longueur sur 4 octets) : `PROC 0 0` pour la racine, puis `PROC <rang+1> <pin>` pour chaque processeur du bloc, puis une ligne `LINK <pin> <lien>, <pin> <lien>` par connexion (chacune une seule fois ; la racine y a le pin 0), puis une longueur 0. Réponse : code de disponibilité (≠ 0 → « only %d are available »), code d'erreur NCM, nombre d'entrées, puis 6 entiers par entrée (inutilisé, pin, liens physiques des liens logiques 0-3). C'est le format du §18.4 et des `.dsc`.
+- Tous les liens du bloc sont coupés avant l'envoi, puis refaits d'après la réponse du NCM (`RmMakeLink`).
+- Un lien vers un processeur externe, ou vers un processeur hors du bloc `Configure` (sauf la racine), n'arrête rien : message « cannot yet cope with external links » ou « cannot connect internal and external links », et le lien est coupé. Dans `b008mc2.rm`, aucun nœud du MC2 n'est relié aux TRAM `b01`-`b03` : pas concerné.
+- Chaque lecture ou écriture vers le NCM attend au plus **90 s**, puis erreur fatale (« failed to read %d bytes … »). Sans réponse à la sonnerie, `startns` s'arrête donc au bout de 90 s.
+- `MakeLinks` et `TestLinks` répondent « called illegally » : `pa_c.d` refuse toute reconfiguration dynamique, « because the NCM is not up to it ». Cela confirme le §18.21 du côté du pilote.
+- `FreeProcessors` (resonner puis envoyer le code 0, rendre le réseau) existe mais n'est pas appelé par le serveur réseau : le réseau n'est pas rendu au NCM à l'arrêt d'Helios.
+- Défauts relevés (déduits du code, sans effet attendu) : la recherche dichotomique d'un pin renvoyé par le NCM boucle sans fin si ce pin est inconnu ; les options sont copiées dans un tampon de 64 octets.
+
+**`pa_ra.d` et `netagent`** (corrige le §18.11.3) :
+- Reset de P : premier voisin à l'état « running » sur lequel le serveur réseau arrive à lancer un `netagent` ; on lui envoie `NA_ParsytecReset` (10) avec le lien vers P, sans attendre de réponse. Si P est en cours de boot, le reset est sauté. Le commentaire précise que « the parsytec reset is actually an analyse ».
+- Boot de P : `NA_ParsytecBoot` (3) au voisin, qui fait `Parsytec_Reset(lien)` puis le boot par lien normal.
+- `Parsytec_Reset()` écrit 0, 1, 2, 3, `1 << lien` en `0xC0`, attend 5 ms, écrit 0, attend 10 ms.
+- **Conséquence pour `01` démarré depuis le T805 de la B008 (déduit, à vérifier) :** `netagent` sur `00` écrit en mémoire à l'adresse `0x000000C0`. Sur un T805, c'est une adresse externe positive, hors de la RAM interne (`0x80000000`…). Si le décodage du TRAM ignore les bits de poids fort, elle tombe sur la copie externe de `0x800000C0`, cachée par la RAM interne et donc inutilisée : écriture sans effet. Aucun reset ne part sur le lien, et `01` doit déjà avoir été réinitialisé par la sonnerie (manuel NCM p. 132), comme prévu au §18.11.3.
 
 ### 18.12 Le livre Helios, `saconfig`, `startns -r` et `startns.64` (2026-12-13)
 
@@ -1901,3 +1945,571 @@ Le manuel NCM (p. 71) dit que le mode interactif parle le « protocole du serveu
 - Côté clavier, d'après la note technique 28 d'INMOS (§2.1), les touches de fonction du TDS sont des entiers ≥ 200. Leur table n'a pas été trouvée.
 - Copie du guide : `~/ref/manuels/inmos-tds-276-02-otdsug2.pdf` (hors dépôt).
 - Usage : moniteur interactif de `ncmcfg` 2, voir `docs/superpowers/specs/2026-12-14-ncmcfg-moniteur-design.md`.
+
+### 18.18 `ncmcfg` 2 : livraison 1, moniteur et version Windows (2026-12-14)
+
+Première livraison de `ncmcfg` 2 à Duncan. Le moniteur interactif du NCM est écrit et testé contre un faux NCM ; jamais encore contre le vrai.
+
+- **Fichiers livrés :**
+  - `build/ncmcfg/ncmcfg.exe` : DOS 16 bits ;
+  - `build/ncmcfg/ncmcfgw.exe` : console Windows 32 bits (nouvelle) ;
+  - `tools/ncmcfg/README.md`, livré sous le nom `ncmcfg-README.md`. `ncmcfg-1.0.exe` reste à côté.
+- **À essayer par Duncan (DOS)**, après `boot_ncm` :
+  1. `SET NCMCFG=-l 3` (une fois pour toutes, B004 câblée pour `boot_ncm -l 3`) ;
+  2. `ncmcfg -j s.txt` : le moniteur s'ouvre et affiche le menu du NCM ;
+  3. `S`, puis les pages une à une ;
+  4. `Q` pour rendre le NCM à son état normal (`F10` quitte `ncmcfg` seul) ;
+  5. renvoyer `s.txt` : le journal contient l'écran du NCM octet par octet, ce qui permet de régler le décodeur (§18.17) sur un vrai écran.
+- **Windows : jamais essayé.** `ncmcfgw.exe` n'a été que compilé (OpenWatcom `wcl386 -bt=nt`, PE32 console), sans machine Windows ni carte.
+  - Sous NT, 2000 et XP, il faut `inpout32.dll` à côté de l'exécutable : sans elle, l'outil s'arrête avec un message qui le dit.
+  - Sous 98 et Me, accès direct aux ports, sans DLL.
+  - `windows.h` ne passe pas sous `-za` (champs de bits) : `port_win.c` et `con_win.c` sont compilés à part, sans `-za`.
+
+### 18.19 `ncmcfg` 2 : livraison 2, `-c`, `-r` et `dsc2rm` (2026-12-14)
+
+Deuxième livraison de `ncmcfg` 2 à Duncan : la vérification (`-c`), la relecture (`-r`) et le convertisseur `dsc2rm`. Rien de cela n'a été essayé sur le matériel : tout est testé contre le faux NCM, contre des journaux rejoués et par des tests unitaires.
+
+- **Fichiers livrés :**
+  - `ncmcfg.exe` (DOS) et `ncmcfgw.exe` (Windows), avec `-c` et `-r` ;
+  - `dsc2rm.exe` (DOS) et `dsc2rmw.exe` (Windows) : `.dsc` vers carte de ressources Helios, avec la ligne `Configure` de `pa_c.d` (gabarit `#NCMCFG`, voir le README ; construits mais jamais lancés, ni sous DOS ni sous Windows) ;
+  - `README.md`, livré sous le nom `ncmcfg-README.md`.
+- **À régler sur le premier vrai journal de Duncan** (liste de « Points non vérifiés » de la conception, plus deux ajouts) :
+  - le texte exact des écrans `S` : en-tête du niveau reset, légende, `Hit any key`, et la touche qui fait passer à la page suivante ;
+  - la casse attendue par le menu (`S` ou `s`) ;
+  - le code des touches non ASCII (retour arrière : 8 ou 127 ?) ;
+  - le niveau reset doit avoir les mêmes paires que le niveau lien [déduit, p. 52] ;
+  - le fonctionnement sous Windows 98 du code produit par OpenWatcom 2, et `inpout32.dll` sous NT et XP ;
+  - l'ordre de numérotation des processeurs par `pa_c.d` [déduit du désassemblage] ;
+  - (ajout) si les vraies pages `S` effacent l'écran (tag 0), et si `S` ou n'importe quelle touche les fait avancer ;
+  - (ajout) le texte exact de l'écran du niveau reset.
+  - (ajout) après une sortie par `F10`, le menu du NCM répond-il à 13 (sinon le moniteur dira « pas de contact » et `-c` ne pourra pas fermer le mode) ?
+
+### 18.20 Question de Duncan : compiler avec l'ANSI C toolset d'INMOS (IMS D7314) ? (2026-12-14)
+
+**Question de Duncan :** les fichiers à compiler sous Helios pourraient-ils l'être avec le compilateur C d'INMOS pour PC (ANSI C toolset IMS D7314, manuel de livraison 72-TDS-351-01 sur transputer.net, `prog/72-tds-351-01/ctds3dlv.pdf`) ? Et que deviendraient les en-têtes Helios ?
+
+**Réponse : le C portable, oui ; un programme qui tourne sous Helios, non.** Le toolset INMOS fabrique des programmes qui démarrent à la place d'Helios, pas sous Helios.
+
+- **Ce que produit le D7314** (manuel de livraison, décembre 1992) :
+  - il tourne sous DOS 5 ou plus, sur un PC 386 avec au moins 4 Mo de mémoire, et demande une carte B004 ou B008 (§1.2) ; il est compatible objet avec le D7214 (§1.3) ;
+  - la chaîne de l'exemple `hello` (chapitre 3) : `icc hello /t425` (objet `.tco`), `ilink hello.tco /f cstartup.lnk /t425` (démarrage et bibliothèques INMOS), `icconf hello.cfs` (placement sur le réseau décrit dans le `.cfs`), `icollect hello.cfb` (code de démarrage, fichier `.btl`), `iserver /sb hello.btl` (démarrage depuis la carte hôte ; le PC sert de serveur de fichiers et de console) ;
+  - les en-têtes et les bibliothèques sont trouvés par la variable `ISEARCH` (§2.3.9) ;
+  - sur une B008 sans le pilote S708b, `iserver` passe par la base de connexions de la B004 (§2.3.5) ;
+  - le manuel ne parle jamais d'Helios.
+- **Les en-têtes Helios ne serviraient à rien.** `icc` les trouverait si leur dossier était dans `ISEARCH`, mais :
+  - ils sont écrits pour le compilateur Perihelion : `helios.h` teste `__TRAN`, et `icc` ne la définit pas [déduit, à vérifier] ;
+  - surtout, l'édition de liens échouerait. `LinkIn`, `LinkOut`, `LinkData` et `Configure` sont des fonctions du noyau Helios, qu'un programme Helios atteint par la table des modules remplie au chargement (`module.h` : structures `Program`, `Module`, `ResRef` ; `Image_Magic` = `0x12345678`). Le lieur INMOS n'a ni ces fonctions ni ce format. On ne peut pas non plus mettre un objet `.tco` dans un programme Helios, ni l'inverse.
+- **Ce qui se compilerait tel quel :** tout le C89 pur. C'est le cas du cœur de `ncmcfg` (tout sauf `link_hel.c`), et de `src/` et `gds/` pour DOOM (C89 strict, vérifié avec gcc et clang).
+- **Seule la couche système serait à réécrire :**
+  - `link_hel.c` (environ 100 lignes), avec les canaux de lien INMOS (`ChanIn` / `ChanOut` avec délai, `channel.h`) ;
+  - le `ldtimer_` de l'`asm.h` d'Helios dans la mire G300 (`ProcTime` côté INMOS) ;
+  - ces noms INMOS sont cités de mémoire : à vérifier dans le manuel de référence du C toolset.
+- **Pour `ncmcfg`, aucun intérêt :** la version DOS parle déjà directement à la B004 et à la B008.
+- **La vraie piste : DOOM sans Helios.** `icconf` placerait un processus par nœud, `iserver` donnerait l'accès au WAD et au clavier du PC, et la mémoire du noyau Helios serait libérée. C'est proche du mode « standalone » d'Helios (§12.4). À confirmer avant de s'y lancer :
+  - le NCM doit être configuré avant le démarrage : `ncmcfg` sous DOS le fait déjà, mais le `.cfs` d'`icconf` devra décrire les mêmes liens que le `.dsc` ;
+  - démarrer tout le réseau du MC2 par la B008 avec `iserver` n'a jamais été essayé : on ne sait pas comment se passe le reset des nœuds sans Helios ;
+  - on perd la gestion des ressources et le système de fichiers partagé d'Helios.
+- **À demander à Duncan :**
+  - a-t-il le D7314 (ou un D7214), avec ses disquettes et sa licence ?
+  - a-t-il le *C Toolset User Guide* et le *Reference Manual* ? Le manuel de livraison ne décrit ni les bibliothèques ni `icconf` ;
+  - ce qui le pousse vers `icc`, est-ce surtout de compiler sur le PC plutôt que sous Helios ?
+
+**Réponse de Duncan (2026-12-14) :**
+- il cherchait surtout à compiler des binaires Helios sur un ordinateur moderne : la réponse est non avec le toolset INMOS ;
+- les disquettes des toolsets INMOS ont été sauvegardées par la communauté et sont disponibles ;
+- DOOM sans Helios n'est **pas** le but : la piste ci-dessus est abandonnée ;
+- sa vision à très long terme : un MC2 totalement autonome, sans PC hôte (interfaces clavier, SCSI et vidéo, démarrage autonome). Hors sujet pour l'instant.
+
+**Autres pistes pour compiler sur un ordinateur moderne** (recherche du 2026-12-14) :
+- **Helios-NG** (github.com/axelmuhr/Helios-NG, sources d'Helios 1.31, GPL v3) : la compilation documentée vise toujours un hôte Sun4 (`HOWTO_MAKE.txt`, `makeinc/makesun4`) ; dernier commit sur `master` : décembre 2021.
+- **Phase « Hati »** (geekdot.com/hati, 19 mars 2014) : compiler ces sources sous Linux, toujours pour le transputer. Le compilateur Norcroft `nc` compilait dans l'arbre modifié de l'auteur, mais ces modifications ne sont pas publiées ; la branche `hati` bloque sur les outils de l'hôte. Personne ne dit avoir fait tourner sous Helios un programme produit ainsi.
+- **Émulateur :** aucun émulateur de transputer capable de faire tourner Helios sur un PC n'a été trouvé.
+- **Bilan :** pas de compilateur croisé utilisable aujourd'hui. En construire un à partir de Helios-NG est un projet à part, avec une inconnue de taille : la compatibilité de ses objets avec les bibliothèques d'Helios 1.31 et le C 2.08 de Duncan.
+
+**Question subsidiaire de Duncan : le compilateur C d'Helios répartit-il le travail sur le réseau ?** Compiler sur tout le MC2 est-il plus rapide que sur la B008 seule ?
+- **Pas tout seul.** Le pilote `c` enchaîne le compilateur, l'assembleur et l'éditeur de liens, et `make` lance le pilote « one by one », un fichier après l'autre (*The Helios Operating System*, §3.1.4, p. 102-103).
+- **Le shell peut répartir.** En mode Unix, les commandes tournent sur le processeur du shell. En mode CDL (`set cdl`), le shell envoie toutes les commandes au Task Force Manager, qui répartit la charge sur le réseau. Exemple du livre : dans `cc test.c | asm -p -o test.o`, le compilateur et l'assembleur tournent sur deux processeurs en parallèle (§4.2.1, p. 170).
+- **Compilations parallèles :** le constructeur parallèle `^^` (p. 171) devrait permettre de lancer plusieurs compilations à la fois, chacune sur un nœud du domaine : `c -c a.c ^^ c -c b.c ^^ c -c c.c` [déduit, à essayer].
+- **Conditions :**
+  - les nœuds doivent être dans le domaine de l'utilisateur (`domain get`, p. 25-26) ;
+  - le réseau doit être démarré et le NCM configuré.
+- **Limites :**
+  - tous les fichiers (sources, en-têtes, objets) passent par le serveur d'E/S et l'unique lien vers le disque du PC. Si la compilation attend surtout le disque, la répartition ne gagne presque rien ;
+  - chaque nœud a 4 Mo, comme le TRAM du slot 0 de la B008 (T805, 4 Mo, §18.13) : aucun gain de mémoire par compilation.
+- **Mesure proposée à Duncan :**
+  - chronométrer `c -c` d'un gros fichier de DOOM (par exemple `p_enemy.c`) sur la B008 seule ;
+  - chronométrer la copie d'un fichier de même taille ;
+  - si la compilation est bien plus longue que la copie, la répartition vaut l'essai : quatre compilations avec `^^` sur le MC2 câblé, puis comparer.
+
+**Nouvelle de Duncan sur Helios-NG (2026-12-14) :** Duncan connaît l'auteur du projet, qui tient aussi le site geekdot. Il y travaille encore, et lui a dit qu'une première version utilisable de « Helios-Sköll » devrait arriver bientôt, avec par exemple X11 passé de R4 à R5.
+- **Précision de l'auteur** (échange transmis par Duncan, 2026-12-14) : il termine Sköll. Sköll compile Helios sur un Linux 64 bits moderne avec gcc, au lieu de SPARC/Solaris, et ajoute X11R5 (au lieu de R4) avec les bibliothèques nécessaires pour porter des applications X11 des années 90. Le plan de geekdot de 2014 parlait de Solaris : il est dépassé.
+- **Ce que cela changerait pour nous :** la chaîne de compilation d'Helios tournerait sur un Linux 64 bits, comme ce serveur (Debian 13, x86-64). On pourrait enfin compiler et lier pour Helios ici, et envoyer à Duncan des binaires au lieu de sources [déduit, à confirmer à la sortie]. Il faudrait toujours le vrai matériel pour les faire tourner. La règle « personne ne peut compiler pour Helios ici » (CLAUDE.md) changerait alors.
+- **À demander à l'auteur, par Duncan :**
+  - ~~sur quel hôte tourne la chaîne de compilation de Sköll~~ : réglé, Linux 64 bits avec gcc ;
+  - la version publiée contiendra-t-elle le compilateur C, l'assembleur et l'éditeur de liens pour cet hôte ?
+  - les programmes produits tournent-ils sous l'Helios 1.31 d'origine, avec ses bibliothèques ? Ou faut-il passer tout le MC2 à Sköll ?
+  - plus précisément : les bibliothèques résidentes (Kernel, SysLib, ServLib, Util, Posix, Clib, FpLib) gardent-elles les mêmes numéros de module et les mêmes versions qu'en 1.31 ? Un programme Helios les référence par nom, numéro dans la table des modules et version (`ResRef`, `module.h`) : si ces valeurs sont identiques, un programme lié par Sköll devrait se charger sur l'Helios 1.31 de Duncan [déduit] ;
+  - si tout le MC2 doit passer à Sköll, les ajouts Parsytec (`pa_c.d`, `pa_rboot`, outils du NCM, pilotes de la GDS-II) marchent-ils encore ?
+- **Décision de Duncan (2026-12-14) :** on reste sur le plan initial, avec Helios 1.31. Rien ne garantit que Sköll sortira bientôt, vu la charge de travail de l'auteur. Duncan lui transmet quand même les questions ci-dessus ; Sköll ne sera réexaminé qu'à sa sortie.
+
+### 18.21 Question de Duncan : changer la topologie du MC2 pendant qu'Helios tourne ? (2026-12-15)
+
+**Question :** peut-on, sous Helios, changer la topologie du MC2 pour une application donnée, en restant connecté à un Helios qui tourne, par exemple, sur les transputers de la B008 ? Parsytec l'avait-il prévu ?
+
+- **Côté Parsytec, oui, par demande et par utilisateur.** Le NCM est conçu pour plusieurs utilisateurs : chaque entrée utilisateur demande un réseau au NCM (« ringing » puis requête), l'utilise, le rend (code 0), puis peut en demander un autre (manuel NCM, §1.3 p. 18, §2.1.1 p. 37, §3.6 p. 131-141). `hconfig` sous Helios et MultiTool font ces demandes ; `boot_ncm -ap` / `-fp` réserve et libère des processeurs (p. 66-67).
+- **Mais ce n'est pas un recâblage à chaud.** Une nouvelle demande déconnecte le réseau actuel de l'utilisateur (glossaire, entrée « ringing ») et réinitialise le premier processeur du réseau (p. 132). Les nœuds du MC2 doivent donc être redémarrés.
+- **Côté Helios, non.** La configuration des liens ne sert qu'au démarrage du serveur réseau ; Helios ne gère pas la reconfiguration dynamique et suppose un réseau statique, le routage automatique des messages la rendant rarement utile (*The Helios Operating System*, §2.3.7, p. 31). Changer la répartition demande d'arrêter les sessions, reconfigurer, changer les resource maps et redémarrer (§2.3.9, p. 32-33).
+- **En pratique avec Helios 1.31 :** une topologie par application, choisie au démarrage par la resource map (`Configure … pa_c.d`, §18.11). En changer, c'est redémarrer la partie réseau avec une autre carte. Savoir si `startns` peut être relancé sans redémarrer Helios sur la racine de la B008 : **à essayer**.
+- **Variante hors Helios (déduite, jamais essayée) :** Helios reste sur la B008 seule ; la version Helios de `ncmcfg` envoie une nouvelle configuration par ConfigIn, puis l'application démarre elle-même les nœuds du MC2 par lien. Le serveur réseau d'Helios ignorerait alors ces nœuds, qui ne doivent pas figurer dans sa resource map.
+- **Pour DOOM, ce n'est pas nécessaire :** la topologie est choisie une fois (§12.2, §18.13) et une seule resource map suffit.
+
+### 18.22 Sources des pilotes Parsytec d'Helios 1.31 (2026-12-16)
+
+Question de Duncan : les sources de `pa_reset`, `pa_c.d` et `pa_ra.d` ne sont pas dans les sources d'Helios 1.31 qui servent à Sköll. Elles y sont, mais rangées à part dans le dépôt Helios-NG (github.com/axelmuhr/Helios-NG, GPL v3, commit 1fe8f65) :
+
+- `network/parsytec/TRAN/pa_c.c` → `lib/pa_c.d` (RCS 1.6 du 1992-01-15, version 1.01, NCM 3.0) ;
+- `network/TRAN/pa_ra.c` → `lib/pa_ra.d` (RCS 1.6 du 1992-05-08, version 1.02) ;
+- `network/TRAN/pa_reset.c` → `bin/pa_reset` (RCS 1.2 du 1991-03-01) ;
+- `network/TRAN/rboot.c` compilé avec `-DHANDBOOT -DPARSYTEC` → `bin/pa_rboot`.
+
+Le dépôt contient aussi les binaires compilés : `pa_c.d`, `pa_ra.d`, `pa_reset` et `pa_rboot` sont identiques (md5) à ceux de l'arborescence de Duncan. Seul `lib/pa_rboot` de Duncan (4136 octets, daté de 2011) diffère de `bin/pa_rboot` (4116 octets) : autre compilation, d'origine inconnue. Il n'y a donc rien à réécrire à partir des désassemblages. Les conclusions des §18.11.1 et §18.11.3, tirées des désassemblages, ont été relues contre ces sources (§18.11.4). Relecture des §18.11 contre ces sources : §18.11.4. Copie locale : `~/ref/helios-ng-src/parsytec/` ; copie pour Duncan (CRLF) : `~/sharing/decompil helios/`.
+
+### 18.23 Essai de Duncan : `ncmcfg` sur `SPECIAL.DSC`, captures du moniteur (2026-12-16)
+
+Fichiers : `~/ref/ami-input/captures-2026-12-16-special/` (`.bmp` d'origine, `.png` convertis). Duncan a envoyé `config2/SPECIAL.DSC` (277 octets : hôte 10000, nœuds 0 et 1, spéciaux 1200 et 1300) avec `ncmcfg`, puis a photographié le moniteur. `specialM`, `specialS0` et `specialS1` sont identiques octet pour octet (même écran V) : les écrans S0/S1 attendus manquent sans doute.
+
+**Lettres du moniteur, vérifiées sur les captures** (ordre du menu `CDSPRNUVXAFZYBGOQ`) : **S** = « Physical connections of NCU channels » (un écran par NCU), **U** = « Processor usage », **V** = « Usage of administrated devices », **X** = « Display channel usage » (pas photographié). J'avais écrit « U = usage des canaux » le même jour (§18.5 et deux fichiers pour Duncan) : corrigé en « S ».
+
+**Ce que montrent les écrans :**
+- S, NCU 0 : `0 <> 64`, `16 <> 74`, `75 <> 77` ; NCU 1 : `0 <> 16`, `2 <> 74`.
+- Décodé avec la table de `ncmcfg` (`chan.c`) : utilisateur 1 ↔ nœud 0 lien 0 ; nœud 1 lien 0 ↔ 1200 lien 0 ; 1200 lien 2 ↔ 1300 lien 2 ; nœud 0 lien 1 ↔ nœud 1 lien 1 ; nœud 0 lien 3 ↔ 1200 lien 1.
+- Les 5 liaisons demandées (hôte-0, 0-1, 0-1200, 1-1200, 1200-1300) sont toutes là, chacune dans le bon NCU (pair avec pair, impair avec impair), avec des numéros de liens renumérotés. Le NCM a donc accepté et exécuté exactement les connexions calculées par `ncmcfg`.
+- U : processeurs 0-15 « syst. » (alloués par l'opérateur, peut-être par des essais précédents : `ncmcfg` n'alloue que les processeurs du `.dsc`), 16-31 libres.
+- V : les 8 « administrated devices » (0-7) sont **libres**.
+
+**Ce que ça ne montre pas :** quels canaux le NCM, lui, attribuerait à 1200 et 1300. `ncmcfg` ne lui demande pas de choisir : il branche les canaux en opérateur (commande « Connect »), d'après sa propre table (celle de la p. 128), et ne réserve pas les spéciaux (`plan.c` : « speciaux (non reserves) »). Le NCM n'a donc consulté ni sa table interne ni sa gestion des « administrated devices ». Ma proposition d'essai du §18.5 ne pouvait pas répondre à la question avec `ncmcfg` : c'est une erreur de raisonnement de ma part.
+
+**Conséquence importante (déduite) :** tant que la configuration passe par `ncmcfg`, la table interne du NCM n'a **aucune importance** : c'est la table de `ncmcfg` qui décide, et le câblage doit correspondre à elle. Cette table est dans `chan.c` et peut être adaptée à n'importe quel câblage. La table interne du NCM ne compte que pour les demandes faites par une entrée utilisateur (sonnerie : `hconfig`, `saconfig`, `pa_c.d`), qui ne marche pas encore chez Duncan.
+
+**Reste à vérifier :** que les nappes de 1200 et 1300 arrivent bien sur les canaux 74-77 (un essai de communication sur ces liens, pas seulement le moniteur, qui ne voit que les commutateurs) .
+
+**Précisions de Duncan (même jour) :**
+- Chaque NCU est fait de **deux cartes C004** : l'une ne commute que les liens, l'autre que les resets. Pour certaines options, MTOOL montre donc 4 écrans : liens NCU 0, liens NCU 1, reset NCU 0, reset NCU 1. C'est l'ordre déjà attendu par `ncmcfg -c` (README : « un écran par NCU et par niveau (lien, puis reset) »).
+- **Correction de l'analyse ci-dessus :** « reset board. » désigne la carte de reset. Les captures `specialSR0` et `specialSR1` sont donc les pages **reset** des NCU 0 et 1, pas les pages liens ; les pages liens sont les captures manquantes (S0/S1). Le décodage reste juste pour le niveau reset, qui reçoit exactement les paires calculées par `ncmcfg` : cela confirme, sur cet essai, l'hypothèse « niveau reset = mêmes paires que le niveau lien » de `verif.c` (déduite du manuel p. 52). Les pages liens restent à voir.
+- Avant `SPECIAL.DSC`, il avait envoyé `PIPE16.DSC` : c'est sans doute l'origine des processeurs 0-15 « syst. ».
+  - **Connexions : tout est remplacé.** `ncmcfg` envoie d'abord la commande 14 (remise à zéro des NCU, sauf avec `-k`) ; aucune connexion du pipeline ne reste sur les pages reset.
+  - **Réservations : elles s'accumulent.** `ncmcfg` réserve les processeurs du `.dsc` (commande 17) mais ne libère jamais rien, et la remise à zéro des NCU ne touche pas aux réservations. Sans effet sur la configuration par `ncmcfg` ; cela empêche seulement le NCM de donner ces processeurs à un utilisateur par la sonnerie. Pour nettoyer : `Y` (« Release all processors ») au moniteur, touche qui modifie l'état. **À décider :** faire libérer par `ncmcfg` avant de réserver ; le code de commande de libération par ConfigIn n'est pas connu.
+- **Prochain essai utile :** `ncmcfg -c -j s.txt special.dsc`. Il lit lui-même les 4 pages et les compare au plan ; le journal `s.txt` est celui qu'on attend depuis la livraison 2.
+
+**Premier journal réel (même jour) :** `ncmcfg -l 3 -u 1 -c -j s.txt special.dsc` (fichiers dans `~/ref/ami-input/journal-2026-12-16/`, rejoué par `tools/ncmcfg/tests/test_main.sh` s'il est présent, voir `NCMCFG_JOURNAUX`). Résultat chez Duncan : « page d'ecran non reconnue ».
+- **Cause :** l'en-tête de page du vrai NCM est `N C U  0   link board.` (lettres espacées, puis tag caractère ` ` et l'entier en chaîne) ; `ncmcfg` cherchait `NCU` attaché. Mes captures du matin montraient déjà « N C U » : je ne l'avais pas relevé.
+- **Comportement réel des touches, lu dans le journal :** après la première page, `ncmcfg` (en sortie d'erreur) a envoyé `Q` ; chaque `Q` a fait passer à la page suivante, et le `Q` de la 4ᵉ page a terminé le flux (tag 15) sans redessiner le menu. La touche de la dernière page est donc prise comme commande du menu (déduit : `S` y relancerait les pages).
+- **Les 4 pages disent « No connections. »** (liens et reset des deux NCU). Les captures du matin montraient des connexions au niveau reset : entre les deux, tout a été effacé. **Question pour Duncan :** a-t-il relancé `boot_ncm`, éteint le MC2, ou utilisé `R` (« Reset all NCUs ») entre les captures et cet essai ? `-c` ne modifie rien, et `-l 3` est sans effet sur le NCM avec une B004 (constaté le 2026-12-14). **Réponse :** le MC2 avait été redémarré entre-temps, sans renvoyer de configuration. Les pages vides sont donc normales : un redémarrage efface les connexions des NCU.
+
+**Deuxième essai, avec la livraison 2.1 (même jour) : premier succès complet sur le vrai matériel.** Fichiers dans `~/ref/ami-input/journal-2026-12-16-essai2/`, rejoués par les tests avec `special2.dsc` (même topologie que `SPECIAL.DSC`) s'ils sont présents. Les journaux de Duncan ne sont pas dans le dépôt (fichiers partagés, non publiés, décision du 2026-12-16).
+- **Envoi** (`ncmcfg -l 3 -u 1 -j e.txt special.dsc`) : ouverture, le NCM répond version 3.0 ; remise à zéro (14), connexions (11) et réservation de 0 et 1 (17) acceptées (accusés 0) ; fermeture (99). Écran : « NCM 3.0 / configuration envoyee ».
+- **Vérification** (`-c`) : « configuration conforme au plan (5 paires sur 2 NCU) », code 0.
+- **Pages liens et reset identiques** : NCU 0 `0 <> 64`, `16 <> 74`, `75 <> 77` ; NCU 1 `0 <> 16`, `2 <> 74`, aux deux niveaux. L'hypothèse « niveau reset = mêmes paires » de `verif.c` est confirmée.
+- **Écran X de MTOOL** (« Channel usage », NCU 0) : canaux 0, 16, 64, 74, 75 et 77 « syst. », les autres libres. Cohérent.
+- **Lignes de légende des pages S** (texte réel) : « 1 <> 95 : Channel 1 is connected bidirectional to channel 95 », « 1 -> 95 : Output channel 1 is connected to channel 95 », « 1 == xx : Error xx while reading channel 1. ». `vf_parse_page` saute les lignes qui contiennent « channel », donc ces exemples ne sont pas pris pour des paires (la vérification conforme le confirme).
+- Reste ouvert : si les nappes de 1200 et 1300 arrivent vraiment sur les canaux 74-77 (le NCM ne voit que ses commutateurs), et la réponse du menu à 13 après une sortie par `F10`.
+
+**Après cet essai, `ispy` 2.33 ne montre rien du MC2 (Duncan, même jour).** L'hôte est bien dans `SPECIAL.DSC` (`LINK 10000 2, 0 0`) : la paire `0 <> 64` relie l'entrée utilisateur 1 au lien 0 du nœud 0. Le numéro de lien de l'hôte dans le `.dsc` ne sert à rien : ce qui compte, c'est le lien de la B004 câblé sur la prise USER 1. Pistes, dans l'ordre :
+1. **Aucun lien de la B004 sur USER 1 ?** Le lien 3 va à ConfigIn (`-l 3`) et le lien 0 au PC. Il faut qu'un des liens 1 ou 2 soit câblé sur USER 1, sinon `ispy` ne peut pas atteindre le nœud 0. **À demander.**
+2. **La remise à zéro d'`ispy` prise pour une sonnerie (déduit) :** si le fil de reset de USER 1 suit un reset que pilote `ispy`, le NCM peut y voir une sonnerie, qui déconnecte le réseau de l'utilisateur (glossaire NCM, « ringing ») et attend le protocole sur le canal 64. Test : après `ispy`, relancer `ncmcfg -c` : si `0 <> 64` a disparu, c'est cela.
+3. **Vitesse des liens de la B004** (cavalier 10/20 Mbit/s) : le MC2 est à 20 Mbit/s.
+4. `ispy` explore aussi le lien 3, donc ConfigIn : le NCM reçoit des octets de sonde. Le `-c` d'après dira s'il les supporte.
+- **Réponse de Duncan :** le lien 2 de la B004 arrive sur USER 1 ; il débranche le lien 3 (ConfigIn) pour l'essai ; le reset de USER 1 est branché sur le port de sous-système de la B004, qu'`ispy` ne touche que si on le demande (`/r`). Les pistes 1, 2 et 4 tombent.
+- **Piste principale, déduite :** personne ne remet le nœud 0 à zéro après la configuration. Dans l'usage Parsytec normal, c'est la sonnerie qui le fait : « ringing the NCM resets the first processor in the network connected to the user entry » (manuel NCM p. 131 ; la sonnerie est un reset tenu sur le fil de l'entrée utilisateur, p. 38 et 134). `ncmcfg` passe par ConfigIn : aucune sonnerie, donc aucun reset. Si le nœud 0 n'attend pas un boot par lien (programme de test chargé par le NCM au démarrage, état indéfini…), il ne répond pas aux sondes d'`ispy`.
+- **Essai proposé :** `ispy /r`. Le reset du port de sous-système passe par USER 1, puis, par la paire `0 <> 64` du niveau reset, jusqu'au nœud 0. Ensuite rebrancher le lien 3 et lancer `ncmcfg -l 3 -u 1 -c special.dsc`. Trois issues possibles :
+  - `ispy` voit le nœud 0 et `-c` reste conforme : il manquait seulement le reset ;
+  - `ispy` ne voit rien et `-c` signale `0 <> 64` absente : le NCM a pris le reset pour une sonnerie (le manuel parle d'un reset « of a fixed length », la durée compte peut-être) ;
+  - `ispy` ne voit rien et `-c` reste conforme : chercher ailleurs (vitesse des liens de la B004, câble).
+- Le nœud 1 ne sera pas remis à zéro par ce reset : sur une machine Parsytec, un nœud remet ses voisins à zéro par son propre registre `0xC0`, qu'`ispy` ne connaît pas. S'il n'apparaît pas derrière le nœud 0, ce n'est pas forcément un défaut.
+- **Corrigé sur la branche `ncmcfg-2` :** analyse de `N C U`, `Q` sur chaque page, fin du flux après des pages lues = succès ; faux NCM aligné ; le journal rejoué sert de test (`-c` → code 3, paires absentes ; `-r` → configuration vide).
+
+### 18.24 `.dsc` pour DOOM : 3 blocs de 8, 3 maîtres et la GDS-II (2026-12-16)
+
+**Demande de Duncan :** il n'a pas de `.dsc` qui utilise toute la machine. Il demande sa première proposition (annexe 2 de « description portage doom v3 » : 4 blocs de 8 nœuds, chacun relié à un concentrateur T805 et à la GDS-II), ramenée à 3 blocs et 3 maîtres.
+
+Fichier : `tools/ncmcfg/exemples/doom3x8.dsc`, produit par `gen_doom3x8.py` (copie et explications dans `~/sharing` pour Duncan). Choix :
+- nœuds 0-23 en 3 blocs ; 24-31 libres. Maîtres 1100, 1200, 1300 (T32, T33, T34 : Upper 0, Lower 0, Lower 1) ; GDS-II 1400 (Upper 1). **Ces numéros sont un choix** : c'est le canal NCU où arrive chaque nappe qui décide (table p. 128, §18.5) ;
+- intérieur d'un bloc = le bloc 1 de l'annexe, tel quel : chaînes L2→L0 (0-1-2-3, 4-5-6-7) et anneau L3→L1 (0-4-3-7-2-6-1-5). Ce motif est déjà pair-pair / impair-impair ;
+- hôte → nœud 0 L0 (le chemin validé par l'essai du §18.23) ; anneau des blocs par 4-8, 12-16, 20-7, plus 15-23 ; bloc → maître par le nœud 3 du bloc, lien 2 des deux côtés ; maîtres en anneau (1100 L1-1200 L1, 1200 L0-1300 L0, 1300 L3-1100 L3) ; maîtres → GDS : 1100 L0-GDS L0, 1200 L3-GDS L1, 1300 L1-GDS L3 ; GDS L2 libre ;
+- **toutes les liaisons respectent la parité** : `ncmcfg -n -x` ne renumérote aucun lien, donc les numéros du fichier sont les liens physiques que le code de DOOM utilisera. Comme la GDS-II n'a que 2 liens pairs et 2 impairs, les 3 maîtres ne peuvent pas utiliser tous le même lien vers elle ;
+- écart avec l'annexe : un seul lien par bloc vers son maître (au lieu de deux), pour garder l'anneau des maîtres ; le lien maître → GDS reste le goulot ;
+- distances : maître → son bloc ≤ 3 sauts (2,4 en moyenne), → GDS 1 saut ; hôte → 1100 4 sauts, → 1200 et 1300 5 sauts.
+
+Vérifié en simulation (tests `t_main_doom3x8_*`) : 56 paires, « conforme au plan ». **À vérifier sur la machine :** quelle nappe de quelle carte arrive sur quel HE10 de StExE3/StExO3 (ordre des HE10 non documenté) ; si les cartes spéciales reçoivent un reset par le NCU.
+
+### 18.25 Variante : maîtres entre USER1 et USER2, grappes de 10 ; hôtes 10001-10008 dans `ncmcfg` (2026-12-16)
+
+**Demande de Duncan :** mélanger le `.dsc` du §18.24 avec la proposition à 3 nœuds (annexe 2 bis, §12) : une entrée utilisateur à chaque bout de la chaîne des 3 maîtres, plus sur les grappes, et des grappes de 10.
+
+Fichier : `tools/ncmcfg/exemples/doom3x10.dsc` (script `gen_doom3x10.py`) :
+- USER1 (`10000`) – 1100 L0 ; 1100 L1 – 1200 L1 ; 1200 L3 – 1300 L1 ; 1300 L0 – USER2 (`10002`). Les deux entrées sur le lien 0, la chaîne sur les liens impairs ;
+- chaque maître relié à sa grappe par L2 (nœud 4 de la grappe, L2) ; GDS : 1100 L3 – GDS L1, 1200 L0 – GDS L0, 1300 L3 – GDS L3 ; GDS L2 libre ;
+- grappe de 10 (0-9, 10-19, 20-29) : tore tordu 2 × 5 privé d'une liaison paire. Haut en chaîne L2→L0 (0-1-2-3-4), bas en anneau L2→L0 (5-6-7-8-9), anneau impair L3→L1 de 10 (0-5-4-9-3-8-2-7-1-6), généralisation du bloc de 8 de l'annexe 2 ;
+- nœuds 30 et 31 en pont : 0 L0 – 30 L0, 10 L0 – 30 L2, 20 L0 – 31 L0, 30 L1 – 31 L1. Les 32 nœuds sont réservés ;
+- 71 liaisons, toutes paires-paires ou impaires-impaires : aucun lien renuméroté. Maître → sa grappe ≤ 4 sauts (2,7 en moyenne), → GDS 1 saut ; chaque entrée utilisateur est à 1 saut d'un maître.
+
+**Extension de `ncmcfg`** (le format Parsytec ne prévoit qu'un hôte ; `ncmcfg` refusait un 2e lien d'hôte) : `10001`-`10008` = entrées utilisateur 1-8 explicites, `10000` garde son sens (entrée de `-u`). Plan, `-c`, `-r` et `dsc2rm` suivent ; même entrée deux fois refusée. **Limite connue :** sans `-x`, la renumérotation par alternance eulérienne ne rend paire qu'une liaison d'hôte par composante ; avec deux entrées dans le même réseau elle peut échouer alors qu'une solution existe (message explicite, test `deux_hotes_renum.dsc`). D'où les fichiers écrits avec des liens déjà compatibles. **Non vérifié :** que le NCM accepte en opérateur une connexion sur le canal 65 (entrée d'un autre utilisateur pour lui ; déduit : simple connexion de commutateur). Côté PC, USER2 suppose un 2e lien de la carte hôte câblé sur le 2e HE10 de StExE1 (canal 65, ordre des HE10 à confirmer).
+
+**Souvenirs de Duncan (essais NCM d'il y a 15 ans, de mémoire) :**
+- après une configuration par le NCM, un premier `ispy` voyait le réseau, une seule fois : les transputers étaient encore dans l'état d'après reset. Ensuite, seul le premier nœud répondait. Il ne sait plus s'il forçait le reset du sous-système ;
+- il a fait tourner une fractale sur les 32 nœuds en pipeline, et en a encore la vidéo.
+
+**Lecture (déduite) :** cohérent avec le §18.23. `ispy` charge un petit programme dans chaque transputer pour explorer : après son passage, les nœuds ne sont plus en attente de boot. Un nouveau reset par USER1 (`ispy /r`) n'atteint que le premier nœud, par la paire du niveau reset ; les suivants ne sont remis à zéro que par leur voisin (registre `0xC0` des nœuds Parsytec, §18.11), ce que fait le boot Parsytec (`pa_rboot`, `pa_reset`) et pas `ispy`. Le premier `ispy` réussit parce que le NCM laisse tous les nœuds remis à zéro au démarrage (à confirmer). La fractale sur 32 nœuds montre que la chaîne de resets marchait avec un outil Parsytec : savoir lequel (MultiTool, `iserver` + `.btl`, Helios ?) dirait comment.
+
+### 18.26 `pspy` : un ispy qui sait remettre à zéro les nœuds Parsytec (2026-12-17)
+
+**Demande de Duncan :** un outil DOS autonome « à la sauce `ispy | mtest` », compatible INMOS et Parsytec, qui donne la quantité de RAM et sa vitesse en cycles de chaque nœud. Choix validés le 2026-12-17 : deux exécutables utilisés en tube, comme `ispy | mtest`. Conception : `docs/superpowers/specs/2026-12-17-pspy-design.md`.
+
+**Faits (sources dans `~/ref/ispy/`, `~/ref/manuels/inmos-tn24-exploring.*`) :**
+- ispy et mtest sont d'Andy Rabagliati (INMOS). Sources C et occam publiques sur wotug.org (3.23, 1995). Licence : « freely used, provided above credits remain intact » ; mtest ajoute « Any modifications must be distributed in source ». La version la plus suivie est github.com/philpem/INMOS-ispy (Linux et RISC OS, corrections C004, ftest, ltest ; commit 1775a3c du 2026-10-15).
+- Duncan utilise `ispy233.exe` ou `ispy323.exe` du kit de geekdot (`TTK.zip`). 233 et 323 sont des **numéros de version** (2.33 : version INMOS, « Copyright INMOS Limited 1989,1990 » dans `ISPY2331.EXE` ; 3.23 : Andy Rabagliati, 1995), pas des adresses de port. `ispy322.exe` et `ispy323.exe` du kit sont identiques (md5) à l'`ispy.exe` 3.23 de wotug.
+- Vitesse des liens : 2.33 l'écrit avec `%4.2f` (Mo/s, 2 décimales), 3.23 avec `%3.1fM` ou `%3.0fk`. C'est ce qui explique que Duncan trouve la 2.33 « plus fine ». mtest relit ce champ par `sscanf("%fM")` : plus de décimales restent lisibles.
+- `ispy | mtest` donne déjà la mémoire par plages avec leurs cycles : `4K,1 28K,3 2016K,5 4K,3` (`ispytest.txt`).
+- ispy est piloté par le PC (protocole dans `protocol.txt`). Le programme laissé sur chaque nœud (`check32.occ`) est un routeur. Le PC peut lui donner un chemin, passer en mode brut (démarrer un voisin, poke et peek par lien) ou l'arrêter (`OPR #1FF`, retour à l'attente de boot). Chaque routeur sonde lui-même ses 3 autres liens au démarrage.
+- La séquence de reset Parsytec est la même dans `pa_reset.c`, `netagent.c` et `rboot.c` : 0, 1, 2, 3 puis `1 << lien` écrits en mots à `0x000000C0`, attente de 10 ms, puis 0.
+- Le toolset occam 2 INMOS D7305 est conservé sur transputer.classiccmp.org ; philpem le fait tourner sous DOSBox (`tools/occam-build.sh`). Il n'est pas nécessaire tant que l'hypothèse H1 ci-dessous tient.
+
+**Idée (déduite, à essayer) :** obtenir le reset Parsytec sans toucher aux programmes des nœuds. Le PC arrête le nœud N, écrit la séquence dans le registre `0xC0` de N par des poke depuis son parent, puis redémarre N et lui fait refaire ses sondes. Hypothèses à confirmer sur le MC2 :
+- H1 : un nœud arrêté accepte ce poke et il atteint le registre ;
+- H2 : le reset du lien `l` atteint le voisin du lien `l` ;
+- H3 : la séquence ne touche pas aux autres voisins (Helios l'utilise telle quelle).
+
+**Précision (lecture de `check32.occ`, 2026-12-17) :** chaque routeur sonde ses liens en y envoyant un mini-programme de boot de 23 octets, pas un peek/poke. Un nœud resté avec le routeur d'un appel précédent répond lui-même à cette sonde, avec son ancien numéro. ispy le prend alors pour un nœud déjà trouvé, ou s'arrête sur « Check link connections ». C'est sans doute le symptôme vu par Duncan (déduit). *(Option `/z` remplacée par `/pa` plus bas, 2026-12-18.)* `pspy /z` marque donc les numéros envoyés aux routeurs avec un octet de session, pour reconnaître ces nœuds « périmés ». L'option `/p` étant déjà prise chez philpem (modèle lu sur l'entrée standard), le mode Parsytec s'appelle `/z`. S'y ajoute `/d fichier.dsc`, qui compare le réseau trouvé au plan d'un `.dsc`.
+
+**Changements demandés par Duncan (2026-12-18) :**
+- L'option du mode Parsytec devient `/pa` au lieu de `/z`. pspy reconnaît les deux lettres ; `/p` seul garde son sens (modèle lu sur l'entrée standard). Avec l'ispy d'origine, qui ne lit que la première lettre, `/pa` est compris comme `/p` et attend un modèle au clavier.
+- En mode `/pa`, chaque ligne de nœud finit par une lettre, avant le résultat de mtest : `... ] p 2044K,4`. Le `lex()` de mtest ignore ce qui suit le `]` (vérifié dans les sources 3.23 et philpem).
+- *(Le témoin `check32` décrit dans ce point est remplacé plus bas par un programme de 32 octets, correction du 2026-12-18.)* La lettre est mesurée (option A choisie) : Duncan ne connaît pas de registre lisible propre aux cartes Parsytec, et le registre `0xC0` est en écriture seule (§16). `p` = le reset par le registre de ce nœud a remis un voisin témoin en attente de boot ; `i` = le témoin tournait encore après le reset ; `-` = pas de témoin (racine, nœud sans voisin libre ni périmé). Le témoin est un voisin périmé, sinon un voisin en attente sur lequel pspy démarre `check32` avec un numéro réservé. Possible parce que la sonde d'ispy remet le voisin en attente de boot (`START` à la fin du programme de sonde, `check32.occ`). Si tous les nœuds du MC2 sortent `i`, c'est qu'une des hypothèses H1 à H3 est fausse.
+
+**Correction (2026-12-18, relecture de `check32.occ` pendant l'écriture du faux MC2) :** un routeur ne reconnaît une sonde que sur ses 3 autres liens. Sur son lien de boot (canal `COMMAND`, ligne 28), la sonde est lue comme un paquet de longueur `$B117`, transmise vers son dernier chemin, et le routeur reste bloqué (lignes 77-140).
+- *(Règle « on remet à zéro les liens muets » remplacée plus bas par la règle des relais : tous les liens non-boot, 2026-12-18.)* Au deuxième appel d'ispy, les nœuds périmés sont surtout sondés par leur ancien parent, donc sur leur lien de boot : ils paraissent muets. Le faux MC2 reproduit alors le symptôme de Duncan (2 lignes et « Check link connections »). `pspy /pa` les remet quand même à zéro, puisqu'il remet à zéro les liens muets.
+- Le témoin de la lettre `i`/`p` ne peut donc pas être un routeur `check32`. C'est un programme de 32 octets écrit pour pspy : il lit les 24 octets de la sonde, répond 3 octets (son numéro réservé), puis se remet en attente de boot. Son début reprend celui du programme de sonde d'ispy ; que `rev` y donne le canal du lien de boot est déduit de ce programme, à confirmer par l'essai. Code dans la conception de pspy.
+- Risque connu (déduit, existe déjà avec ispy) : un périmé sondé sur son lien de boot transmet les octets de la sonde sur son ancien chemin ; s'ils atteignent un nœud en attente, l'octet qui suit la sonde peut être pris pour un petit programme.
+
+**Question pour Duncan :** une ligne de sortie d'`ispy233` et une d'`ispy323`, sur le même réseau. Elles diront si la 2.33 mesure la vitesse des liens plus finement, ou si elle l'affiche seulement avec plus de décimales.
+
+**Réalisé le 2026-12-18, en attente d'essai.** `tools/pspy/` contient `pspy.exe` et `mtest.exe` (OpenWatcom, DOS, dans `build/pspy/`), le faux MC2 de test (`make check-pspy`, vert) et un `README.md` pour Duncan. Rien n'a tourné sur le vrai matériel. Décisions prises pendant l'exécution, détail dans la conception :
+- **Programme témoin** de 32 octets écrit pour pspy (le routeur `check32` ne convenait pas : il ne répond pas sur son lien de boot). Son début vient du programme de sonde d'ispy ; que `rev` donne le canal du lien de boot est déduit, à confirmer par l'essai.
+- **Relais.** Un nœud périmé sondé sur son lien de boot transmet la sonde vers son ancien chemin (mesuré sur le faux DOOM3X10). La règle de reset est révisée : tous les liens non-boot sont remis à zéro (T32, T16 et « moi-même » compris), sauf C004, lien à moitié et un de nos nœuds qui passe le contrôle de cohérence.
+- **`NONVERIF`** (`-160`, `checklib.h`) : une réponse avec la bonne marque de session qui échoue au contrôle n'est ni reliée ni remise à zéro. Les liens de ce genre restent `...`, par prudence (réseau mixte INMOS et Parsytec).
+- **Au plus deux séries de resets par nœud** : la seconde, seulement si la première n'a rien prouvé, sur le seul lien du témoin, démarré après la première série.
+- **Chargement raté** en mode `/pa` : message `pspy : chargement rate du noeud N, relancer pspy` et code de sortie 1.
+- **Horloge DOS :** `clock()` avance par pas de 55 ms ; une attente de 10 ms pouvait durer presque rien. Corrigé dans `delai.c`. **Même faiblesse dans `link_c012.c` de ncmcfg** (les attentes de 100 ms peuvent durer environ 55 ms) : noté, **non corrigé**, à traiter à part.
+- **Correction de `lex()`** (mtest) : la vitesse est lue par son suffixe `k` ou `M`, et le jeton est borné à 5 caractères (`1.80M`), sinon `char bootspeed[6]` débordait.
+- La marque de session vient de l'horloge : deux appels à un multiple de 255 s d'écart ont la même marque (rare, relancer). Au plus 254 transputers en `/pa`.
+
+*(Liste « à renvoyer » ci-dessous remplacée par celle de la relecture finale, plus bas, 2026-12-18.)* **À renvoyer par Duncan après l'essai** (voir `tools/pspy/README.md`) : `a.txt`, `b.txt`, `m.txt`, la sortie de `/d`, les photos de la trace `/i` (sous DOS, `>` ne redirige pas la sortie d'erreur). Et toujours la question : une ligne d'`ispy233` et une d'`ispy323` sur le même réseau.
+
+**Relecture finale de la branche `pspy` (2026-12-18).** Corrections avant l'essai unique :
+- **Séquence `0xC0` en un seul paquet.** Helios (`pa_reset.c`, `netagent.c`, `rboot.c`) écrit 0, 1, 2, 3, `1 << l` coup sur coup (quelques instructions, déduit : de l'ordre de 0,1 à 0,3 µs entre deux écritures). pspy envoyait chaque poke dans son propre paquet iserver depuis le PC : chaque valeur intermédiaire restait des dizaines de µs dans le registre. Désormais les cinq poke partent dans un seul paquet. Lecture de `check32.occ` (lignes 11 et 36-58) : en mode brut, le routeur parent passe un paquet par segments de 32 octets (`size.segment`) et attend la suite entre deux segments. Un paquet de 45 octets serait coupé dans le poke de la valeur 3, la valeur 2 restant dans le registre pendant l'attente. pspy ajoute donc deux poke de bourrage (valeur 0) à `0x80000070` (`MemStart`, RAM interne, écrasée par le chargement suivant) : 63 octets, coupure pendant que le registre vaut 0, puis 1, 2, 3, `1 << l` à la vitesse du lien (quelques µs entre deux valeurs). Le 0 final part à part, après au moins 10 ms, puis 10 ms d'attente. Le faux MC2 journalise chaque écriture `0xC0` (paquet, segment, dates) et un test l'exige.
+- **H3 reste une hypothèse (déduit, à confirmer)** : les écarts restent plus longs qu'avec Helios. Si le registre remet à zéro dès qu'un bit est à 1, les valeurs 1, 2, 3 pourraient remettre à zéro les voisins des liens 0 et 1 du nœud, parfois son parent. Symptôme pour Duncan : `pspy : chargement rate du noeud N, relancer pspy` juste après des lignes `# reset Parsytec : noeud N ...`, le parent de N étant perdu.
+- **Journal `/j fichier`** : la trace `/i` (environ 240 lignes au deuxième appel) va sur la sortie d'erreur, que `COMMAND.COM` ne redirige pas ; `/j` l'écrit dans un fichier, à la place des photos.
+- **Procédure d'essai** : un fichier par appel (`a1.txt`, `a2.txt`, `b1.txt`, `b2.txt`), et une étape 0 qui configure le NCM, pour que le premier appel soit fait sur un réseau neuf.
+- `link_b004.c` ne lit plus `clock()` à chaque tour de scrutation (débit PC → C012 et vitesse de la racine sous-estimés) ; numéro de routeur construit en non signé en mode `/pa` (un `int` de 16 bits débordait pour une session ≥ 128) ; `# dsc en trop` nomme `pspy N` un nœud hors du plan ; `/m` cité dans l'aide (accepté, sans effet, comme dans ispy 3.23).
+- README : version amont 3.25 (pas 3.23), `/r` et `/n` précisés et sourcés (§18.23), mtest recopie les lignes `#` en `##…` (il ne les ignore pas), mtest n'accepte que `-`, durée attendue (estimation), nuance des liens « moi-même ».
+
+**À renvoyer par Duncan après l'essai** (voir `tools/pspy/README.md`) : `a1.txt`, `a2.txt`, `b1.txt`, `b2.txt`, `m.txt`, `d.txt` et les journaux `j1.txt`, `j2.txt`, `j3.txt` ; le message exact s'il y en a un, à quelle étape, et si le programme a rendu la main.
+
+**Questions encore ouvertes pour Duncan :**
+- une ligne de sortie d'`ispy233` et une d'`ispy323` sur le même réseau (la 2.33 mesure-t-elle la vitesse des liens plus finement, ou l'affiche-t-elle seulement avec plus de décimales ?) ;
+- après l'essai : H1, H2 et H3 tiennent-elles ? Un « chargement rate » est-il apparu juste après des lignes « reset Parsytec » ?
+
+### 18.27 Carte PC Parsytec MEGAFRAME/IBM et idée « C012 en direct sur l'entrée user » (2026-12-18)
+
+**Source :** *MEGAFRAME/IBM Adapter, Technical Documentation* v1.5, Parsytec, septembre 1988 (`~/ref/manuels/par-ibmpc.pdf`, trouvé par Duncan). Scan ; numéros de page du document.
+
+**Ce que dit le document :**
+- C'est la carte PC de Parsytec pour relier un PC à un réseau MEGAFRAME. Elle n'a **pas de transputer** : un C012 parle directement sur le lien (p. 3).
+- Adresse de base par défaut `$0150` (p. 7). Les registres du C012 sont aux **mêmes décalages que sur la B004** : données en entrée `+0`, en sortie `+1`, état en entrée `+2`, état en sortie `+3` (p. 7, 9).
+- « Event port » (p. 7, 10) :
+  - `+$10` en écriture, bit 0 (ROB) : met un reset sur le fil de reset qui accompagne le lien, et remet aussi le C012 à zéro. « A repeated write cycle in the same manner will cancel the link reset » ;
+  - `+$10` en lecture, bit 0 (RIB, actif bas) : un reset arrive du réseau sur le lien ;
+  - `+$12` en écriture, bit 0 : interruption (IRQ2) sur un reset reçu.
+- « Avant de démarrer un transputer relié, le réseau est remis à zéro » par ce fil (p. 3).
+- §6 (p. 10) : « selon le standard MEGAFRAME, chaque lien a un fil de reset bidirectionnel commandé par logiciel ; chaque transputer peut ainsi remettre à zéro ses quatre voisins ». Les brochages (p. 11-12) mettent RESET-IN et RESET-OUT à côté de LINK-IN et LINK-OUT sur chaque prise de lien. La prise 8 broches du lien externe 0 a aussi un câblage « compatible INMOS » (cavalier J2).
+- Le document ne donne pas l'adresse du registre côté transputer (`0xC0`) : il parle de la carte PC, pas des modules.
+
+**Conséquences (déduites) :**
+- Le §6 confirme le principe de H1 et H2 du §18.26 : le reset Parsytec se fait lien par lien, et c'est chaque transputer qui remet ses voisins à zéro. Un reset envoyé par le PC n'atteint donc que le premier processeur. Même avec la carte Parsytec, le reste du réseau est remis à zéro nœud par nœud par logiciel (Helios : `pa_c.d`, `netagent`, §18.22).
+- **Le conseil « retirer le transputer maître de la B004 » rapporté par Duncan** revient à faire de la B004 l'équivalent de cette carte : le C012 seul sur le lien de l'entrée user, et le reset du PC sur le fil de reset de ce même lien. C'est exactement ce que demande la sonnerie : « l'adaptateur de lien doit pouvoir tirer le reset et communiquer sur le même lien en même temps » (manuel NCM p. 134, §18.4). Avec la B004 actuelle, le PC remet à zéro la racine T800 elle-même (Up → transputer, manuel B004 §2.2.4). Le transputer qui devrait répondre aux 15 octets est donc en reset pendant la sonnerie. Cela renforce l'hypothèse du §18.4.
+- **Sur la B004, inutile d'enlever le T800** (manuel B004 §1.7, §2.3) :
+  - le cavalier « Link » (câble à 11 voies, fils jaunes) relie PCLink à Link 0 ;
+  - le cavalier « Reset » (fils noirs) relie PCSystem à Up.
+  Un câble fait maison pourrait relier :
+  - PCLinkOut (b3) et PCLinkIn (b4) à l'entrée Link In / Link Out du convertisseur UniLink ;
+  - PCNotReset (b22) à son entrée /Reset In.
+  NotLink (b6) et NotSystem (b27) doivent alors être tenus à 0 V, sinon la carte ignore le PC (§2.3 : « when these signals are at logic 0, they select the functions … to respond to signals from the PC »). Un essai sans ces deux masses ne marcherait pas, ce qui pourrait expliquer un échec. **À confirmer** avant tout câblage.
+- **ConfigIn n'est pas une entrée user :** c'est l'entrée de configuration du NCM (§18.1). On y parle au NCU, pas aux processeurs. Y brancher le C012 ne peut pas démarrer les nœuds (déduit). Cela explique sans doute l'échec de l'essai ancien de Duncan.
+- **Ce que le montage changerait (déduit, à confirmer par un essai) :**
+  - la sonnerie aurait une vraie chance de marcher (`hconfig`, `pa_c.d`, outils DOS Parsytec écrits pour la carte MEGAFRAME/IBM à `$150`) ;
+  - le premier nœud du MC2 deviendrait la racine d'`ispy`/`pspy`, remise à zéro par le PC ;
+  - `pspy` pourrait alors utiliser aussi le registre de la racine. Aujourd'hui il l'interdit, car la racine est le T800 de la B004.
+- **Ce qu'il ne changerait pas :** les autres nœuds du MC2 ne sont toujours remis à zéro que par leurs voisins. Les vieux routeurs d'`ispy` resteront en place sans `pspy /pa` ou sans Helios.
+- **Écart à vérifier :** sur la B004, `+$10` est un niveau (1 = reset, 0 = relâché ; `b004link.dos`). Sur la carte Parsytec, un « repeated write cycle in the same manner » annule le reset. Si un logiciel Parsytec écrit deux fois 1, la B004 resterait en reset. À vérifier avant d'utiliser un outil DOS Parsytec sur une B004.
+
+### 18.28 Carte TIP-VPU : le T400 et les 2 Mo de VRAM des maîtres (2026-12-19)
+
+**Question de Duncan :** les 3 maîtres T805 (1100, 1200, 1300) sont des TIP-VPU : 4 Mo de RAM, 2 Mo de VRAM « triple port », et un T400 avec 1 Mo. Le T400, sa RAM et la VRAM ne servent pas. De mémoire, la VRAM est partagée entre le T400 et le T805. Elle n'est pas contiguë aux 4 Mo du T805, donc ni `ispy` ni Helios ne la voient. Y a-t-il un intérêt à s'en servir ?
+
+**Source :** *TIP-VPU Versatile Processing Unit, Hardware Overview*, Parsytec Industrie Systeme, M. Vyskozil, 14.4.92, en allemand (`~/ref/manuels/par-vpu.pdf`, transputer.net). Scan de 7 pages ; numéros de page du PDF.
+
+**Ce que dit le document :**
+- Deux processeurs (p. 3) : un **T400 de contrôle** (« Kontrollprozessor », CP) et un **T805 à 30 MHz de calcul** (« Rechenprozessor », RP).
+- Le T400 a accès à tous les registres de commande, **mais pas à la VRAM** : « keinen Zugriff auf das VRAM, wo der zweite Prozessor seine Berechnungen durchführt » (p. 3). La VRAM n'est donc **pas partagée** avec le T400, contrairement au souvenir de Duncan. Le T400 a sa propre DRAM de 1 Mo, `$80000000`-`$800FFFFF` (p. 6).
+- Carte mémoire du T805 (p. 6) :
+  - DRAM 4 Mo en `$80000000`-`$803FFFFF` ;
+  - **VRAM 2 Mo en `$90000000`-`$901FFFFF`**, soit 256 Mo plus haut que la fin de la DRAM ;
+  - registre de reset `$000000C0` (comme les nœuds Parsytec, §18.11), registre d'analyse `$00000200` ;
+  - registre du mode page `$00000800` (écriture seule) : bit 0 = 1 pour activer le mode page, 0 pour le couper (p. 7).
+- Temps d'accès du T805 (p. 3) :
+
+  | Accès | Cycles | Durée |
+  |---|---|---|
+  | DRAM | 4 | 133 ns |
+  | VRAM dans la même page de 2 Ko | 3 | 100 ns |
+  | VRAM avec changement de page | 7 | 233 ns |
+  | VRAM sans mode page (*) | 5 | 166 ns |
+
+  (*) Après un rafraîchissement, après un cycle du contrôleur de bus, ou quand le mode page est coupé.
+- Le T805 voit aussi une partie des registres du TIP-BUS : « Parameter RAM » `$00040000`, « VRAM Address RAM » `$00060000` (p. 6).
+- Côté T400 : « Event Rechenprozessor » `$00000700` (une écriture déclenche un Event sur le T805), « Reset Bus Interface » `$00000300`. La VPU n'a **ni contrôleur vidéo ni numériseur** : « kein Applikationsteil (Video-Controller, Digitizer, o.ä.) » (p. 7).
+- Liens (p. 4) :
+  - 6 liens et 2 canaux de synchronisation ;
+  - fond de panier à 8 positions : liens 0-3 du T805, 2 positions de synchronisation, liens 0 et 1 du T400 ;
+  - câblage conseillé : les T805 des VPU en chaîne, chaque T400 accroché par un lien à son T805.
+
+**Déductions :**
+- « Triple port » : un port aléatoire pour le T805, plus les ports série de la VRAM vers le TIP-BUS. Le TIP-BUS relie les modules de traitement d'image de Parsytec (cartes d'acquisition TIP-MFG, TIP-CFG). Dans le MC2, il n'y a aucun de ces modules : ces ports ne servent pas (déduit).
+- `ispy`, `mtest` et Helios mesurent la mémoire en montant depuis `$80000000` et s'arrêtent à la fin de la DRAM. Ils ne peuvent donc pas trouver la VRAM (déduit).
+- **Pas besoin d'indiquer le saut à Helios.** Un transputer n'a pas de protection mémoire : un programme Helios peut écrire directement en `$90000000` avec un pointeur (déduit, à essayer). Le gestionnaire de mémoire d'Helios n'en saura rien et ne la donnera à personne d'autre.
+- Pour DOOM, c'est immédiat : toute la mémoire de jeu (cache du WAD, données du niveau) passe par une seule zone, réservée par `I_ZoneBase()` (`src/z_zone.c`). Sur une VPU, `I_ZoneBase()` peut rendre `0x90000000` et 2 Mo, sans `malloc`. Helios garde ses 4 Mo de DRAM pour lui, le code et les piles.
+- **Mode page :** il faut l'activer en écrivant 1 en `$800`, sinon la VRAM est plus lente que la DRAM (166 ns contre 133 ns). Avec le mode page, l'accès séquentiel (copie, lecture de lumps, bandes horizontales) est plus rapide que la DRAM. L'accès au hasard (textures, colonnes avec un pas de 320 octets) est plus lent (233 ns). Elle convient donc mieux à un cache ou à des tampons qu'au rendu.
+
+**Intérêt :**
+- **La VRAM, oui, à terme.** Dans la topologie 3×10, les nœuds de rendu sont des T800 de 2 Mo, qui ne peuvent pas garder tout le WAD. Un maître a 4 + 2 = 6 Mo : il peut garder tout le WAD shareware (4 Mo) et servir les lumps à sa grappe sans repasser par l'hôte. Coût : quelques lignes, `I_ZoneBase` et l'écriture en `$800`. Ce n'est pas urgent : la v1 tient dans les 4 Mo (§10).
+- **Le T400, peu d'intérêt pour DOOM.**
+  - Il est seul (sans mémoire partagée), lent (20 MHz), avec 1 Mo, 2 liens et sans flottant. Ça fait un 36e processeur très modeste, du niveau d'un nœud de grille en plus faible.
+  - Pour le joindre, il faut un lien : soit un lien du T805, mais les 4 sont pris dans `DOOM3X10.DSC`, soit un lien du T400 sorti sur le fond de panier du MC2. Le §12.2 indique « T36 non câblé » : à confirmer.
+  - Usage possible plus tard : un nœud de service (son, entrées), si ses liens sont accessibles.
+
+**À vérifier (questions pour Duncan) :**
+- Les liens 0 et 1 du T400 sortent-ils sur le fond de panier de la section d'extension du MC2, vers le NCM ou un connecteur ?
+- Le registre de reset du T400 remet-il à zéro le T805 de la même carte ? Le document renvoie à la notice de la TIP-MFG, que nous n'avons pas.
+- Premier essai sans risque : lire et écrire la VRAM depuis le T805 (`peek`/`poke` en `$90000000`), puis la tester en entier. Il faudrait ajouter à `mtest`/`pspy` une option pour une fenêtre d'adresses.
+
+**Suite (2026-12-19) : remplacer le T400 par un T800 ?** Duncan a des T800 ; le T400 de la VPU tourne à 20 MHz.
+
+Sources : fiches INMOS/SGS-Thomson *IMS T400* et *IMS T805* (transputer.net, `ibooks/dsheets/t400.pdf`, `t805.pdf`, copies non gardées).
+- **Brochage :** le T400 est « pin compatible with IMS T805, IMS T800, IMS T425 » (fiche T400 p. 1). Ses boîtiers : PGA 84, PLCC 84, PQFP/TQFP 100. Le T805 n'existe qu'en PGA 84 et CQFP 100 (fiche T805 p. 1).
+- **Liens 2 et 3 :** à leurs emplacements, le T400 a des broches « HoldToGND » (aux places des LinkIn) et « DoNotWire » (aux places des LinkOut) (fiche T400, fig. 9.3). Sur une carte faite pour un T400, les entrées des liens 2 et 3 d'un T800 seraient donc à la masse (déduit), donc pas de faux boot. Ces liens resteraient en revanche inutilisables : la carte ne sort que 2 liens du processeur de contrôle (notice VPU p. 4).
+- **Vitesse :** elle ne se règle ni par logiciel ni par le quartz. ClockIn reste à 5 MHz ; trois broches ProcSpeedSelect0-2, reliées au + ou à la masse sur la carte, choisissent le multiplicateur : 000 = 20 MHz, 010 = 25 MHz, 011 = 30 MHz (fiche T400 tableau 3.2 ; fiche T805 tableau 4.2). Le T400 n'accepte que 000 (« only the 20 MHz speed select combination is available »). La VPU les a donc sans doute reliées directement à la masse (déduit). D'après la fig. 9.3 (PLCC, numéros à vérifier) : ProcSpeedSelect0 = broche 14, ProcSpeedSelect2 = 17, ProcSpeedSelect1 = 22.
+- **Risques en montant la vitesse :**
+  - La puce doit être prévue pour cette vitesse : chiffre après le tiret (T800-20, -25, -30).
+  - La configuration mémoire (MemConfig) est comptée en cycles du processeur. Réglée pour 20 MHz, elle peut être trop rapide pour la DRAM de 1 Mo à 25 ou 30 MHz (déduit). Le rafraîchissement, lui, est compté en cycles de ClockIn et ne change pas.
+- **Intérêt pour DOOM :** faible. Il reste 1 Mo, 2 liens et toujours pas d'accès à la VRAM. Le flottant du T800 ne sert presque pas, DOOM étant en virgule fixe. Seuls avantages : un seul binaire T8 pour tous les nœuds, et +25/+50 % en vitesse si la carte le permet. **Préalable :** que les liens du processeur de contrôle soient joignables (question ci-dessus).
+
+**Réponses de Duncan (2026-12-19) :**
+- Les T400 de ses VPU et ses T800 sont en **PGA** : échange direct possible.
+- Les 2 liens du T400 sortent de la carte. Ils pourraient être câblés au fond de panier : il reste, lui semble-t-il, **8 liens libres** sur les répartiteurs/intégrateurs.
+- Il ne modifiera pas la carte. Le processeur de contrôle reste donc à 20 MHz, et la DRAM limite de toute façon la vitesse.
+- Les **2 Mo de VRAM sont des cartes d'extension** : 2 sont utilisables, la 3e a des broches cassées (à réparer).
+- De mémoire, le 3e port de la VRAM sert au **TIP-Bus**, câblé en parallèle de la RAM. Il relie deux cartes TIP directement par la RAM, à environ 100 Mbit/s.
+
+**Notice TIP-MFG** (`~/ref/manuels/par-mfg.pdf`, transputer.net, V0.9, allemand ; la notice VPU y renvoie pour les registres) :
+- confirme la VRAM de 2 Mo « auf einer Aufsteckplatine », en `$90000000`-`$901FFFFF`, accessible au transputer et à l'interface TIP-Bus, cette dernière étant prioritaire (p. 4, 21) ;
+- 2 connecteurs TIP-Bus (Metral) **en façade** (p. 2, vue du module) ; une « 50 MHz Bus-Clock » (p. 11) ;
+- registres du TIP-Bus : Go `$1000`, Channel RAM `$20000`, Parameter RAM `$30000`, VRAM Address RAM `$40000` (p. 22 ; adresses différentes sur la VPU, notice VPU p. 6). **Leur fonctionnement n'est pas décrit** dans ces deux notices.
+- La notice GDS-II ne parle pas de TIP-Bus : la GDS-II n'en a pas (déduit de `gds2.txt`).
+
+**Conséquences (déduites) :**
+- **Un maître sur trois n'aura pas de VRAM** tant que la 3e carte n'est pas réparée. Le code ne doit pas la supposer présente : `I_ZoneBase()` doit la tester au démarrage (écrire puis relire un motif) et, sinon, se contenter de la DRAM.
+- **À vérifier d'abord avec `pspy`/`mtest` :** sur une VPU sans carte fille, une lecture en `$90000000` rend-elle n'importe quoi, ou bloque-t-elle le T805 ? Un transputer ne connaît pas d'erreur de bus, mais la logique de la carte pourrait retenir MemWait.
+- **Processeurs de contrôle joignables :** 3 × 2 liens = 6 ≤ 8 liens libres. Une fois câblés sur des canaux libres du NCM, ils deviennent de petits nœuds configurables (20 MHz, 1 Mo, 2 liens). Il faudra savoir sur quels canaux ils arrivent, et comment `ncmcfg` et le NCM les nomment : ce ne sont ni des nœuds de grille ni des spéciaux `1100`-`1400` connus.
+- **TIP-Bus :** il ne relie que des cartes TIP, par un câble en façade, et ni la GDS-II ni les nœuds de grille n'en ont. Pour DOOM, le trafic entre maîtres est minime (les tics) ; ce qui limite, ce sont les pixels vers la GDS-II. Le TIP-Bus n'est donc pas sur le chemin critique. Il faudrait en plus retrouver son protocole : une notice TIP-Bus ou les bibliothèques TIP de Parsytec.
+
+**Suite (2026-12-19) : `pspy /t`.** Pour vérifier la VRAM des VPU (et voir ce que fait une VPU sans carte fille), `pspy` a une option `/t <n> <adresse> <taille>`. Elle teste une plage d'adresses d'un nœud depuis le PC, par les poke et peek du protocole de boot, sans charger de programme. Mode d'emploi : `tools/pspy/README.md`, « Tester une plage d'adresses ». Testée sur le faux MC2 seulement.
+
+### 18.29 Question de Duncan : Helios sur la B008 seule, puis le MC2 en cours de route ? (2026-12-19)
+
+**Question :** démarrer Helios sur la B008 (4 TRAM + SCSI), puis ajouter le MC2 plus tard si besoin. Duncan a vu une commande « connect » et pense qu'elle sert à cela.
+
+**Démarrer sur la B008 seule : oui.** C'est ce que fait déjà l'`initrc` de Duncan (`startns -r /helios/etc/B008scsi.map`, §18.11).
+
+**Les commandes d'Helios 1.31 pour relier des réseaux** (*The Helios Operating System* §2.3.12-13 p. 35-37, §2.5 p. 64, §2.7.11-12 p. 89-94 ; *Helios Application Guide* §5.5 p. 73-76 ; usages relevés dans les binaires de Duncan) :
+- `elink`, `dlink`, `plink`, `clink <lien> <-e|-d|-p>` (« connect link ») :
+  - elles activent, coupent ou mettent en attente un lien entre **deux réseaux Helios qui tournent déjà chacun de leur côté**, chacun avec son serveur réseau et son nom (`/jonNet`, `/maryNet`). Le lien est déclaré `ext` dans les deux cartes ;
+  - on partage alors des fichiers et des serveurs, et l'on peut lancer à la main avec `remote /autreNet/02 ...` si la protection des processeurs est coupée. Mais « the user cannot run an application distributed over processors in more than one network » (p. 36), et le serveur réseau ne place jamais un programme dans l'autre réseau (p. 90).
+- `joinnet <processeur> <lien>` agrandit vraiment un réseau, **mais dans l'autre sens** :
+  - un petit réseau **déjà démarré par son propre processeur d'E/S**, avec son serveur réseau, rejoint un grand réseau qui tourne. Son serveur réseau cède ses processeurs au serveur du grand réseau, puis s'arrête ;
+  - les processeurs ainsi ajoutés ne servent qu'aux sessions ouvertes depuis le petit réseau (p. 37, p. 94).
+- `network` ne fait qu'afficher (`list`, `show`, `showall`, `owners`, `info`, `monitor`).
+
+**Conséquences pour le PC de Duncan** (déduit) :
+- **`joinnet` ne convient pas.** Le MC2 n'a pas de ROM de boot. Pour qu'il ait son propre serveur réseau, il faudrait un 2e serveur d'E/S Helios sur un autre hôte (la B004 sur un 2e PC), car sous DOS un seul serveur d'E/S tourne à la fois. Et ses nœuds ne serviraient qu'aux sessions de ce 2e PC.
+- **`elink`/`clink` non plus**, pour la même raison (2 réseaux démarrés séparément), et parce qu'une application ne peut pas s'étaler sur les deux.
+- **Démarrer à la main depuis la B008** (`remote 00 pa_rboot ...`, comme le §2.7.4 p. 78-79) est possible en principe. Les nœuds ne seraient alors pas dans la carte du serveur réseau : le gestionnaire de task forces ne les utiliserait pas, seul `remote` le pourrait (non essayé).
+
+**Ce qui marche sûrement :** deux cartes, et un redémarrage d'Helios pour changer :
+- `B008scsi.map` au quotidien ;
+- une carte B008 + MC2 (produite par `dsc2rm`, comme `b008mc2.rm`) quand on veut le MC2.
+
+Le redémarrage ne coûte qu'environ une minute ; le disque SCSI n'est pas touché. Relancer `startns` sans redémarrer la racine reste **à essayer** (§18.21).
+
+**À essayer, pour un vrai « en cours de route »** (déduit, rien de documenté) :
+- une seule carte B008 + MC2, lancée MC2 éteint, puis allumage du MC2 et configuration du NCM par la version Helios de `ncmcfg` ;
+- reste à voir si le serveur réseau redémarre de lui-même les nœuds qu'il a trouvés morts (il sait relancer un processeur planté, p. 22 et 40).
+
+Deux risques :
+- le `Configure { ...; pa_c.d }` de la carte échouera, NCM éteint, et peut faire échouer `startns`. Il faudrait l'enlever et configurer le NCM par `ncmcfg` ;
+- tant que le MC2 est éteint, ses nœuds sont « crashed ».
+
+**Avantage du démarrage en deux temps** (B008 d'abord, NCM configuré ensuite) : il évite le piège du §18.11.3. Le reset du slot 0 au démarrage d'Helios sort sur la broche 33 du D37, et s'il atteint le NCM, il déconnecte le réseau de l'utilisateur. Configurer le NCM après le démarrage d'Helios contourne cela.
+
+**Pour DOOM :** la variante « hors Helios » du §18.21 va dans le même sens. Helios reste sur la B008, et le maître démarre lui-même les nœuds du MC2 par ses liens en mode dumb.
+
+### 18.30 Question de Duncan : grappes en tore 3 × 3 plutôt que 2 × 5 ? (2026-12-20)
+
+**Proposition :**
+- 3 grappes en tore 3 × 3 (27 nœuds), dont 5 transputers restent libres ;
+- l'un d'eux relie les 3 grappes, et son dernier lien sert d'entrée utilisateur 3 ou va au bloc des 4 restants ;
+- ce bloc irait au lien libre de la GDS-II (L2).
+
+**Sauts depuis le maître** (calcul par plus courts chemins, maître relié à un nœud de la grappe) :
+
+| Grappe | Nœuds | Sauts max | Moyenne | Répartition (sauts : nœuds) | Lien interne le plus chargé |
+|---|---|---|---|---|---|
+| 2 × 5 actuelle (§18.25) | 10 | 4 | 2,70 | 1:1, 2:3, 3:4, 4:2 | 3,9 bandes |
+| tore 3 × 3 moins une liaison | 9 | 3 | 2,44 | 1:1, 2:3, 3:5 | 3,0 bandes |
+
+Le tore 3 × 3 utilise les 4 liens de chaque nœud. Pour y brancher le maître, il faut donc couper une liaison, comme pour le 2 × 5.
+
+**Lecture (déduit) :**
+- **Moins de sauts, mais pas plus de débit.** Toutes les bandes d'une grappe passent par l'unique lien grappe → maître, puis par le lien maître → GDS. C'est environ 43 Ko par image et par grappe, soit à 35 images/s environ 1,5 Mo/s, 83 % d'un lien à 1,8 Mo/s. Ce goulot est le même avec 9 ou 10 nœuds. Les sauts en plus n'ajoutent que de la latence. Les liens internes portent au plus 4 bandes, loin du lien vers le maître.
+- **27 nœuds au lieu de 30 :** 10 % de calcul de rendu en moins. Ce n'est pas le facteur limitant : au-delà de 8 à 12 nœuds, c'est la partie répliquée (parcours du BSP, logique de jeu) qui domine (§4.1, et les mesures sur PC du 2026-12-10).
+- **Le gain réel de la proposition : une 4e entrée dans la GDS-II.** Un bloc qui rend directement vers GDS L2 fait passer l'image par 4 liens au lieu de 3. On passerait d'environ 83 % à environ 62 % de charge par lien à 35 images/s. C'est indépendant de la forme des grappes. En contrepartie :
+  - le programme de la GDS-II doit lire 4 entrées ;
+  - le bloc reçoit les tics par le pont ;
+  - un bloc de 4 nœuds T800-25 calcule moins vite qu'une grappe : il faut lui donner une part d'image plus petite.
+
+**Contraintes de parité (NCM, §18.5) :**
+- un pont n'a que 2 liens pairs. Relié aux 3 grappes, il y en a une qui doit lui offrir un lien impair, donc perdre aussi une liaison de colonne ;
+- son dernier lien est alors impair, et ne peut **pas** servir d'entrée utilisateur, puisque les entrées arrivent sur L0 ou L2. L'entrée 3 doit aller sur le bloc de 4, qui garde des liens pairs libres ;
+- GDS L2 est pair : il se relie au L0 ou L2 d'un nœud du bloc.
+
+**Non fait :** le `.dsc` de cette variante. Il est faisable avec un générateur comme `gen_doom3x10.py`, et ses vérifications de parité.
+
+### 18.31 Questions de Duncan : câblage d'une grappe de DOOM3X10, et un T805-30 sur une MTM-2 (2026-12-20)
+
+**1. Dans une grappe, T9 L2 → T0 L0 au lieu de T5 L0, et le pont (T30) sur T5 L0.**
+
+Les liaisons paires deviennent une seule chaîne 5-6-7-8-9-0-1-2-3-4 au lieu de « chaîne 0-4 + anneau 5-9 ». Parité respectée (pair-pair).
+
+Calcul, maître sur T4 L2 comme aujourd'hui :
+
+| Câblage | Sauts max | Moyenne | Lien interne le plus chargé | Pont → maître |
+|---|---|---|---|---|
+| actuel (9-5, pont sur 0) | 4 | 2,70 | 3,9 bandes | 4 sauts |
+| Duncan (9-0, pont sur 5) | 4 | 2,70 | 3,25 bandes | 3 sauts |
+
+Lecture :
+- les distances au maître ne changent pas ;
+- la charge se répartit un peu mieux (−17 % sur le lien interne le plus chargé) ;
+- le pont est un saut plus près du maître.
+
+C'est un petit mieux, sans inconvénient trouvé. Le débit reste limité par le lien grappe → maître (§18.30).
+
+**2. Échanger le T805-30 de la carte de configuration avec le T800-25 d'un nœud de la grille.**
+- **Faisable sans modifier la carte** [vérifié, notice MTM-2 v1.4 §2.2.3, PDF p. 15-16]. Chaque section de la MTM-2 a un bloc de cavaliers (J11, J21) :
+  - colonnes 4-6 = horloge : 25 MHz = 4B 5A 6B, **30 MHz = 4A 5A 6B** ;
+  - colonnes 7-8 = temps d'accès de la DRAM. À 30 MHz : 70 ns = 7B, 80 ns = 8A, 100 ns = 8B. Le réglage dépend des boîtiers de DRAM de la section (marquage -7, -8 ou -10) ;
+  - le scan porte des annotations à la main : coche sur « 30 MHz / 70 ns = 7B », et « kompatibel mit älteren Boards? » à côté du 30 MHz.
+- **Gain pour DOOM (déduit) : quasi nul.** Les bandes sont réparties à parts égales, et l'image attend le nœud le plus lent. Un nœud 20 % plus rapide parmi 30 ne change rien, sauf à lui donner une bande plus large. La RAM reste de 2 Mo.
+- **Risques côté carte de configuration** (pas de notice de cette carte ici, à confirmer) :
+  - le T800-25 qui la rejoint doit y être réglé à 25 MHz au plus, si elle a un réglage d'horloge ;
+  - le programme du NCM doit tourner sur un T800 et pas seulement sur un T805 (déduit : probable, les T805 n'ajoutent que des instructions de mise au point). À vérifier tout de suite après l'échange, avec `ncmcfg -c` ou MTOOL.
+
+**Suite (2026-12-20) : le câblage de Duncan est adopté.**
+- `doom3x10.dsc` et `gen_doom3x10.py` sont refaits :
+  - dans chaque grappe, `9 L2 – 0 L0` remplace `9 L2 – 5 L0` ;
+  - les ponts passent par les nœuds 5, 15 et 25 (`5 L0 – 30 L0`, `15 L0 – 30 L2`, `25 L0 – 31 L0`) ;
+  - toujours 71 liaisons, parité respectée ; `ncmcfg -x -c` en simulation : conforme.
+- Le schéma `tools/topologie/doom3x10_topo.py` suit.
+- Les tests `/pa` de `pspy` gardent l'ancien fichier, figé dans `tools/pspy/tests/data/doom3x10-20261216.dsc`, car leurs scénarios dépendent de la numérotation qu'il donne. Un test `/pa /d` vérifie aussi le nouveau.
+
+**Information de Duncan (2026-12-20) : les cartes spéciales peuvent se passer des NCU.** Les liens des maîtres (1100-1300) et de la GDS-II arrivent sur des HE10, par câble plat. On peut donc les câbler en direct entre ces cartes, sans passer par les C004 des NCU, et la parité ne compte plus pour ces liaisons.
+
+Conséquences (déduit) :
+- **`doom3x10.dsc` reste valable tel quel.** Ses 5 liaisons entre maîtres et vers la GDS-II respectent déjà la parité.
+  - Câblées en direct, elles sont simplement en dehors du NCM : il commute leurs canaux vers des HE10 débranchés, sans effet.
+  - `pspy /d` et `dsc2rm` voient le même réseau.
+  - Il ne faut alors rien d'autre de branché sur ces canaux.
+- **À vérifier avant un câble direct :** un UniLink porte pour chaque lien LinkIn/LinkOut **et** ResetIn/ResetOut (§18.11.3, `docs/convertisseur-unilink.md`).
+  - Entre deux cartes, il faut croiser chaque sortie vers l'entrée d'en face, comme un câble null-modem. Une nappe droite relierait sortie à sortie.
+  - Le reset doit suivre : 1200 est remis à zéro par 1100 sur son lien 1 (registre `0xC0`), et 1300 par 1200.
+- La liberté de parité ne sert à rien dans DOOM3X10 aujourd'hui. Elle servirait à relier deux cartes spéciales par des liens de parités différentes (par exemple un maître L1 vers GDS L2).
+
+### 18.32 Remarque de Duncan : un pont entre le NCU pair et le NCU impair (2026-12-20)
+
+**Remarque :** des prises StEx paires et impaires sont libres. On pourrait donc relier le NCU pair au NCU impair, comme Parsytec le fait entre deux MC2/32 pour faire un MC2/64.
+
+**Ce que dit le manuel NCM** [vérifié] :
+- §1.3.2, p. 20 : sur un /32-2, chaque transputer a ses liens 0/2 sur le NCU pair et 1/3 sur l'impair. Le manuel note que seule une **interconnexion des NCU** lèverait les limites du découpage, au prix de canaux libres.
+- Fig. 1.5, p. 21 : les canaux restants servent aux processeurs spéciaux, aux entrées utilisateur **et aux connexions entre NCU**.
+- Fig. 1.7, p. 24 (MC2/64-4 NCU, deux /32-2 reliés, 80 canaux) :
+  - 12 UniLinks entre les deux NCU pairs, 12 entre les deux impairs ;
+  - **8 UniLinks pair (A) ↔ impair (B) et 8 impair (A) ↔ pair (B).**
+  - Le croisement des niveaux existe donc bien dans la gamme Parsytec. Dans un /32-2 seul, il n'y en a pas.
+
+**Pour le MC2/32 de Duncan (déduit, à confirmer)** :
+- **Canaux libres (§18.5) :** NCU pair 88-95 (StExE4) ; NCU impair 64-71 (StExO1, qui a un répartiteur) et 88-95 (StExO4).
+- **Un pont = un canal pair relié par câble à un canal impair.** Une liaison L0/L2 ↔ L1/L3 passe alors :
+  - par le NCU pair (canal du nœud → canal du pont) ;
+  - par le câble ;
+  - puis par le NCU impair (canal du pont → canal du nœud).
+  - Chaque liaison de parités croisées prend un pont. Elle traverse 2 commutateurs au lieu d'un, ce que le MC2/64 fait déjà.
+- **Deux façons :**
+  1. StExE4 ↔ StExO4 : 8 ponts. Il faut un câble StEx 64 broches (ceux du MC2/64, ou fait maison), qui croise chaque sortie vers l'entrée d'en face (liens et resets).
+  2. Sans nouveau répartiteur : nappes HE10 croisées entre des entrées utilisateur libres de StExE1 (canaux 66-71 du NCU pair, 6 au plus) et StExO1 (canaux 64-71 du NCU impair).
+     - **Risque :** le NCM surveille le reset des entrées utilisateur du NCU pair (sonnerie, §18.11.3). Un reset qui arriverait par le pont serait pris pour une demande d'utilisateur, ce qui déconnecte le réseau.
+     - Il faudrait couper les fils de reset dans ces nappes. Le nœud au bout d'un pont devrait alors être remis à zéro par un autre voisin.
+- **Le NCM ne connaît pas ces ponts.** Ce qui le décrit est dans sa propre configuration, celle d'un /32-2 : il ne s'en servirait pas pour ses propres demandes (`hconfig`, MultiTool).
+  - `ncmcfg` envoie lui-même les paires de canaux, NCU par NCU (commande 11, §18.1), donc il pourrait les utiliser.
+  - À vérifier : que le NCM accepte des paires sur les canaux 88-95 (et 64-71 du NCU impair) en mode non interactif.
+- **Il faudrait étendre `ncmcfg`** :
+  - une option pour décrire les ponts (canal pair ↔ canal impair) ;
+  - le plan qui y fait passer les liaisons de parités croisées ;
+  - `-c` qui les vérifie ;
+  - et la renumérotation qui les utilise au lieu d'échouer (limite du §18.25).
+- **Pour DOOM3X10 : pas nécessaire.** Toutes les liaisons respectent déjà la parité, et les cartes spéciales peuvent être câblées en direct (§18.31). Un pont servirait à :
+  - une variante qui en a besoin (tore 3 × 3 du §18.30 avec une entrée utilisateur sur le pont) ;
+  - ou à envoyer tel quel un `.dsc` écrit sans souci de parité.
+
+### 18.33 Option des ponts dans `ncmcfg` (`-p`) et essai prévu StExE4 ↔ StExO4 (2026-12-20)
+
+**Information de Duncan :** il a des connecteurs et de la nappe 64 conducteurs torsadée. Il essaiera plus tard un câble **croisé** entre StExE4 et StExO4.
+
+**Ce qui est fait** (`tools/ncmcfg`, README « Ponts entre les NCU ») :
+- `-p` décrit les ponts : `-p 88-95` pour un câble où le canal 88 du NCU pair arrive sur le canal 88 de l'impair ; `-p 88-95:95-88` si l'ordre est retourné ; ou une liste `e:o`. 16 ponts au plus.
+- Avec `-x`, chaque liaison pair - impair et chaque lien d'hôte impair prend le pont suivant. Il en sort deux paires : NCU pair `canal pair <> e`, NCU impair `o <> canal impair`.
+- Sans `-x`, les ponts ne servent qu'à une liaison d'hôte restée impaire. Cela lève la limite de renumérotation du §18.25.
+- `-c` compare aussi les paires des ponts. `-r -p` recolle les deux moitiés en une ligne `LINK`.
+- Refus : canaux des processeurs 0-31, canal d'une entrée utilisateur ou d'un spécial du fichier. Avertissement pour les canaux 64-71 du NCU pair (sonnerie, §18.4, §18.11.3).
+- `dsc2rm` avertit qu'une liaison pair - impair ne peut pas être commutée par `pa_c.d` : le NCM ne connaît pas les ponts (déduit).
+- `pspy /d` accepte les liaisons pair - impair (il ne voit que les liens physiques).
+- `exemples/pont8.dsc` : une chaîne hôte – 0 – … – 8 dont les 8 liaisons L2 → L1 prennent les 8 ponts, dans l'ordre 88 à 95.
+- Vérifié en simulation seulement : `make check-ncmcfg`, `make check-pspy` (`t_d_pont8` : 9/9 liaisons conformes).
+
+**Essai proposé à Duncan** (README de `ncmcfg`) :
+1. `ncmcfg -n -x -p 88-95 PONT8.DSC`, puis l'envoi, puis `-c` : 17 paires, conforme. Un refus de la commande 11 (code 2) voudrait dire que le NCM n'accepte pas les canaux 88-95.
+2. `pspy /r /pa /d PONT8.DSC /e` : si le câble est droit, 9/9 liaisons conformes. Si le nœud 0 trouve le nœud 8 sur son lien 2, l'ordre est retourné : renvoyer avec `-p 88-95:95-88` et refaire `/d`. Si rien ne répond au-delà du nœud 0, le câble ne croise pas, ou les resets ne passent pas.
+
+**À confirmer :**
+- le brochage des prises StEx (64 broches, 8 UniLinks), qui n'est pas dans nos documents. Le relever au testeur sur un répartiteur existant (StEx → 8 HE10) ;
+- que le câble croise bien chaque sortie (lien et reset) vers l'entrée d'en face. Deux sorties face à face ne passent rien et risquent d'en souffrir (déduit) : vérifier le câble à l'ohmmètre avant de le brancher ;
+- que le NCM accepte les paires sur les canaux 88-95 en mode non interactif ;
+- qu'un reset passe le pont : le nœud au bout d'une liaison pontée est remis à zéro par son voisin, à travers deux commutateurs C004 et le câble.

@@ -1,27 +1,29 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// DESCRIPTION:
-//	WAD I/O functions.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* DESCRIPTION: */
+/*	WAD I/O functions. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 #ifndef __W_WAD__
 #define __W_WAD__
+
+#include <stdio.h>
 
 
 #ifdef __GNUG__
@@ -29,12 +31,12 @@
 #endif
 
 
-//
-// TYPES
-//
+/* */
+/* TYPES */
+/* */
 typedef struct
 {
-    // Should be "IWAD" or "PWAD".
+    /* Should be "IWAD" or "PWAD". */
     char		identification[4];		
     int			numlumps;
     int			infotableofs;
@@ -50,13 +52,13 @@ typedef struct
     
 } filelump_t;
 
-//
-// WADFILE I/O related stuff.
-//
+/* */
+/* WADFILE I/O related stuff. */
+/* */
 typedef struct
 {
     char	name[8];
-    int		handle;
+    FILE*	handle;	/* NULL: reloadable file, reopen on read */
     int		position;
     int		size;
 } lumpinfo_t;
@@ -75,6 +77,9 @@ int	W_GetNumForName (char* name);
 int	W_LumpLength (int lump);
 void    W_ReadLump (int lump, void *dest);
 
+/* zero padding after cached lumps and composite textures, see W_CacheLumpNum */
+#define W_CACHEPAD	128
+
 void*	W_CacheLumpNum (int lump, int tag);
 void*	W_CacheLumpName (char* name, int tag);
 
@@ -82,8 +87,8 @@ void*	W_CacheLumpName (char* name, int tag);
 
 
 #endif
-//-----------------------------------------------------------------------------
-//
-// $Log:$
-//
-//-----------------------------------------------------------------------------
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Log:$ */
+/* */
+/*----------------------------------------------------------------------------- */

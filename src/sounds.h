@@ -1,84 +1,84 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// DESCRIPTION:
-//	Created by the sound utility written by Dave Taylor.
-//	Kept as a sample, DOOM2  sounds. Frozen.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* DESCRIPTION: */
+/*	Created by the sound utility written by Dave Taylor. */
+/*	Kept as a sample, DOOM2  sounds. Frozen. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 #ifndef __SOUNDS__
 #define __SOUNDS__
 
 
-//
-// SoundFX struct.
-//
+/* */
+/* SoundFX struct. */
+/* */
 typedef struct sfxinfo_struct	sfxinfo_t;
 
 struct sfxinfo_struct
 {
-    // up to 6-character name
+    /* up to 6-character name */
     char*	name;
 
-    // Sfx singularity (only one at a time)
+    /* Sfx singularity (only one at a time) */
     int		singularity;
 
-    // Sfx priority
+    /* Sfx priority */
     int		priority;
 
-    // referenced sound if a link
+    /* referenced sound if a link */
     sfxinfo_t*	link;
 
-    // pitch if a link
+    /* pitch if a link */
     int		pitch;
 
-    // volume if a link
+    /* volume if a link */
     int		volume;
 
-    // sound data
+    /* sound data */
     void*	data;
 
-    // this is checked every second to see if sound
-    // can be thrown out (if 0, then decrement, if -1,
-    // then throw out, if > 0, then it is in use)
+    /* this is checked every second to see if sound */
+    /* can be thrown out (if 0, then decrement, if -1, */
+    /* then throw out, if > 0, then it is in use) */
     int		usefulness;
 
-    // lump number of sfx
+    /* lump number of sfx */
     int		lumpnum;		
 };
 
 
 
 
-//
-// MusicInfo struct.
-//
+/* */
+/* MusicInfo struct. */
+/* */
 typedef struct
 {
-    // up to 6-character name
+    /* up to 6-character name */
     char*	name;
 
-    // lump number of music
+    /* lump number of music */
     int		lumpnum;
     
-    // music data
+    /* music data */
     void*	data;
 
-    // music handle once registered
+    /* music handle once registered */
     int handle;
     
 } musicinfo_t;
@@ -86,15 +86,15 @@ typedef struct
 
 
 
-// the complete set of sound effects
+/* the complete set of sound effects */
 extern sfxinfo_t	S_sfx[];
 
-// the complete set of music
+/* the complete set of music */
 extern musicinfo_t	S_music[];
 
-//
-// Identifiers for all music in game.
-//
+/* */
+/* Identifiers for all music in game. */
+/* */
 
 typedef enum
 {
@@ -170,9 +170,9 @@ typedef enum
 } musicenum_t;
 
 
-//
-// Identifiers for all sfx in game.
-//
+/* */
+/* Identifiers for all sfx in game. */
+/* */
 
 typedef enum
 {
@@ -289,9 +289,9 @@ typedef enum
 } sfxenum_t;
 
 #endif
-//-----------------------------------------------------------------------------
-//
-// $Log:$
-//
-//-----------------------------------------------------------------------------
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Log:$ */
+/* */
+/*----------------------------------------------------------------------------- */
 

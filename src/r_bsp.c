@@ -1,25 +1,25 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// DESCRIPTION:
-//	BSP traversal, handling of LineSegs for rendering.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/*	BSP traversal, handling of LineSegs for rendering. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 static const char
@@ -36,11 +36,11 @@ rcsid[] = "$Id: r_bsp.c,v 1.4 1997/02/03 22:45:12 b1 Exp $";
 #include "r_plane.h"
 #include "r_things.h"
 
-// State.
+/* State. */
 #include "doomstat.h"
 #include "r_state.h"
 
-//#include "r_local.h"
+/*#include "r_local.h" */
 
 
 
@@ -62,9 +62,9 @@ R_StoreWallRange
 
 
 
-//
-// R_ClearDrawSegs
-//
+/* */
+/* R_ClearDrawSegs */
+/* */
 void R_ClearDrawSegs (void)
 {
     ds_p = drawsegs;
@@ -72,11 +72,11 @@ void R_ClearDrawSegs (void)
 
 
 
-//
-// ClipWallSegment
-// Clips the given range of columns
-// and includes it in the new clip list.
-//
+/* */
+/* ClipWallSegment */
+/* Clips the given range of columns */
+/* and includes it in the new clip list. */
+/* */
 typedef	struct
 {
     int	first;
@@ -87,19 +87,19 @@ typedef	struct
 
 #define MAXSEGS		32
 
-// newend is one past the last valid seg
+/* newend is one past the last valid seg */
 cliprange_t*	newend;
 cliprange_t	solidsegs[MAXSEGS];
 
 
 
 
-//
-// R_ClipSolidWallSegment
-// Does handle solid walls,
-//  e.g. single sided LineDefs (middle texture)
-//  that entirely block the view.
-// 
+/* */
+/* R_ClipSolidWallSegment */
+/* Does handle solid walls, */
+/*  e.g. single sided LineDefs (middle texture) */
+/*  that entirely block the view. */
+/* */
 void
 R_ClipSolidWallSegment
 ( int			first,
@@ -108,8 +108,8 @@ R_ClipSolidWallSegment
     cliprange_t*	next;
     cliprange_t*	start;
 
-    // Find the first range that touches the range
-    //  (adjacent pixels are touching).
+    /* Find the first range that touches the range */
+    /*  (adjacent pixels are touching). */
     start = solidsegs;
     while (start->last < first-1)
 	start++;
@@ -118,8 +118,8 @@ R_ClipSolidWallSegment
     {
 	if (last < start->first-1)
 	{
-	    // Post is entirely visible (above start),
-	    //  so insert a new clippost.
+	    /* Post is entirely visible (above start), */
+	    /*  so insert a new clippost. */
 	    R_StoreWallRange (first, last);
 	    next = newend;
 	    newend++;
@@ -134,50 +134,50 @@ R_ClipSolidWallSegment
 	    return;
 	}
 		
-	// There is a fragment above *start.
+	/* There is a fragment above *start. */
 	R_StoreWallRange (first, start->first - 1);
-	// Now adjust the clip size.
+	/* Now adjust the clip size. */
 	start->first = first;	
     }
 
-    // Bottom contained in start?
+    /* Bottom contained in start? */
     if (last <= start->last)
 	return;			
 		
     next = start;
     while (last >= (next+1)->first-1)
     {
-	// There is a fragment between two posts.
+	/* There is a fragment between two posts. */
 	R_StoreWallRange (next->last + 1, (next+1)->first - 1);
 	next++;
 	
 	if (last <= next->last)
 	{
-	    // Bottom is contained in next.
-	    // Adjust the clip size.
+	    /* Bottom is contained in next. */
+	    /* Adjust the clip size. */
 	    start->last = next->last;	
 	    goto crunch;
 	}
     }
 	
-    // There is a fragment after *next.
+    /* There is a fragment after *next. */
     R_StoreWallRange (next->last + 1, last);
-    // Adjust the clip size.
+    /* Adjust the clip size. */
     start->last = last;
 	
-    // Remove start+1 to next from the clip list,
-    // because start now covers their area.
+    /* Remove start+1 to next from the clip list, */
+    /* because start now covers their area. */
   crunch:
     if (next == start)
     {
-	// Post just extended past the bottom of one post.
+	/* Post just extended past the bottom of one post. */
 	return;
     }
     
 
     while (next++ != newend)
     {
-	// Remove a post.
+	/* Remove a post. */
 	*++start = *next;
     }
 
@@ -186,13 +186,13 @@ R_ClipSolidWallSegment
 
 
 
-//
-// R_ClipPassWallSegment
-// Clips the given range of columns,
-//  but does not includes it in the clip list.
-// Does handle windows,
-//  e.g. LineDefs with upper and lower texture.
-//
+/* */
+/* R_ClipPassWallSegment */
+/* Clips the given range of columns, */
+/*  but does not includes it in the clip list. */
+/* Does handle windows, */
+/*  e.g. LineDefs with upper and lower texture. */
+/* */
 void
 R_ClipPassWallSegment
 ( int	first,
@@ -200,8 +200,8 @@ R_ClipPassWallSegment
 {
     cliprange_t*	start;
 
-    // Find the first range that touches the range
-    //  (adjacent pixels are touching).
+    /* Find the first range that touches the range */
+    /*  (adjacent pixels are touching). */
     start = solidsegs;
     while (start->last < first-1)
 	start++;
@@ -210,22 +210,22 @@ R_ClipPassWallSegment
     {
 	if (last < start->first-1)
 	{
-	    // Post is entirely visible (above start).
+	    /* Post is entirely visible (above start). */
 	    R_StoreWallRange (first, last);
 	    return;
 	}
 		
-	// There is a fragment above *start.
+	/* There is a fragment above *start. */
 	R_StoreWallRange (first, start->first - 1);
     }
 
-    // Bottom contained in start?
+    /* Bottom contained in start? */
     if (last <= start->last)
 	return;			
 		
     while (last >= (start+1)->first-1)
     {
-	// There is a fragment between two posts.
+	/* There is a fragment between two posts. */
 	R_StoreWallRange (start->last + 1, (start+1)->first - 1);
 	start++;
 	
@@ -233,15 +233,15 @@ R_ClipPassWallSegment
 	    return;
     }
 	
-    // There is a fragment after *next.
+    /* There is a fragment after *next. */
     R_StoreWallRange (start->last + 1, last);
 }
 
 
 
-//
-// R_ClearClipSegs
-//
+/* */
+/* R_ClearClipSegs */
+/* */
 void R_ClearClipSegs (void)
 {
     solidsegs[0].first = -0x7fffffff;
@@ -251,11 +251,11 @@ void R_ClearClipSegs (void)
     newend = solidsegs+2;
 }
 
-//
-// R_AddLine
-// Clips the given segment
-// and adds any visible pieces to the line list.
-//
+/* */
+/* R_AddLine */
+/* Clips the given segment */
+/* and adds any visible pieces to the line list. */
+/* */
 void R_AddLine (seg_t*	line)
 {
     int			x1;
@@ -267,19 +267,19 @@ void R_AddLine (seg_t*	line)
     
     curline = line;
 
-    // OPTIMIZE: quickly reject orthogonal back sides.
+    /* OPTIMIZE: quickly reject orthogonal back sides. */
     angle1 = R_PointToAngle (line->v1->x, line->v1->y);
     angle2 = R_PointToAngle (line->v2->x, line->v2->y);
     
-    // Clip to view edges.
-    // OPTIMIZE: make constant out of 2*clipangle (FIELDOFVIEW).
+    /* Clip to view edges. */
+    /* OPTIMIZE: make constant out of 2*clipangle (FIELDOFVIEW). */
     span = angle1 - angle2;
     
-    // Back side? I.e. backface culling?
+    /* Back side? I.e. backface culling? */
     if (span >= ANG180)
 	return;		
 
-    // Global angle needed by segcalc.
+    /* Global angle needed by segcalc. */
     rw_angle1 = angle1;
     angle1 -= viewangle;
     angle2 -= viewangle;
@@ -289,7 +289,7 @@ void R_AddLine (seg_t*	line)
     {
 	tspan -= 2*clipangle;
 
-	// Totally off the left edge?
+	/* Totally off the left edge? */
 	if (tspan >= span)
 	    return;
 	
@@ -300,44 +300,44 @@ void R_AddLine (seg_t*	line)
     {
 	tspan -= 2*clipangle;
 
-	// Totally off the left edge?
+	/* Totally off the left edge? */
 	if (tspan >= span)
 	    return;	
 	angle2 = -clipangle;
     }
     
-    // The seg is in the view range,
-    // but not necessarily visible.
+    /* The seg is in the view range, */
+    /* but not necessarily visible. */
     angle1 = (angle1+ANG90)>>ANGLETOFINESHIFT;
     angle2 = (angle2+ANG90)>>ANGLETOFINESHIFT;
     x1 = viewangletox[angle1];
     x2 = viewangletox[angle2];
 
-    // Does not cross a pixel?
+    /* Does not cross a pixel? */
     if (x1 == x2)
 	return;				
 	
     backsector = line->backsector;
 
-    // Single sided line?
+    /* Single sided line? */
     if (!backsector)
 	goto clipsolid;		
 
-    // Closed door.
+    /* Closed door. */
     if (backsector->ceilingheight <= frontsector->floorheight
 	|| backsector->floorheight >= frontsector->ceilingheight)
 	goto clipsolid;		
 
-    // Window.
+    /* Window. */
     if (backsector->ceilingheight != frontsector->ceilingheight
 	|| backsector->floorheight != frontsector->floorheight)
 	goto clippass;	
 		
-    // Reject empty lines used for triggers
-    //  and special events.
-    // Identical floor and ceiling on both sides,
-    // identical light levels on both sides,
-    // and no middle texture.
+    /* Reject empty lines used for triggers */
+    /*  and special events. */
+    /* Identical floor and ceiling on both sides, */
+    /* identical light levels on both sides, */
+    /* and no middle texture. */
     if (backsector->ceilingpic == frontsector->ceilingpic
 	&& backsector->floorpic == frontsector->floorpic
 	&& backsector->lightlevel == frontsector->lightlevel
@@ -356,12 +356,12 @@ void R_AddLine (seg_t*	line)
 }
 
 
-//
-// R_CheckBBox
-// Checks BSP node/subtree bounding box.
-// Returns true
-//  if some part of the bbox might be visible.
-//
+/* */
+/* R_CheckBBox */
+/* Checks BSP node/subtree bounding box. */
+/* Returns true */
+/*  if some part of the bbox might be visible. */
+/* */
 int	checkcoord[12][4] =
 {
     {3,0,2,1},
@@ -399,8 +399,8 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     int			sx1;
     int			sx2;
     
-    // Find the corners of the box
-    // that define the edges from current viewpoint.
+    /* Find the corners of the box */
+    /* that define the edges from current viewpoint. */
     if (viewx <= bspcoord[BOXLEFT])
 	boxx = 0;
     else if (viewx < bspcoord[BOXRIGHT])
@@ -424,13 +424,13 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     x2 = bspcoord[checkcoord[boxpos][2]];
     y2 = bspcoord[checkcoord[boxpos][3]];
     
-    // check clip list for an open space
+    /* check clip list for an open space */
     angle1 = R_PointToAngle (x1, y1) - viewangle;
     angle2 = R_PointToAngle (x2, y2) - viewangle;
 	
     span = angle1 - angle2;
 
-    // Sitting on a line?
+    /* Sitting on a line? */
     if (span >= ANG180)
 	return true;
     
@@ -440,7 +440,7 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     {
 	tspan -= 2*clipangle;
 
-	// Totally off the left edge?
+	/* Totally off the left edge? */
 	if (tspan >= span)
 	    return false;	
 
@@ -451,7 +451,7 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     {
 	tspan -= 2*clipangle;
 
-	// Totally off the left edge?
+	/* Totally off the left edge? */
 	if (tspan >= span)
 	    return false;
 	
@@ -459,15 +459,15 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     }
 
 
-    // Find the first clippost
-    //  that touches the source post
-    //  (adjacent pixels are touching).
+    /* Find the first clippost */
+    /*  that touches the source post */
+    /*  (adjacent pixels are touching). */
     angle1 = (angle1+ANG90)>>ANGLETOFINESHIFT;
     angle2 = (angle2+ANG90)>>ANGLETOFINESHIFT;
     sx1 = viewangletox[angle1];
     sx2 = viewangletox[angle2];
 
-    // Does not cross a pixel.
+    /* Does not cross a pixel. */
     if (sx1 == sx2)
 	return false;			
     sx2--;
@@ -479,7 +479,7 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
     if (sx1 >= start->first
 	&& sx2 <= start->last)
     {
-	// The clippost contains the new span.
+	/* The clippost contains the new span. */
 	return false;
     }
 
@@ -488,12 +488,12 @@ boolean R_CheckBBox (fixed_t*	bspcoord)
 
 
 
-//
-// R_Subsector
-// Determine floor/ceiling planes.
-// Add sprites of things in sector.
-// Draw one or more line segments.
-//
+/* */
+/* R_Subsector */
+/* Determine floor/ceiling planes. */
+/* Add sprites of things in sector. */
+/* Draw one or more line segments. */
+/* */
 void R_Subsector (int num)
 {
     int			count;
@@ -544,17 +544,17 @@ void R_Subsector (int num)
 
 
 
-//
-// RenderBSPNode
-// Renders all subsectors below a given node,
-//  traversing subtree recursively.
-// Just call with BSP root.
+/* */
+/* RenderBSPNode */
+/* Renders all subsectors below a given node, */
+/*  traversing subtree recursively. */
+/* Just call with BSP root. */
 void R_RenderBSPNode (int bspnum)
 {
     node_t*	bsp;
     int		side;
 
-    // Found a subsector?
+    /* Found a subsector? */
     if (bspnum & NF_SUBSECTOR)
     {
 	if (bspnum == -1)			
@@ -566,13 +566,13 @@ void R_RenderBSPNode (int bspnum)
 		
     bsp = &nodes[bspnum];
     
-    // Decide which side the view point is on.
+    /* Decide which side the view point is on. */
     side = R_PointOnSide (viewx, viewy, bsp);
 
-    // Recursively divide front space.
+    /* Recursively divide front space. */
     R_RenderBSPNode (bsp->children[side]); 
 
-    // Possibly divide back space.
+    /* Possibly divide back space. */
     if (R_CheckBBox (bsp->bbox[side^1]))	
 	R_RenderBSPNode (bsp->children[side^1]);
 }

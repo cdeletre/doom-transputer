@@ -1,0 +1,6 @@
+build/
+build32/
+wad/
+out/
+build_*/
+.claude/settings.local.json

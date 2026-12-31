@@ -1,84 +1,93 @@
-// Emacs style mode select   -*- C++ -*- 
-//-----------------------------------------------------------------------------
-//
-// $Id:$
-//
-// Copyright (C) 1993-1996 by id Software, Inc.
-//
-// This source is available for distribution and/or modification
-// only under the terms of the DOOM Source Code License as
-// published by id Software. All rights reserved.
-//
-// The source is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License
-// for more details.
-//
-// $Log:$
-//
-// DESCRIPTION:
-//	Handles WAD file header, directory, lump I/O.
-//
-//-----------------------------------------------------------------------------
+/* Emacs style mode select   -*- C++ -*- */
+/*----------------------------------------------------------------------------- */
+/* */
+/* $Id:$ */
+/* */
+/* Copyright (C) 1993-1996 by id Software, Inc. */
+/* */
+/* This source is available for distribution and/or modification */
+/* only under the terms of the DOOM Source Code License as */
+/* published by id Software. All rights reserved. */
+/* */
+/* The source is distributed in the hope that it will be useful, */
+/* but WITHOUT ANY WARRANTY; without even the implied warranty of */
+/* FITNESS FOR A PARTICULAR PURPOSE. See the DOOM Source Code License */
+/* for more details. */
+/* */
+/* $Log:$ */
+/* */
+/* DESCRIPTION: */
+/*	Handles WAD file header, directory, lump I/O. */
+/* */
+/*----------------------------------------------------------------------------- */
 
 
 static const char
 rcsid[] = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $";
 
 
-#ifdef NORMALUNIX
+/* C89: only ISO C library calls (stdio), so the same code runs under
+   Helios (host file server or SCSI file server) and on the PC. */
 #include <ctype.h>
-#include <sys/types.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <malloc.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <alloca.h>
-#define O_BINARY		0
-#endif
 
 #include "doomtype.h"
 #include "m_swap.h"
 #include "i_system.h"
 #include "z_zone.h"
+#include "m_str.h"
 
 #ifdef __GNUG__
 #pragma implementation "w_wad.h"
 #endif
 #include "w_wad.h"
+#include "r_defs.h"
+#include <stddef.h>
+
+/* Compile-time layout checks for the structs that are still overlaid on
+   WAD data (C89: a negative array size is a compile error). They fail if
+   the compiler pads them differently from the file format; the map
+   records are read byte by byte instead (see p_setup.c). */
+#define WAD_LAYOUT_CHECK(name, cond)	typedef char name[(cond) ? 1 : -1]
+WAD_LAYOUT_CHECK (check_wadinfo_size, sizeof(wadinfo_t) == 12);
+WAD_LAYOUT_CHECK (check_filelump_size, sizeof(filelump_t) == 16);
+WAD_LAYOUT_CHECK (check_patch_columnofs, offsetof(patch_t, columnofs) == 8);
+WAD_LAYOUT_CHECK (check_post_size, sizeof(post_t) == 2);
 
 
 
 
 
 
-//
-// GLOBALS
-//
+/* */
+/* GLOBALS */
+/* */
 
-// Location of each lump on disk.
+/* Location of each lump on disk. */
 lumpinfo_t*		lumpinfo;		
 int			numlumps;
 
 void**			lumpcache;
 
 
-#define strcmpi	strcasecmp
 
 void strupr (char* s)
 {
     while (*s) { *s = toupper(*s); s++; }
 }
 
-int filelength (int handle) 
-{ 
-    struct stat	fileinfo;
-    
-    if (fstat (handle,&fileinfo) == -1)
-	I_Error ("Error fstating");
+static int filelength (FILE* handle)
+{
+    long	cur, len;
 
-    return fileinfo.st_size;
+    cur = ftell (handle);
+    if (fseek (handle, 0L, SEEK_END) != 0)
+	I_Error ("Error seeking");
+    len = ftell (handle);
+    fseek (handle, cur, SEEK_SET);
+    return (int) len;
 }
 
 
@@ -92,7 +101,7 @@ ExtractFileBase
 
     src = path + strlen(path) - 1;
     
-    // back up until a \ or the start
+    /* back up until a \ or the start */
     while (src != path
 	   && *(src-1) != '\\'
 	   && *(src-1) != '/')
@@ -100,7 +109,7 @@ ExtractFileBase
 	src--;
     }
     
-    // copy up to eight characters
+    /* copy up to eight characters */
     memset (dest,0,8);
     length = 0;
     
@@ -117,22 +126,22 @@ ExtractFileBase
 
 
 
-//
-// LUMP BASED ROUTINES.
-//
+/* */
+/* LUMP BASED ROUTINES. */
+/* */
 
-//
-// W_AddFile
-// All files are optional, but at least one file must be
-//  found (PWAD, if all required lumps are present).
-// Files with a .wad extension are wadlink files
-//  with multiple lumps.
-// Other files are single lumps with the base filename
-//  for the lump name.
-//
-// If filename starts with a tilde, the file is handled
-//  specially to allow map reloads.
-// But: the reload feature is a fragile hack...
+/* */
+/* W_AddFile */
+/* All files are optional, but at least one file must be */
+/*  found (PWAD, if all required lumps are present). */
+/* Files with a .wad extension are wadlink files */
+/*  with multiple lumps. */
+/* Other files are single lumps with the base filename */
+/*  for the lump name. */
+/* */
+/* If filename starts with a tilde, the file is handled */
+/*  specially to allow map reloads. */
+/* But: the reload feature is a fragile hack... */
 
 int			reloadlump;
 char*			reloadname;
@@ -142,17 +151,18 @@ void W_AddFile (char *filename)
 {
     wadinfo_t		header;
     lumpinfo_t*		lump_p;
-    unsigned		i;
-    int			handle;
+    int			i;
+    FILE*		handle;
     int			length;
     int			startlump;
     filelump_t*		fileinfo;
+    filelump_t*		fileinfo_mem;
     filelump_t		singleinfo;
-    int			storehandle;
+    FILE*		storehandle;
     
-    // open the file and add to directory
+    /* open the file and add to directory */
 
-    // handle reload indicator.
+    /* handle reload indicator. */
     if (filename[0] == '~')
     {
 	filename++;
@@ -160,7 +170,8 @@ void W_AddFile (char *filename)
 	reloadlump = numlumps;
     }
 		
-    if ( (handle = open (filename,O_RDONLY | O_BINARY)) == -1)
+    fileinfo_mem = NULL;
+    if ( (handle = fopen (filename,"rb")) == NULL)
     {
 	printf (" couldn't open %s\n",filename);
 	return;
@@ -169,9 +180,9 @@ void W_AddFile (char *filename)
     printf (" adding %s\n",filename);
     startlump = numlumps;
 	
-    if (strcmpi (filename+strlen(filename)-3 , "wad" ) )
+    if (M_StrCaseCmp (filename+strlen(filename)-3 , "wad" ) )
     {
-	// single lump file
+	/* single lump file */
 	fileinfo = &singleinfo;
 	singleinfo.filepos = 0;
 	singleinfo.size = LONG(filelength(handle));
@@ -180,30 +191,34 @@ void W_AddFile (char *filename)
     }
     else 
     {
-	// WAD file
-	read (handle, &header, sizeof(header));
+	/* WAD file */
+	if (fread (&header, sizeof(header), 1, handle) != 1)
+	    I_Error ("W_AddFile: can't read header of %s", filename);
 	if (strncmp(header.identification,"IWAD",4))
 	{
-	    // Homebrew levels?
+	    /* Homebrew levels? */
 	    if (strncmp(header.identification,"PWAD",4))
 	    {
 		I_Error ("Wad file %s doesn't have IWAD "
 			 "or PWAD id\n", filename);
 	    }
 	    
-	    // ???modifiedgame = true;		
+	    /* ???modifiedgame = true; */
 	}
 	header.numlumps = LONG(header.numlumps);
 	header.infotableofs = LONG(header.infotableofs);
 	length = header.numlumps*sizeof(filelump_t);
-	fileinfo = alloca (length);
-	lseek (handle, header.infotableofs, SEEK_SET);
-	read (handle, fileinfo, length);
+	fileinfo = fileinfo_mem = malloc (length);
+	if (!fileinfo)
+	    I_Error ("W_AddFile: out of memory");
+	fseek (handle, header.infotableofs, SEEK_SET);
+	if (fread (fileinfo, 1, length, handle) != (size_t) length)
+	    I_Error ("W_AddFile: can't read directory of %s", filename);
 	numlumps += header.numlumps;
     }
 
     
-    // Fill in lumpinfo
+    /* Fill in lumpinfo */
     lumpinfo = realloc (lumpinfo, numlumps*sizeof(lumpinfo_t));
 
     if (!lumpinfo)
@@ -211,7 +226,7 @@ void W_AddFile (char *filename)
 
     lump_p = &lumpinfo[startlump];
 	
-    storehandle = reloadname ? -1 : handle;
+    storehandle = reloadname ? NULL : handle;
 	
     for (i=startlump ; i<numlumps ; i++,lump_p++, fileinfo++)
     {
@@ -221,43 +236,51 @@ void W_AddFile (char *filename)
 	strncpy (lump_p->name, fileinfo->name, 8);
     }
 	
+    if (fileinfo_mem)
+	free (fileinfo_mem);
+
     if (reloadname)
-	close (handle);
+	fclose (handle);
 }
 
 
 
 
-//
-// W_Reload
-// Flushes any of the reloadable lumps in memory
-//  and reloads the directory.
-//
+/* */
+/* W_Reload */
+/* Flushes any of the reloadable lumps in memory */
+/*  and reloads the directory. */
+/* */
 void W_Reload (void)
 {
     wadinfo_t		header;
     int			lumpcount;
     lumpinfo_t*		lump_p;
-    unsigned		i;
-    int			handle;
+    int			i;
+    FILE*		handle;
     int			length;
     filelump_t*		fileinfo;
+    filelump_t*		fileinfo_mem;
 	
     if (!reloadname)
 	return;
 		
-    if ( (handle = open (reloadname,O_RDONLY | O_BINARY)) == -1)
+    if ( (handle = fopen (reloadname,"rb")) == NULL)
 	I_Error ("W_Reload: couldn't open %s",reloadname);
 
-    read (handle, &header, sizeof(header));
+    if (fread (&header, sizeof(header), 1, handle) != 1)
+	I_Error ("W_Reload: can't read header");
     lumpcount = LONG(header.numlumps);
     header.infotableofs = LONG(header.infotableofs);
     length = lumpcount*sizeof(filelump_t);
-    fileinfo = alloca (length);
-    lseek (handle, header.infotableofs, SEEK_SET);
-    read (handle, fileinfo, length);
+    fileinfo = fileinfo_mem = malloc (length);
+    if (!fileinfo)
+	I_Error ("W_Reload: out of memory");
+    fseek (handle, header.infotableofs, SEEK_SET);
+    if (fread (fileinfo, 1, length, handle) != (size_t) length)
+	I_Error ("W_Reload: can't read directory");
     
-    // Fill in lumpinfo
+    /* Fill in lumpinfo */
     lump_p = &lumpinfo[reloadlump];
 	
     for (i=reloadlump ;
@@ -271,32 +294,33 @@ void W_Reload (void)
 	lump_p->size = LONG(fileinfo->size);
     }
 	
-    close (handle);
+    free (fileinfo_mem);
+    fclose (handle);
 }
 
 
 
-//
-// W_InitMultipleFiles
-// Pass a null terminated list of files to use.
-// All files are optional, but at least one file
-//  must be found.
-// Files with a .wad extension are idlink files
-//  with multiple lumps.
-// Other files are single lumps with the base filename
-//  for the lump name.
-// Lump names can appear multiple times.
-// The name searcher looks backwards, so a later file
-//  does override all earlier ones.
-//
+/* */
+/* W_InitMultipleFiles */
+/* Pass a null terminated list of files to use. */
+/* All files are optional, but at least one file */
+/*  must be found. */
+/* Files with a .wad extension are idlink files */
+/*  with multiple lumps. */
+/* Other files are single lumps with the base filename */
+/*  for the lump name. */
+/* Lump names can appear multiple times. */
+/* The name searcher looks backwards, so a later file */
+/*  does override all earlier ones. */
+/* */
 void W_InitMultipleFiles (char** filenames)
 {	
     int		size;
     
-    // open all the files, load headers, and count lumps
+    /* open all the files, load headers, and count lumps */
     numlumps = 0;
 
-    // will be realloced as lumps are added
+    /* will be realloced as lumps are added */
     lumpinfo = malloc(1);	
 
     for ( ; *filenames ; filenames++)
@@ -305,7 +329,7 @@ void W_InitMultipleFiles (char** filenames)
     if (!numlumps)
 	I_Error ("W_InitFiles: no files found");
     
-    // set up caching
+    /* set up caching */
     size = numlumps * sizeof(*lumpcache);
     lumpcache = malloc (size);
     
@@ -318,10 +342,10 @@ void W_InitMultipleFiles (char** filenames)
 
 
 
-//
-// W_InitFile
-// Just initialize from a single file.
-//
+/* */
+/* W_InitFile */
+/* Just initialize from a single file. */
+/* */
 void W_InitFile (char* filename)
 {
     char*	names[2];
@@ -333,9 +357,9 @@ void W_InitFile (char* filename)
 
 
 
-//
-// W_NumLumps
-//
+/* */
+/* W_NumLumps */
+/* */
 int W_NumLumps (void)
 {
     return numlumps;
@@ -343,10 +367,10 @@ int W_NumLumps (void)
 
 
 
-//
-// W_CheckNumForName
-// Returns -1 if name not found.
-//
+/* */
+/* W_CheckNumForName */
+/* Returns -1 if name not found. */
+/* */
 
 int W_CheckNumForName (char* name)
 {
@@ -360,20 +384,20 @@ int W_CheckNumForName (char* name)
     int		v2;
     lumpinfo_t*	lump_p;
 
-    // make the name into two integers for easy compares
+    /* make the name into two integers for easy compares */
     strncpy (name8.s,name,8);
 
-    // in case the name was a fill 8 chars
+    /* in case the name was a fill 8 chars */
     name8.s[8] = 0;
 
-    // case insensitive
+    /* case insensitive */
     strupr (name8.s);		
 
     v1 = name8.x[0];
     v2 = name8.x[1];
 
 
-    // scan backwards so patch lump files take precedence
+    /* scan backwards so patch lump files take precedence */
     lump_p = lumpinfo + numlumps;
 
     while (lump_p-- != lumpinfo)
@@ -385,17 +409,17 @@ int W_CheckNumForName (char* name)
 	}
     }
 
-    // TFB. Not found.
+    /* TFB. Not found. */
     return -1;
 }
 
 
 
 
-//
-// W_GetNumForName
-// Calls W_CheckNumForName, but bombs out if not found.
-//
+/* */
+/* W_GetNumForName */
+/* Calls W_CheckNumForName, but bombs out if not found. */
+/* */
 int W_GetNumForName (char* name)
 {
     int	i;
@@ -409,10 +433,10 @@ int W_GetNumForName (char* name)
 }
 
 
-//
-// W_LumpLength
-// Returns the buffer size needed to load the given lump.
-//
+/* */
+/* W_LumpLength */
+/* Returns the buffer size needed to load the given lump. */
+/* */
 int W_LumpLength (int lump)
 {
     if (lump >= numlumps)
@@ -423,11 +447,11 @@ int W_LumpLength (int lump)
 
 
 
-//
-// W_ReadLump
-// Loads the lump into the given buffer,
-//  which must be >= W_LumpLength().
-//
+/* */
+/* W_ReadLump */
+/* Loads the lump into the given buffer, */
+/*  which must be >= W_LumpLength(). */
+/* */
 void
 W_ReadLump
 ( int		lump,
@@ -435,43 +459,43 @@ W_ReadLump
 {
     int		c;
     lumpinfo_t*	l;
-    int		handle;
+    FILE*	handle;
 	
     if (lump >= numlumps)
 	I_Error ("W_ReadLump: %i >= numlumps",lump);
 
     l = lumpinfo+lump;
 	
-    // ??? I_BeginRead ();
+    /* ??? I_BeginRead (); */
 	
-    if (l->handle == -1)
+    if (l->handle == NULL)
     {
-	// reloadable file, so use open / read / close
-	if ( (handle = open (reloadname,O_RDONLY | O_BINARY)) == -1)
+	/* reloadable file, so use open / read / close */
+	if ( (handle = fopen (reloadname,"rb")) == NULL)
 	    I_Error ("W_ReadLump: couldn't open %s",reloadname);
     }
     else
 	handle = l->handle;
 		
-    lseek (handle, l->position, SEEK_SET);
-    c = read (handle, dest, l->size);
+    fseek (handle, l->position, SEEK_SET);
+    c = (int) fread (dest, 1, l->size, handle);
 
     if (c < l->size)
 	I_Error ("W_ReadLump: only read %i of %i on lump %i",
 		 c,l->size,lump);	
 
-    if (l->handle == -1)
-	close (handle);
+    if (l->handle == NULL)
+	fclose (handle);
 		
-    // ??? I_EndRead ();
+    /* ??? I_EndRead (); */
 }
 
 
 
 
-//
-// W_CacheLumpNum
-//
+/* */
+/* W_CacheLumpNum */
+/* */
 void*
 W_CacheLumpNum
 ( int		lump,
@@ -484,15 +508,20 @@ W_CacheLumpNum
 		
     if (!lumpcache[lump])
     {
-	// read the lump in
+	/* read the lump in */
 	
-	//printf ("cache miss on lump %i\n",lump);
-	ptr = Z_Malloc (W_LumpLength (lump), tag, &lumpcache[lump]);
+	/*printf ("cache miss on lump %i\n",lump); */
+	/* W_CACHEPAD zero bytes after the lump: the column drawer reads up
+	   to 127 bytes past short wall columns ("tutti-frutti"). Without the
+	   pad it reads whatever block follows in the zone, which differs
+	   between render nodes and breaks bit-exact strip rendering. */
+	ptr = Z_Malloc (W_LumpLength (lump) + W_CACHEPAD, tag, &lumpcache[lump]);
 	W_ReadLump (lump, lumpcache[lump]);
+	memset (ptr + W_LumpLength (lump), 0, W_CACHEPAD);
     }
     else
     {
-	//printf ("cache hit on lump %i\n",lump);
+	/*printf ("cache hit on lump %i\n",lump); */
 	Z_ChangeTag (lumpcache[lump],tag);
     }
 	
@@ -501,9 +530,9 @@ W_CacheLumpNum
 
 
 
-//
-// W_CacheLumpName
-//
+/* */
+/* W_CacheLumpName */
+/* */
 void*
 W_CacheLumpName
 ( char*		name,
@@ -513,9 +542,9 @@ W_CacheLumpName
 }
 
 
-//
-// W_Profile
-//
+/* */
+/* W_Profile */
+/* */
 int		info[2500][10];
 int		profilecount;
 

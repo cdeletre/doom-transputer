@@ -87,7 +87,7 @@ Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-w
 
 ## Outils Parsytec
 
-Les outils écrits pour le MultiCluster-2 pendant ce portage sont dans le dépôt des outils Parsytec de Duncan, [RetroTransputers/Parsytec-Transputers-Tools](https://github.com/RetroTransputers/Parsytec-Transputers-Tools) (licence MIT, sauf pspy) :
+Les outils écrits pour le MultiCluster-2 pendant ce portage sont dans le dépôt des outils Parsytec, [RetroTransputers/Parsytec-Transputers-Tools](https://github.com/RetroTransputers/Parsytec-Transputers-Tools) (licence MIT, sauf pspy) :
 - `ncmcfg` : configure le réseau du MC2/32 par le lien Config In du NCM depuis un fichier `.dsc`, vérifie et relit la configuration ; `dsc2rm` : du `.dsc` à la carte de ressources Helios ;
 - `pspy` : `ispy` / `mtest` pour DOS, avec un mode Parsytec qui remet à zéro les nœuds du MC2 ;
 - `g300mire` : mire de test du G300 de la GDS-II, premier test d'affichage avant DOOM ;
@@ -95,7 +95,7 @@ Les outils écrits pour le MultiCluster-2 pendant ce portage sont dans le dépô
 
 ## Contributeurs
 
-- **Duncan** : propriétaire du matériel (MultiCluster-2/32, GDS-II, cartes hôtes B004 et B008). Il a écrit le cahier des charges, fournit les archives Helios et NCM ainsi que la documentation Parsytec, et fait tous les essais sur la machine.
+- **Damien Carlier** : propriétaire du matériel (MultiCluster-2/32, GDS-II, cartes hôtes B004 et B008). Il a écrit le cahier des charges, fournit les archives Helios et NCM ainsi que la documentation Parsytec, et fait tous les essais sur la machine.
 
 ## Licence
 

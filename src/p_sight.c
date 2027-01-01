@@ -50,7 +50,12 @@ int		sightcounts[2];
 /* */
 /* P_DivlineSide */
 /* Returns side 0 (front), 1 (back), or 2 (on). */
+/* With DOOM_ASM (Helios on the transputer), platform/helios/p_sighta.s */
+/*  has the same function written by hand. */
 /* */
+#ifdef DOOM_ASM
+int P_DivlineSide (fixed_t x, fixed_t y, divline_t* node);
+#else
 int
 P_DivlineSide
 ( fixed_t	x,
@@ -97,6 +102,7 @@ P_DivlineSide
 	return 2;
     return 1;		/* back side */
 }
+#endif
 
 
 /* */
@@ -128,18 +134,17 @@ P_InterceptVector2
 }
 
 /* */
-/* P_CrossSubsector */
-/* Returns true */
-/*  if strace crosses the given subsector successfully. */
+/* P_SightCrossLine */
+/* The part of P_CrossSubsector after the quick test: seg's line has */
+/*  its two ends on both sides of strace. */
+/* Returns false if the line blocks sight (P_CrossSubsector stops), */
+/*  true to go on with the next seg. */
 /* */
-boolean P_CrossSubsector (int num)
+boolean P_SightCrossLine (seg_t* seg)
 {
-    seg_t*		seg;
     line_t*		line;
     int			s1;
     int			s2;
-    int			count;
-    subsector_t*	sub;
     sector_t*		front;
     sector_t*		back;
     fixed_t		opentop;
@@ -149,6 +154,92 @@ boolean P_CrossSubsector (int num)
     vertex_t*		v2;
     fixed_t		frac;
     fixed_t		slope;
+
+    line = seg->linedef;
+    v1 = line->v1;
+    v2 = line->v2;
+    divl.x = v1->x;
+    divl.y = v1->y;
+    divl.dx = v2->x - v1->x;
+    divl.dy = v2->y - v1->y;
+    s1 = P_DivlineSide (strace.x, strace.y, &divl);
+    s2 = P_DivlineSide (t2x, t2y, &divl);
+
+    /* line isn't crossed? */
+    if (s1 == s2)
+	return true;
+
+    /* stop because it is not two sided anyway */
+    /* might do this after updating validcount? */
+    if ( !(line->flags & ML_TWOSIDED) )
+	return false;
+	
+    /* crosses a two sided line */
+    front = seg->frontsector;
+    back = seg->backsector;
+
+    /* no wall to block sight with? */
+    if (front->floorheight == back->floorheight
+	&& front->ceilingheight == back->ceilingheight)
+	return true;
+
+    /* possible occluder */
+    /* because of ceiling height differences */
+    if (front->ceilingheight < back->ceilingheight)
+	opentop = front->ceilingheight;
+    else
+	opentop = back->ceilingheight;
+
+    /* because of ceiling height differences */
+    if (front->floorheight > back->floorheight)
+	openbottom = front->floorheight;
+    else
+	openbottom = back->floorheight;
+		
+    /* quick test for totally closed doors */
+    if (openbottom >= opentop)	
+	return false;		/* stop */
+	
+    frac = P_InterceptVector2 (&strace, &divl);
+		
+    if (front->floorheight != back->floorheight)
+    {
+	slope = FixedDiv (openbottom - sightzstart , frac);
+	if (slope > bottomslope)
+	    bottomslope = slope;
+    }
+		
+    if (front->ceilingheight != back->ceilingheight)
+    {
+	slope = FixedDiv (opentop - sightzstart , frac);
+	if (slope < topslope)
+	    topslope = slope;
+    }
+		
+    if (topslope <= bottomslope)
+	return false;		/* stop */
+    return true;
+}
+
+
+#ifndef DOOM_ASM
+/* */
+/* P_CrossSubsector */
+/* Returns true */
+/*  if strace crosses the given subsector successfully. */
+/* With DOOM_ASM (Helios on the transputer), platform/helios/p_sighta.s */
+/*  has P_DivlineSide, P_CrossSubsector and P_CrossBSPNode written by hand. */
+/* */
+boolean P_CrossSubsector (int num)
+{
+    seg_t*		seg;
+    line_t*		line;
+    int			s1;
+    int			s2;
+    int			count;
+    subsector_t*	sub;
+    vertex_t*		v1;
+    vertex_t*		v2;
 	
 #ifdef RANGECHECK
     if (num>=numsubsectors)
@@ -181,67 +272,9 @@ boolean P_CrossSubsector (int num)
 	/* line isn't crossed? */
 	if (s1 == s2)
 	    continue;
-	
-	divl.x = v1->x;
-	divl.y = v1->y;
-	divl.dx = v2->x - v1->x;
-	divl.dy = v2->y - v1->y;
-	s1 = P_DivlineSide (strace.x, strace.y, &divl);
-	s2 = P_DivlineSide (t2x, t2y, &divl);
 
-	/* line isn't crossed? */
-	if (s1 == s2)
-	    continue;	
-
-	/* stop because it is not two sided anyway */
-	/* might do this after updating validcount? */
-	if ( !(line->flags & ML_TWOSIDED) )
+	if (!P_SightCrossLine (seg))
 	    return false;
-	
-	/* crosses a two sided line */
-	front = seg->frontsector;
-	back = seg->backsector;
-
-	/* no wall to block sight with? */
-	if (front->floorheight == back->floorheight
-	    && front->ceilingheight == back->ceilingheight)
-	    continue;	
-
-	/* possible occluder */
-	/* because of ceiling height differences */
-	if (front->ceilingheight < back->ceilingheight)
-	    opentop = front->ceilingheight;
-	else
-	    opentop = back->ceilingheight;
-
-	/* because of ceiling height differences */
-	if (front->floorheight > back->floorheight)
-	    openbottom = front->floorheight;
-	else
-	    openbottom = back->floorheight;
-		
-	/* quick test for totally closed doors */
-	if (openbottom >= opentop)	
-	    return false;		/* stop */
-	
-	frac = P_InterceptVector2 (&strace, &divl);
-		
-	if (front->floorheight != back->floorheight)
-	{
-	    slope = FixedDiv (openbottom - sightzstart , frac);
-	    if (slope > bottomslope)
-		bottomslope = slope;
-	}
-		
-	if (front->ceilingheight != back->ceilingheight)
-	{
-	    slope = FixedDiv (opentop - sightzstart , frac);
-	    if (slope < topslope)
-		topslope = slope;
-	}
-		
-	if (topslope <= bottomslope)
-	    return false;		/* stop */
     }
     /* passed the subsector ok */
     return true;		
@@ -288,6 +321,10 @@ boolean P_CrossBSPNode (int bspnum)
     /* cross the ending side */
     return P_CrossBSPNode (bsp->children[side^1]);
 }
+#else
+boolean P_CrossSubsector (int num);
+boolean P_CrossBSPNode (int bspnum);
+#endif /* DOOM_ASM */
 
 
 /* */

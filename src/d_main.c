@@ -81,6 +81,10 @@ double		prof_rendersec;
 double		prof_ticksec;
 double		prof_framesec;
 long		prof_frames;
+/* Helios 1.31 predates C89 here: <time.h> has CLK_TCK (100), not CLOCKS_PER_SEC */
+#ifndef CLOCKS_PER_SEC
+#define CLOCKS_PER_SEC	CLK_TCK
+#endif
 #define PROF_CLOCK()	((double) clock () / CLOCKS_PER_SEC)
 #endif
 
@@ -212,6 +216,7 @@ void D_Display (void)
     boolean			done;
     boolean			wipe;
     boolean			redrawsbar;
+    boolean			mine;
 
     if (nodrawers)
 	return;                    /* for comparative timing / profiling */
@@ -235,6 +240,10 @@ void D_Display (void)
     else
 	wipe = false;
 
+    /* -interleave: frames this node does not send skip the drawing */
+    /*  (view, status bar, messages); always true without -interleave */
+    mine = wipe || I_FrameMine ();
+
     if (gamestate == GS_LEVEL && gametic)
 	HU_Erase();
     
@@ -250,7 +259,10 @@ void D_Display (void)
 	    redrawsbar = true;
 	if (inhelpscreensstate && !inhelpscreens)
 	    redrawsbar = true;              /* just put away the help screen */
-	ST_Drawer (viewheight == 200, redrawsbar );
+	if (mine)
+	    ST_Drawer (viewheight == 200, redrawsbar );
+	else
+	    ST_Skip (viewheight == 200, redrawsbar );
 	fullscreen = viewheight == 200;
 	break;
 
@@ -271,7 +283,12 @@ void D_Display (void)
     I_UpdateNoBlit ();
     
     /* draw the view directly */
-    if (gamestate == GS_LEVEL && !automapactive && gametic)
+    /* -interleave: the view only on this node's frames (and when wiping, */
+    /*  so that every node has the same screen for the melt) */
+    if (gamestate == GS_LEVEL && !automapactive && gametic && mine)
+    {
+	if (!wipe)
+	    I_MarkView ();
 #ifdef DOOM_PROFILE
 	{
 	    double t0 = PROF_CLOCK ();
@@ -281,8 +298,11 @@ void D_Display (void)
 #else
 	R_RenderPlayerView (&players[displayplayer]);
 #endif
+    }
+    else if (gamestate == GS_LEVEL && !automapactive && gametic)
+	framecount++;	/* skipped view: R_SetupFrame's count, for the fuzz */
 
-    if (gamestate == GS_LEVEL && gametic)
+    if (gamestate == GS_LEVEL && gametic && mine)
 	HU_Drawer ();
     
     /* clean up border stuff */
@@ -366,8 +386,25 @@ void D_Display (void)
 /* */
 extern  boolean         demorecording;
 
+/* D_DoomLoop: -fastloop N runs the whole game loop with its stack in */
+/*  up to N bytes of the transputer's on-chip RAM (see I_FastCall; */
+/*  -N also reports the deepest use). */
+static void D_DoomLoop1 (void* unused);
+
 void D_DoomLoop (void)
 {
+    int		p = M_CheckParm ("-fastloop");
+
+    if (p && p < myargc-1)
+	I_FastCall (D_DoomLoop1, NULL, atoi (myargv[p+1]));
+    else
+	D_DoomLoop1 (NULL);
+}
+
+static void D_DoomLoop1 (void* unused)
+{
+    (void) unused;
+
     if (demorecording)
 	G_BeginRecording ();
 		
@@ -1058,7 +1095,7 @@ void D_DoomMain (void)
     {
 	/* These are the lumps that will be checked in IWAD, */
 	/* if any one is not present, execution will be aborted. */
-	char name[23][8]=
+	static char name[23][8]=
 	{
 	    "e2m1","e2m2","e2m3","e2m4","e2m5","e2m6","e2m7","e2m8","e2m9",
 	    "e3m1","e3m3","e3m3","e3m4","e3m5","e3m6","e3m7","e3m8","e3m9",
@@ -1123,6 +1160,19 @@ void D_DoomMain (void)
     printf ("M_Init: Init miscellaneous info.\n");
     M_Init ();
 
+    /* -fastcode: R_DrawColumn and R_DrawSpan (r_inner.c) run from the */
+    /*  transputer's on-chip RAM; before R_Init takes their addresses. */
+    /* -fastseg: R_RenderSegLoop (r_segloop.c) too. Both modules leave */
+    /*  1688 bytes of on-chip RAM: enough for -faststack (the renderer */
+    /*  alone, at most about 1430 used in the 3 demos), not for -fastloop */
+    /*  (the game logic goes deeper: a stack overflow there is fatal under */
+    /*  Helios C). */
+    if (M_CheckParm ("-fastcode"))
+    {
+	I_FastCode (R_DrawColumn);
+	if (M_CheckParm ("-fastseg"))
+	    I_FastCode (R_RenderSegLoop);
+    }
     printf ("R_Init: Init DOOM refresh daemon - ");
     R_Init ();
 

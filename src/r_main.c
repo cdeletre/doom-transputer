@@ -39,6 +39,8 @@ static const char rcsid[] = "$Id: r_main.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 
 #include "r_local.h"
 #include "r_sky.h"
+#include "m_argv.h"
+#include "i_system.h"
 
 
 
@@ -901,8 +903,10 @@ void R_SetupFrame (player_t* player)
 /* */
 /* R_RenderView */
 /* */
-void R_RenderPlayerView (player_t* player)
+static void R_RenderView1 (void* p)
 {	
+    player_t*	player = (player_t*) p;
+
     R_SetupFrame (player);
     R_SetupStrip ();
 
@@ -930,4 +934,22 @@ void R_RenderPlayerView (player_t* player)
 
     /* Check for new console commands. */
     NetUpdate ();				
+}
+
+/* -faststack N: run the renderer with its stack in up to N bytes of */
+/*  the transputer's on-chip RAM (see I_FastCall; -N also reports the */
+/*  deepest stack use). */
+void R_RenderPlayerView (player_t* player)
+{
+    static int	bytes = -1;
+
+    if (bytes < 0)
+    {
+	int i = M_CheckParm ("-faststack");
+	bytes = i && i < myargc-1 ? atoi (myargv[i+1]) : 0;
+    }
+    if (bytes != 0)
+	I_FastCall (R_RenderView1, player, bytes);
+    else
+	R_RenderView1 (player);
 }

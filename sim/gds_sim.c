@@ -10,7 +10,11 @@
  *
  * Usage:
  *   gds_sim [-framelog f] [-dumpdir d] [-dumpevery n] [-quiet]
- *           -strips 0:106,106:214,214:320 -- <node program> <node args...>
+ *           [-group k] -strips 0:106,106:214,214:320 -- <node program> <args...>
+ *
+ * -group k: k groups of nodes, each with all the strips; frame f comes
+ * from group f % k (the nodes get -interleave k g), and the view pixels a
+ * node reports undrawn keep the previous frame, as on the GDS-II.
  *
  * PC only (POSIX fork/pipe/exec); not part of the transputer build.
  */
@@ -40,10 +44,14 @@ typedef struct
     pid_t	pid;
     double	bytes;		/* total bytes received from this node */
     long	maxframe;	/* largest single message, bytes */
+    int		group;		/* -group: frames f with f % groups == group */
 } node_t;
 
 static node_t	nodes[MAXNODES];
 static int	numnodes;
+static int	groups = 1;
+static unsigned char	prevwide[GDS_OUT_W * GDS_SRC_H];
+static unsigned char	holes[4 * STRIPMSG_MAXHOLES];
 
 static unsigned char	wide[GDS_OUT_W * GDS_SRC_H];
 static unsigned char	screen[GDS_OUT_W * GDS_OUT_H];
@@ -98,7 +106,7 @@ static void StartNode (node_t* n, int idx, int argc, char** argv, int quiet)
 {
     int		pfd[2];
     char**	args;
-    char	sx0[16], sx1[16], sfd[16];
+    char	sx0[16], sx1[16], sfd[16], sk[16], sg[16];
     int		i, k;
 
     if (pipe (pfd) < 0)
@@ -142,6 +150,14 @@ static void StartNode (node_t* n, int idx, int argc, char** argv, int quiet)
 	args[k++] = sx1;
 	args[k++] = "-stripfd";
 	args[k++] = sfd;
+	if (groups > 1)
+	{
+	    sprintf (sk, "%d", groups);
+	    sprintf (sg, "%d", n->group);
+	    args[k++] = "-interleave";
+	    args[k++] = sk;
+	    args[k++] = sg;
+	}
 	args[k] = NULL;
 	execv (args[0], args);
 	perror ("execv");
@@ -191,6 +207,8 @@ int main (int argc, char** argv)
     unsigned char src320[GDS_SRC_W * GDS_SRC_H];
     unsigned long crc320, crc640;
     int		ended;
+    int		pergroup, first, g;
+    long	h, nh;
     int		status;
     struct rusage ru;
     double	total;
@@ -220,6 +238,8 @@ int main (int argc, char** argv)
 	    ParseStrips (argv[++i]);
 	else if (!strcmp (argv[i], "-quiet"))
 	    quiet = 1;
+	else if (!strcmp (argv[i], "-group") && i+1 < argc)
+	    groups = atoi (argv[++i]);
 	else
 	{
 	    fprintf (stderr, "unknown option %s\n", argv[i]);
@@ -248,6 +268,19 @@ int main (int argc, char** argv)
 	    fprintf (stderr, "strips do not tile column %d exactly\n", i);
 	    return 2;
 	}
+    /* -group k: the strips again for each group */
+    if (groups < 1 || groups * numnodes > MAXNODES)
+    {
+	fprintf (stderr, "bad -group %d (at most %d nodes)\n", groups, MAXNODES);
+	return 2;
+    }
+    for (n = numnodes; n < groups * numnodes; n++)
+    {
+	nodes[n] = nodes[n % numnodes];
+	nodes[n].group = n / numnodes;
+    }
+    pergroup = numnodes;
+    numnodes *= groups;
 
     for (n = 0; n < numnodes; n++)
 	StartNode (&nodes[n], n, nodeargc, nodeargv, quiet);
@@ -256,7 +289,10 @@ int main (int argc, char** argv)
     for (;;)
     {
 	ended = 0;
-	for (n = 0; n < numnodes; n++)
+	g = (int) (frame % groups);
+	first = g * pergroup;
+	memcpy (prevwide, wide, sizeof (wide));
+	for (n = first; n < first + pergroup; n++)
 	{
 	    long	len;
 
@@ -285,28 +321,52 @@ int main (int argc, char** argv)
 		if (!ReadAll (nodes[n].fd, msgpal, 768))
 		    return 3;
 		len += 768;
-		if (n == 0)
+		if (n == first)
 		    memcpy (palette, msgpal, 768);
 		else if (memcmp (palette, msgpal, 768))
 		{
-		    fprintf (stderr, "node %d: palette differs from node 0 "
-			     "at frame %ld\n", n, frame);
+		    fprintf (stderr, "node %d: palette differs from node %d "
+			     "at frame %ld\n", n, first, frame);
 		    return 3;
 		}
 	    }
-	    if (!ReadAll (nodes[n].fd, rowbuf, (long) 2*msg.width*GDS_SRC_H))
+	    nh = 0;
+	    if (msg.flags & STRIPMSG_HOLES)
+	    {
+		unsigned char c[4];
+		if (!ReadAll (nodes[n].fd, c, 4))
+		    return 3;
+		nh = c[0] | ((long) c[1] << 8);
+		if (nh > STRIPMSG_MAXHOLES || !ReadAll (nodes[n].fd, holes, 4*nh))
+		    return 3;
+		len += 4 + 4*nh;
+	    }
+	    if (!ReadAll (nodes[n].fd, rowbuf,
+			  STRIPMSG_PIXBYTES (msg.flags, msg.width)))
 		return 3;
-	    len += (long) 2*msg.width*GDS_SRC_H;
+	    len += STRIPMSG_PIXBYTES (msg.flags, msg.width);
 	    nodes[n].bytes += (double) len;
 	    if (len > nodes[n].maxframe)
 		nodes[n].maxframe = len;
 
 	    /* place the strip in the 640x200 line buffer */
 	    for (y = 0; y < GDS_SRC_H; y++)
-		memcpy (wide + (long) y*GDS_OUT_W + 2*msg.x0,
-			rowbuf + (long) y*2*msg.width, 2*msg.width);
+		if (msg.flags & STRIPMSG_SINGLE)
+		    GDS_DoubleH (rowbuf + (long) y*msg.width,
+				 wide + (long) y*GDS_OUT_W + 2*msg.x0, msg.width);
+		else
+		    memcpy (wide + (long) y*GDS_OUT_W + 2*msg.x0,
+			    rowbuf + (long) y*2*msg.width, 2*msg.width);
+	    /* undrawn view pixels: the previous frame's colour */
+	    for (h = 0; h < nh; h++)
+	    {
+		long o = (long) holes[4*h+2] * GDS_OUT_W
+		    + 2L * (holes[4*h] | (holes[4*h+1] << 8));
+		wide[o] = prevwide[o];
+		wide[o+1] = prevwide[o+1];
+	    }
 	}
-	if (ended == numnodes)
+	if (ended == pergroup)
 	    break;
 	if (ended)
 	{

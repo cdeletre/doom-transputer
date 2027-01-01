@@ -96,58 +96,8 @@ byte*			dc_source;
 /* just for profiling */
 int			dccount;
 
-/* */
-/* A column is a vertical slice/span from a wall texture that, */
-/*  given the DOOM style restrictions on the view orientation, */
-/*  will always have constant z depth. */
-/* Thus a special case loop for very fast rendering can */
-/*  be used. It has also been used with Wolfenstein 3D. */
-/* */
-void R_DrawColumn (void) 
-{ 
-    int			count; 
-    byte*		dest; 
-    fixed_t		frac;
-    fixed_t		fracstep;	 
- 
-    count = dc_yh - dc_yl; 
-    PROF_COL (count);
+/* R_DrawColumn: see r_inner.c */
 
-    /* Zero length, column does not exceed a pixel. */
-    if (count < 0) 
-	return; 
-				 
-#ifdef RANGECHECK 
-    if ((unsigned)dc_x >= SCREENWIDTH
-	|| dc_yl < 0
-	|| dc_yh >= SCREENHEIGHT) 
-	I_Error ("R_DrawColumn: %i to %i at %i", dc_yl, dc_yh, dc_x); 
-#endif 
-
-    /* Framebuffer destination address. */
-    /* Use ylookup LUT to avoid multiply with ScreenWidth. */
-    /* Use columnofs LUT for subwindows? */
-    dest = ylookup[dc_yl] + columnofs[dc_x];  
-
-    /* Determine scaling, */
-    /*  which is the only mapping to be done. */
-    fracstep = dc_iscale; 
-    frac = dc_texturemid + (dc_yl-centery)*fracstep; 
-
-    /* Inner loop that does the actual texture mapping, */
-    /*  e.g. a DDA-lile scaling. */
-    /* This is as fast as it gets. */
-    do 
-    {
-	/* Re-map color indices from wall texture column */
-	/*  using a lighting/special effects LUT. */
-	*dest = dc_colormap[dc_source[(frac>>FRACBITS)&127]];
-	
-	dest += SCREENWIDTH; 
-	frac += fracstep;
-	
-    } while (count--); 
-} 
 
 
 
@@ -284,7 +234,10 @@ int	fuzzpos = 0;
 /* Used with an all black colormap, this */
 /*  could create the SHADOW effect, */
 /*  i.e. spectres and invisible players. */
+/* With DOOM_ASM (Helios on the transputer), platform/helios/r_innera.s */
+/*  has the same function written by hand. */
 /* */
+#ifndef DOOM_ASM
 void R_DrawFuzzColumn (void) 
 { 
     int			count; 
@@ -359,23 +312,32 @@ void R_DrawFuzzColumn (void)
     /* Looks like an attempt at dithering, */
     /*  using the colormap #6 (of 0-31, a bit */
     /*  brighter than average). */
-    do 
+    /* Globals in locals for the loop (three loads each under Helios); */
+    /*  frac is not used for the fuzz pixels. */
     {
-	/* Lookup framebuffer, and retrieve */
-	/*  a pixel that is either one column */
-	/*  left or right of the current one. */
-	/* Add index from colormap to index. */
-	*dest = colormaps[6*256+dest[fuzzoffset[fuzzpos]]]; 
+	lighttable_t*	cmap = colormaps + 6*256;
+	int*		fo = fuzzoffset;
+	int		pos = fuzzpos;
 
-	/* Clamp table lookup index. */
-	if (++fuzzpos == FUZZTABLE) 
-	    fuzzpos = 0;
+	do 
+	{
+	    /* Lookup framebuffer, and retrieve */
+	    /*  a pixel that is either one column */
+	    /*  left or right of the current one. */
+	    /* Add index from colormap to index. */
+	    *dest = cmap[dest[fo[pos]]]; 
+
+	    /* Clamp table lookup index. */
+	    if (++pos == FUZZTABLE) 
+		pos = 0;
 	
-	dest += SCREENWIDTH;
-
-	frac += fracstep; 
-    } while (count--); 
+	    dest += SCREENWIDTH;
+	} while (count--); 
+	fuzzpos = pos;
+    }
+    (void) frac;
 } 
+#endif /* DOOM_ASM */
  
   
  
@@ -526,53 +488,8 @@ byte*			ds_source;
 int			dscount;
 
 
-/* */
-/* Draws the actual span. */
-void R_DrawSpan (void) 
-{ 
-    fixed_t		xfrac;
-    fixed_t		yfrac; 
-    byte*		dest; 
-    int			count;
-    int			spot; 
-	 
-#ifdef RANGECHECK 
-    if (ds_x2 < ds_x1
-	|| ds_x1<0
-	|| ds_x2>=SCREENWIDTH  
-	|| (unsigned)ds_y>SCREENHEIGHT)
-    {
-	I_Error( "R_DrawSpan: %i to %i at %i",
-		 ds_x1,ds_x2,ds_y);
-    }
-/*	dscount++; */
-#endif 
+/* R_DrawSpan: see r_inner.c */
 
-    
-    xfrac = ds_xfrac; 
-    yfrac = ds_yfrac; 
-	 
-    dest = ylookup[ds_y] + columnofs[ds_x1];
-
-    /* We do not check for zero spans here? */
-    count = ds_x2 - ds_x1; 
-    PROF_SPAN (count);
-
-    do 
-    {
-	/* Current texture index in u,v. */
-	spot = ((yfrac>>(16-6))&(63*64)) + ((xfrac>>16)&63);
-
-	/* Lookup pixel from flat texture tile, */
-	/*  re-index using light/colormap. */
-	*dest++ = ds_colormap[ds_source[spot]];
-
-	/* Next step in u,v. */
-	xfrac += ds_xstep; 
-	yfrac += ds_ystep;
-	
-    } while (count--); 
-} 
 
 
 
@@ -750,10 +667,10 @@ void R_FillBackScreen (void)
     patch_t*	patch;
 
     /* DOOM border patch. */
-    char	name1[] = "FLOOR7_2";
+    static char	name1[] = "FLOOR7_2";
 
     /* DOOM II border patch. */
-    char	name2[] = "GRNROCK";	
+    static char	name2[] = "GRNROCK";	
 
     char*	name;
 	

@@ -240,6 +240,18 @@ V_DrawPatch
 	 
     w = SHORT(patch->width); 
 
+    /* Distributed renderer: draw only this node's screen columns */
+    /*  [r_stripx0, r_stripx1); the others are never sent, and every later */
+    /*  use of the screens (V_CopyRect, wipe, backscreen) keeps columns. */
+    if (x + w > r_stripx1)
+	w = r_stripx1 - x;
+    if (x < r_stripx0)
+    {
+	col = r_stripx0 - x;
+	desttop += col;
+	x += col;
+    }
+
     for ( ; col<w ; x++, col++, desttop++)
     { 
 	column = (column_t *)((byte *)patch + LONG(patch->columnofs[col])); 
@@ -486,8 +498,12 @@ void V_Init (void)
 		
     /* stick these in low dos memory on PCs */
 
-    base = I_AllocLow (SCREENWIDTH*SCREENHEIGHT*4);
+    /* screens 0 and 1 only: 2 and 3 (start and end of a wipe, and */
+    /*  M_ScreenShot) are taken from the zone while they are used, so */
+    /*  that a 2 MB node keeps 128 KB more for its zone */
+    base = I_AllocLow (SCREENWIDTH*SCREENHEIGHT*2);
 
-    for (i=0 ; i<4 ; i++)
+    for (i=0 ; i<2 ; i++)
 	screens[i] = base + i*SCREENWIDTH*SCREENHEIGHT;
+    screens[2] = screens[3] = NULL;
 }

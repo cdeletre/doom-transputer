@@ -79,8 +79,8 @@ lighttable_t**	spritelights;
 
 /* constant arrays */
 /*  used for psprite clipping and initializing clipping */
-short		negonearray[SCREENWIDTH];
-short		screenheightarray[SCREENWIDTH];
+clip_t		negonearray[SCREENWIDTH];
+clip_t		screenheightarray[SCREENWIDTH];
 
 
 /* */
@@ -208,7 +208,9 @@ void R_InitSpriteDefs (char** namelist)
     for (i=0 ; i<numsprites ; i++)
     {
 	spritename = namelist[i];
-	memset (sprtemp,-1, sizeof(sprtemp));
+	/* 0xff, not -1: Helios 1.31 memset multiplies c by 0x01010101
+	   without reducing it to unsigned char (-1 fills ff fe fe fe) */
+	memset (sprtemp, 0xff, sizeof(sprtemp));
 		
 	maxframe = -1;
 	/* first 4 characters of the name, as stored in the lump names;
@@ -345,8 +347,8 @@ vissprite_t* R_NewVisSprite (void)
 /* Masked means: partly transparent, i.e. stored */
 /*  in posts/runs of opaque pixels. */
 /* */
-short*		mfloorclip;
-short*		mceilingclip;
+clip_t*		mfloorclip;
+clip_t*		mceilingclip;
 
 fixed_t		spryscale;
 fixed_t		sprtopscreen;
@@ -356,6 +358,14 @@ void R_DrawMaskedColumn (column_t* column)
     int		topscreen;
     int 	bottomscreen;
     fixed_t	basetexturemid;
+    int		yl, yh;
+    /* Loop invariants in locals (three loads per global under Helios): */
+    /*  colfunc writes none of them (R_DrawFuzzColumn only changes */
+    /*  dc_yl, dc_yh and fuzzpos). */
+    fixed_t	sprtop = sprtopscreen;
+    fixed_t	scale = spryscale;
+    int		fclip = mfloorclip[dc_x];
+    int		cclip = mceilingclip[dc_x];
 	
     basetexturemid = dc_texturemid;
 	
@@ -363,18 +373,20 @@ void R_DrawMaskedColumn (column_t* column)
     {
 	/* calculate unclipped screen coordinates */
 	/*  for post */
-	topscreen = sprtopscreen + spryscale*column->topdelta;
-	bottomscreen = topscreen + spryscale*column->length;
+	topscreen = sprtop + scale*column->topdelta;
+	bottomscreen = topscreen + scale*column->length;
 
-	dc_yl = (topscreen+FRACUNIT-1)>>FRACBITS;
-	dc_yh = (bottomscreen-1)>>FRACBITS;
+	yl = (topscreen+FRACUNIT-1)>>FRACBITS;
+	yh = (bottomscreen-1)>>FRACBITS;
 		
-	if (dc_yh >= mfloorclip[dc_x])
-	    dc_yh = mfloorclip[dc_x]-1;
-	if (dc_yl <= mceilingclip[dc_x])
-	    dc_yl = mceilingclip[dc_x]+1;
+	if (yh >= fclip)
+	    yh = fclip-1;
+	if (yl <= cclip)
+	    yl = cclip+1;
+	dc_yl = yl;
+	dc_yh = yh;
 
-	if (dc_yl <= dc_yh)
+	if (yl <= yh)
 	{
 	    dc_source = (byte *)column + 3;
 	    dc_texturemid = basetexturemid - (column->topdelta<<FRACBITS);
@@ -430,19 +442,31 @@ R_DrawVisSprite
     spryscale = vis->scale;
     sprtopscreen = centeryfrac - FixedMul(dc_texturemid,spryscale);
 	
-    for (dc_x=vis->x1 ; dc_x<=vis->x2 ; dc_x++, frac += vis->xiscale)
+    /* Loop in locals (three loads per global under Helios); dc_x is */
+    /*  set for each drawn column and ends as in the original loop. */
     {
-	/* strip rendering: frac keeps stepping, only drawing is skipped */
-	if (dc_x < r_drawx0 || dc_x >= r_drawx1)
-	    continue;
-	texturecolumn = frac>>FRACBITS;
+	int	x;
+	int	x2 = vis->x2;
+	int	drawx0 = r_drawx0;
+	int	drawx1 = r_drawx1;
+	fixed_t	xiscale = vis->xiscale;
+
+	for (x=vis->x1 ; x<=x2 ; x++, frac += xiscale)
+	{
+	    /* strip rendering: frac keeps stepping, only drawing is skipped */
+	    if (x < drawx0 || x >= drawx1)
+		continue;
+	    texturecolumn = frac>>FRACBITS;
 #ifdef RANGECHECK
-	if (texturecolumn < 0 || texturecolumn >= SHORT(patch->width))
-	    I_Error ("R_DrawSpriteRange: bad texturecolumn");
+	    if (texturecolumn < 0 || texturecolumn >= SHORT(patch->width))
+		I_Error ("R_DrawSpriteRange: bad texturecolumn");
 #endif
-	column = (column_t *) ((byte *)patch +
-			       LONG(patch->columnofs[texturecolumn]));
-	R_DrawMaskedColumn (column);
+	    column = (column_t *) ((byte *)patch +
+				   LONG(patch->columnofs[texturecolumn]));
+	    dc_x = x;
+	    R_DrawMaskedColumn (column);
+	}
+	dc_x = x;
     }
 
     colfunc = basecolfunc;
@@ -848,8 +872,10 @@ void R_SortVisSprites (void)
 void R_DrawSprite (vissprite_t* spr)
 {
     drawseg_t*		ds;
-    short		clipbot[SCREENWIDTH];
-    short		cliptop[SCREENWIDTH];
+    /* static: 1280 bytes would not fit the renderer's on-chip stack */
+    /*  (-faststack); R_DrawSprite is not recursive. */
+    static clip_t	clipbot[SCREENWIDTH];
+    static clip_t	cliptop[SCREENWIDTH];
     int			x;
     int			r1;
     int			r2;

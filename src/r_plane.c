@@ -57,8 +57,8 @@ visplane_t*		ceilingplane;
 
 /* ? */
 #define MAXOPENINGS	SCREENWIDTH*64
-short			openings[MAXOPENINGS];
-short*			lastopening;
+clip_t			openings[MAXOPENINGS];
+clip_t*			lastopening;
 
 
 /* */
@@ -66,8 +66,8 @@ short*			lastopening;
 /*  floorclip starts out SCREENHEIGHT */
 /*  ceilingclip starts out -1 */
 /* */
-short			floorclip[SCREENWIDTH];
-short			ceilingclip[SCREENWIDTH];
+clip_t			floorclip[SCREENWIDTH];
+clip_t			ceilingclip[SCREENWIDTH];
 
 /* */
 /* spanstart holds the start of a plane span */
@@ -422,13 +422,15 @@ void R_DrawPlanes (void)
 	    /*  by INVUL inverse mapping. */
 	    dc_colormap = colormaps;
 	    dc_texturemid = skytexturemid;
-	    for (x=pl->minx ; x <= pl->maxx ; x++)
+	    /* strip rendering: only the columns of the strip */
+	    x = pl->minx < r_drawx0 ? r_drawx0 : pl->minx;
+	    stop = pl->maxx < r_drawx1 ? pl->maxx : r_drawx1 - 1;
+	    for ( ; x <= stop ; x++)
 	    {
 		dc_yl = pl->top[x];
 		dc_yh = pl->bottom[x];
 
-		if (dc_yl <= dc_yh
-		    && x >= r_drawx0 && x < r_drawx1)	/* strip rendering */
+		if (dc_yl <= dc_yh)
 		{
 		    angle = (viewangle + xtoviewangle[x])>>ANGLETOSKYSHIFT;
 		    dc_x = x;
@@ -460,13 +462,34 @@ void R_DrawPlanes (void)
 		
 	stop = pl->maxx + 1;
 
-	for (x=pl->minx ; x<= stop ; x++)
+	/* Strip rendering: columns right of the strip only end spans that */
+	/*  are drawn up to r_drawx1-1 anyway. Stop at r_drawx1 and close */
+	/*  every open span there (as top 0xff does at maxx+1): each span */
+	/*  keeps its first column, so its texture stepping is unchanged. */
+	if (stop > r_drawx1)
+	    stop = r_drawx1 > pl->minx ? r_drawx1 : pl->minx;
+
+	/* R_MakeSpans does nothing when the column has the same top and */
+	/*  bottom as the one before (all four of its loops are empty): */
+	/*  most columns, and a call with five arguments is not free. */
 	{
-	    R_MakeSpans(x,pl->top[x-1],
-			pl->bottom[x-1],
-			pl->top[x],
-			pl->bottom[x]);
+	    byte*	top = pl->top;
+	    byte*	bottom = pl->bottom;
+
+	    for (x=pl->minx ; x< stop ; x++)
+	    {
+		if (top[x-1] != top[x] || bottom[x-1] != bottom[x])
+		    R_MakeSpans(x,top[x-1],
+				bottom[x-1],
+				top[x],
+				bottom[x]);
+	    }
 	}
+	/* x == stop: close every span still open */
+	R_MakeSpans(x,pl->top[x-1],
+		    pl->bottom[x-1],
+		    0xff,
+		    0);
 	
 	Z_ChangeTag (ds_source, PU_CACHE);
     }

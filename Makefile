@@ -66,13 +66,19 @@ check-c89:
 	    $$cc $(C89) -Wall -Wno-misleading-indentation -Wno-unused-but-set-variable \
 	      $(DEFS) $(INC) -fsyntax-only $$f || exit 1; \
 	  done; \
+	  $$cc $(C89) -Wall -D__TRAN -Igds -Itests/fake_helios \
+	    -fsyntax-only gds/helios/gdsrecv.c gds/helios/gdsfast.c || exit 1; \
 	done; echo "C89 check: OK (no errors)"
 
 $(B)/test/test_fixedmul: tests/test_fixedmul.c src/m_fixed.c | $(B)/test
 	$(CC) -std=gnu99 $(ARCH) -O2 $(INC) -Isrc $^ -o $@
 
-test: $(B)/test/test_fixedmul
+$(B)/test/test_placestrip: tests/test_placestrip.c gds/gds_scale.c | $(B)/test
+	$(CC) -std=gnu99 $(ARCH) -O2 $(INC) $^ -o $@
+
+test: $(B)/test/test_fixedmul $(B)/test/test_placestrip
 	$(B)/test/test_fixedmul
+	$(B)/test/test_placestrip
 
 # Helios' compiler has an unsigned plain char (limits.h: CHAR_MIN 0).
 # Plays the 3 demos with -funsigned-char and compares frame by frame with
@@ -108,4 +114,3 @@ clean:
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
 .PHONY: all check-c89 check-uchar check-align test clean
-

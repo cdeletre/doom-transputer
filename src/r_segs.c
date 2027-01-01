@@ -92,7 +92,7 @@ fixed_t		bottomstep;
 
 lighttable_t**	walllights;
 
-short*		maskedtexturecol;
+clip_t*		maskedtexturecol;
 
 
 
@@ -159,11 +159,20 @@ R_RenderMaskedSegRange
 	dc_colormap = fixedcolormap;
     
     /* draw the columns */
-    for (dc_x = x1 ; dc_x <= x2 ; dc_x++)
+    /* Loop counter and invariants in locals (three loads per global */
+    /*  under Helios); dc_x is set for each column, as before. */
     {
+    int		x;
+    int		drawx0 = r_drawx0;
+    int		drawx1 = r_drawx1;
+    clip_t*	mcol = maskedtexturecol;
+
+    for (x = x1 ; x <= x2 ; x++)
+    {
+	dc_x = x;
 	/* calculate lighting */
-	if (maskedtexturecol[dc_x] != MAXSHORT
-	    && dc_x >= r_drawx0 && dc_x < r_drawx1)	/* strip rendering */
+	if (mcol[x] != MAXSHORT
+	    && x >= drawx0 && x < drawx1)	/* strip rendering */
 	{
 	    if (!fixedcolormap)
 	    {
@@ -180,195 +189,25 @@ R_RenderMaskedSegRange
 	    
 	    /* draw the texture */
 	    col = (column_t *)( 
-		(byte *)R_GetColumn(texnum,maskedtexturecol[dc_x]) -3);
+		(byte *)R_GetColumn(texnum,mcol[x]) -3);
 			
 	    R_DrawMaskedColumn (col);
-	    maskedtexturecol[dc_x] = MAXSHORT;
+	    mcol[x] = MAXSHORT;
 	}
 	spryscale += rw_scalestep;
     }
-	
-}
-
-
-
-
-/* */
-/* R_RenderSegLoop */
-/* Draws zero, one, or two textures (and possibly a masked */
-/*  texture) for walls. */
-/* Can draw or mark the starting pixel of floor and ceiling */
-/*  textures. */
-/* CALLED: CORE LOOPING ROUTINE. */
-/* */
-#define HEIGHTBITS		12
-#define HEIGHTUNIT		(1<<HEIGHTBITS)
-
-void R_RenderSegLoop (void)
-{
-    angle_t		angle;
-    unsigned		index;
-    int			yl;
-    int			yh;
-    int			mid;
-    fixed_t		texturecolumn;
-    int			top;
-    int			bottom;
-    boolean		drawcol;	/* column inside this node's strip? */
-
-    texturecolumn = 0;
-	
-    for ( ; rw_x < rw_stopx ; rw_x++)
-    {
-	/* Strip rendering: geometry (clip arrays, visplanes, stepping) is
-	   computed for every column so that all nodes stay bit-identical;
-	   only the pixel drawing is restricted to [r_drawx0, r_drawx1). */
-	drawcol = (rw_x >= r_drawx0 && rw_x < r_drawx1);
-
-	/* mark floor / ceiling areas */
-	yl = (topfrac+HEIGHTUNIT-1)>>HEIGHTBITS;
-
-	/* no space above wall? */
-	if (yl < ceilingclip[rw_x]+1)
-	    yl = ceilingclip[rw_x]+1;
-	
-	if (markceiling)
-	{
-	    top = ceilingclip[rw_x]+1;
-	    bottom = yl-1;
-
-	    if (bottom >= floorclip[rw_x])
-		bottom = floorclip[rw_x]-1;
-
-	    if (top <= bottom)
-	    {
-		ceilingplane->top[rw_x] = top;
-		ceilingplane->bottom[rw_x] = bottom;
-	    }
-	}
-		
-	yh = bottomfrac>>HEIGHTBITS;
-
-	if (yh >= floorclip[rw_x])
-	    yh = floorclip[rw_x]-1;
-
-	if (markfloor)
-	{
-	    top = yh+1;
-	    bottom = floorclip[rw_x]-1;
-	    if (top <= ceilingclip[rw_x])
-		top = ceilingclip[rw_x]+1;
-	    if (top <= bottom)
-	    {
-		floorplane->top[rw_x] = top;
-		floorplane->bottom[rw_x] = bottom;
-	    }
-	}
-	
-	/* texturecolumn and lighting are independent of wall tiers */
-	if (segtextured && drawcol)
-	{
-	    /* calculate texture offset */
-	    angle = (rw_centerangle + xtoviewangle[rw_x])>>ANGLETOFINESHIFT;
-	    texturecolumn = rw_offset-FixedMul(finetangent[angle],rw_distance);
-	    texturecolumn >>= FRACBITS;
-	    /* calculate lighting */
-	    index = rw_scale>>LIGHTSCALESHIFT;
-
-	    if (index >=  MAXLIGHTSCALE )
-		index = MAXLIGHTSCALE-1;
-
-	    dc_colormap = walllights[index];
-	    dc_x = rw_x;
-	    dc_iscale = 0xffffffffu / (unsigned)rw_scale;
-	}
-	
-	/* draw the wall tiers */
-	if (midtexture)
-	{
-	    /* single sided line */
-	    dc_yl = yl;
-	    dc_yh = yh;
-	    dc_texturemid = rw_midtexturemid;
-	    dc_source = R_GetColumn(midtexture,texturecolumn);
-	    if (drawcol) colfunc ();
-	    ceilingclip[rw_x] = viewheight;
-	    floorclip[rw_x] = -1;
-	}
-	else
-	{
-	    /* two sided line */
-	    if (toptexture)
-	    {
-		/* top wall */
-		mid = pixhigh>>HEIGHTBITS;
-		pixhigh += pixhighstep;
-
-		if (mid >= floorclip[rw_x])
-		    mid = floorclip[rw_x]-1;
-
-		if (mid >= yl)
-		{
-		    dc_yl = yl;
-		    dc_yh = mid;
-		    dc_texturemid = rw_toptexturemid;
-		    dc_source = R_GetColumn(toptexture,texturecolumn);
-		    if (drawcol) colfunc ();
-		    ceilingclip[rw_x] = mid;
-		}
-		else
-		    ceilingclip[rw_x] = yl-1;
-	    }
-	    else
-	    {
-		/* no top wall */
-		if (markceiling)
-		    ceilingclip[rw_x] = yl-1;
-	    }
-			
-	    if (bottomtexture)
-	    {
-		/* bottom wall */
-		mid = (pixlow+HEIGHTUNIT-1)>>HEIGHTBITS;
-		pixlow += pixlowstep;
-
-		/* no space above wall? */
-		if (mid <= ceilingclip[rw_x])
-		    mid = ceilingclip[rw_x]+1;
-		
-		if (mid <= yh)
-		{
-		    dc_yl = mid;
-		    dc_yh = yh;
-		    dc_texturemid = rw_bottomtexturemid;
-		    dc_source = R_GetColumn(bottomtexture,
-					    texturecolumn);
-		    if (drawcol) colfunc ();
-		    floorclip[rw_x] = mid;
-		}
-		else
-		    floorclip[rw_x] = yh+1;
-	    }
-	    else
-	    {
-		/* no bottom wall */
-		if (markfloor)
-		    floorclip[rw_x] = yh+1;
-	    }
-			
-	    if (maskedtexture)
-	    {
-		/* save texturecol */
-		/*  for backdrawing of masked mid texture */
-		maskedtexturecol[rw_x] = texturecolumn;
-	    }
-	}
-		
-	rw_scale += rw_scalestep;
-	topfrac += topstep;
-	bottomfrac += bottomstep;
+    dc_x = x;
     }
+	
 }
+
+
+
+
+/* */
+/* R_RenderSegLoop: in r_segloop.c, a module of its own, small enough */
+/*  to be copied into the transputer's on-chip RAM (-fastcode). */
+/* */
 
 
 
@@ -725,7 +564,7 @@ R_StoreWallRange
     if ( ((ds_p->silhouette & SIL_TOP) || maskedtexture)
 	 && !ds_p->sprtopclip)
     {
-	memcpy (lastopening, ceilingclip+start, 2*(rw_stopx-start));
+	memcpy (lastopening, ceilingclip+start, sizeof(clip_t)*(rw_stopx-start));
 	ds_p->sprtopclip = lastopening - start;
 	lastopening += rw_stopx - start;
     }
@@ -733,7 +572,7 @@ R_StoreWallRange
     if ( ((ds_p->silhouette & SIL_BOTTOM) || maskedtexture)
 	 && !ds_p->sprbottomclip)
     {
-	memcpy (lastopening, floorclip+start, 2*(rw_stopx-start));
+	memcpy (lastopening, floorclip+start, sizeof(clip_t)*(rw_stopx-start));
 	ds_p->sprbottomclip = lastopening - start;
 	lastopening += rw_stopx - start;	
     }

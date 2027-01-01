@@ -1105,6 +1105,17 @@ void ST_diffDraw(void)
     ST_drawWidgets(false);
 }
 
+/* -interleave: a frame this node does not send.  The widgets draw */
+/*  only what changed since they were last drawn, and the palette is */
+/*  set again from the player's state, so skipping ST_Drawer gives the */
+/*  same status bar on the next frame that is drawn; only the request */
+/*  for a full refresh must be kept. */
+void ST_Skip (boolean fullscreen, boolean refresh)
+{
+    st_statusbaron = (!fullscreen) || automapactive;
+    st_firsttime = st_firsttime || refresh;
+}
+
 void ST_Drawer (boolean fullscreen, boolean refresh)
 {
   

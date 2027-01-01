@@ -44,6 +44,61 @@ int I_GetHeapSize (void)
     return mb_used*1024*1024;
 }
 
+/* Largest block malloc gives now (to 1 KB), by bisection. */
+static long LargestFree (void)
+{
+    long	lo = 0, hi = 64L << 20;
+    void*	q;
+
+    while (hi - lo > 1024)
+    {
+	long m = lo + (hi - lo) / 2;
+	q = malloc ((size_t) m);
+	if (q)
+	{
+	    free (q);
+	    lo = m;
+	}
+	else
+	    hi = m;
+    }
+    return lo;
+}
+
+/* -memreport: largest free block and total free memory, on stdout. */
+/*  On a 2 MB grid node Helios itself needs some free memory while */
+/*  DOOM runs (the network server starts netagent there). */
+void I_MemReport (const char* when)
+{
+    static int	on = -1;
+    long	total = 0;
+    void*	head = NULL;
+    void**	q;
+
+    if (on < 0)
+	on = M_CheckParm ("-memreport") != 0;
+    if (!on)
+	return;
+    printf ("memreport %s: largest %ld KB", when, LargestFree () >> 10);
+    /* total: chain 4 KB blocks, then give them back at once; at most */
+    /*  64 MB, because on a PC (Linux) malloc does not fail: it would */
+    /*  take all the RAM */
+    while (total < (64L << 20) && (q = (void **) malloc (4096)) != NULL)
+    {
+	*q = head;
+	head = q;
+	total += 4096;
+    }
+    while (head)
+    {
+	q = (void **) head;
+	head = *q;
+	free (q);
+    }
+    printf (", total %ld KB\n", total >> 10);
+    fflush (stdout);
+}
+
 byte* I_ZoneBase (int* size)
 {
     byte*	zone;
@@ -58,6 +113,19 @@ byte* I_ZoneBase (int* size)
 	*size = atoi (myargv[p+1]) * 1024;
     else
 	*size = mb_used*1024*1024;
+
+    /* -zonefree n: the largest free block minus n KB, for what is */
+    /*  allocated after the zone (lump directory, strip buffers) and */
+    /*  for Helios itself; the free memory of a node varies a little */
+    /*  from one boot to the next */
+    p = M_CheckParm ("-zonefree");
+    if (p && p < myargc-1)
+    {
+	*size = (int) (LargestFree () - atol (myargv[p+1]) * 1024L);
+	if (*size < 64*1024)
+	    I_Error ("I_ZoneBase: -zonefree %s leaves no zone", myargv[p+1]);
+	printf ("I_ZoneBase: %i KB (-zonefree %s)\n", *size >> 10, myargv[p+1]);
+    }
 
     zone = (byte *) malloc (*size);
     if (!zone)

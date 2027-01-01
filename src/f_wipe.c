@@ -148,10 +148,10 @@ wipe_initMelt
     /* copy start screen to main screen */
     memcpy(wipe_scr, wipe_scr_start, width*height);
     
-    /* makes this wipe faster (in theory) */
-    /* to have stuff in column-major format */
-    wipe_shittyColMajorXform((short*)wipe_scr_start, width/2, height);
-    wipe_shittyColMajorXform((short*)wipe_scr_end, width/2, height);
+    /* The original turned both screens to column-major order here */
+    /*  (wipe_shittyColMajorXform), through a 64 KB zone buffer, at the */
+    /*  moment the zone also holds the new level and screens 2 and 3. */
+    /*  wipe_doMelt reads them in row order instead: same pixels. */
     
     /* setup initial column positions */
     /* (y<0 => not ready to scroll yet) */
@@ -178,6 +178,7 @@ wipe_doMelt
     int		j;
     int		dy;
     int		idx;
+    int		sidx;
     
     short*	s;
     short*	d;
@@ -197,22 +198,24 @@ wipe_doMelt
 	    {
 		dy = (y[i] < 16) ? y[i]+1 : 8;
 		if (y[i]+dy >= height) dy = height - y[i];
-		s = &((short *)wipe_scr_end)[i*height+y[i]];
+		s = &((short *)wipe_scr_end)[y[i]*width+i];
 		d = &((short *)wipe_scr)[y[i]*width+i];
 		idx = 0;
 		for (j=dy;j;j--)
 		{
-		    d[idx] = *(s++);
+		    d[idx] = s[idx];
 		    idx += width;
 		}
 		y[i] += dy;
-		s = &((short *)wipe_scr_start)[i*height];
+		s = &((short *)wipe_scr_start)[i];
 		d = &((short *)wipe_scr)[y[i]*width+i];
 		idx = 0;
+		sidx = 0;
 		for (j=height-y[i];j;j--)
 		{
-		    d[idx] = *(s++);
+		    d[idx] = s[sidx];
 		    idx += width;
+		    sidx += width;
 		}
 		done = false;
 	    }
@@ -240,6 +243,9 @@ wipe_StartScreen
   int	width,
   int	height )
 {
+    /* screens 2 and 3 live in the zone only during a wipe (v_video.c) */
+    if (!screens[2])
+	screens[2] = (byte *) Z_Malloc (SCREENWIDTH*SCREENHEIGHT, PU_STATIC, 0);
     wipe_scr_start = screens[2];
     I_ReadScreen(wipe_scr_start);
     return 0;
@@ -252,6 +258,8 @@ wipe_EndScreen
   int	width,
   int	height )
 {
+    if (!screens[3])
+	screens[3] = (byte *) Z_Malloc (SCREENWIDTH*SCREENHEIGHT, PU_STATIC, 0);
     wipe_scr_end = screens[3];
     I_ReadScreen(wipe_scr_end);
     V_DrawBlock(x, y, 0, width, height, wipe_scr_start); /* restore start scr. */
@@ -295,6 +303,10 @@ wipe_ScreenWipe
     {
 	go = 0;
 	(*wipes[wipeno*3+2])(width, height, ticks);
+	Z_Free (screens[2]);
+	Z_Free (screens[3]);
+	screens[2] = screens[3] = NULL;
+	wipe_scr_start = wipe_scr_end = NULL;
     }
 
     return !go;

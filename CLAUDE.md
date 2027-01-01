@@ -4,14 +4,16 @@ Langue de travail : **français** (code et commentaires du cœur : comme linuxdo
 
 ## Le projet
 
-Porter DOOM (linuxdoom-1.10, GPL v2) sur un **Parsytec MultiCluster-2/32** : 32 nœuds T805 (30 MHz, 4 Mo),
-carte graphique **GDS-II** (T800 + Inmos G300, 2 Mo VRAM), hôte PC avec carte **B008**.
+Porter DOOM (linuxdoom-1.10, GPL v2) sur un **Parsytec MultiCluster-2/32** : 32 nœuds de grille T800 (25 MHz, 2 Mo),
+3 nœuds spéciaux TIP-VPU T805 (30 MHz, 4 Mo), carte graphique **GDS-II** (T800 + Inmos G300, 2 Mo VRAM), hôte PC avec carte **B008**.
 Système **Helios 1.31**, compilateur **Helios C 2.08 (Perihelion)** : C89 strict, `char` **non signé**,
 pas de `long long`, un T800 lit faux (sans erreur) sur un accès 32 bits non aligné.
 
 Le matériel est chez un ami ; ce serveur (Debian 13, x86-64) ne fait que la base PC, la simulation et les tests.
-Personne ne peut compiler pour Helios ici : tout code destiné au transputer doit passer `make check-c89`
-et les tests, puis être essayé sur le vrai MC2.
+Tout code destiné au transputer doit passer `make check-c89` et les tests. `tests/helios-emu.sh` le compile
+avec le vrai Helios C 2.08 sous un émulateur de T800 (installation Helios 1.31 hors dépôt, variable `HELIOS_EMU`)
+et joue les démos image par image contre le PC. L'émulateur ne dit rien des temps, du NCM, de la GDS-II
+ni des VPU : le code reste à essayer sur le vrai MC2.
 
 **Toute l'histoire, les faits matériels et les décisions : dans les notes de portage, hors dépôt** (aucune note d'essais dans git ni sur GitHub).
 Lire au minimum : §0 (verdict), §10 (réponses du propriétaire du matériel), §12.2 (topologie), §14.3 (timings G300),
@@ -25,7 +27,9 @@ Lire au minimum : §0 (verdict), §10 (réponses du propriétaire du matériel),
 | `gds/` | Code côté GDS-II (agrandissement 320×200 → 640×480, messages de bandes, CRC) |
 | `platform/pc/` | Couche plateforme PC sans affichage (PPM, empreintes, son muet) |
 | `sim/` | `gds_sim` : simulateur du rendu réparti (N nœuds + GDS-II) |
-| `tests/` | Tests unitaires |
+| `tests/` | Tests unitaires, essai sous l'émulateur Helios (`helios-emu.sh`), `fake_helios/` (en-têtes Helios de substitution pour `make check-c89`) |
+| `platform/helios/`, `gds/helios/` | Boucles du rendu en assembleur transputer ; récepteur GDS-II sous Helios |
+| `tools/pcprof/` | Profil par fonction d'un programme Helios sous t4 (utilise `tdis` du dépôt des outils Parsytec) |
 | `tools/mdpdf/` | `md2ms.py` (Markdown → groff → PostScript) et `mdpdf.py` (Markdown → PDF), bibliothèque standard seulement |
 | `upstream/` | Source linuxdoom-1.10 intacte (référence) |
 | `docs/` | `idees-pour-plus-tard.md` ; les notes de portage sont hors dépôt |
@@ -51,6 +55,7 @@ make test            # FixedMul exact au bit près
 make check-c89       # cœur + gds en -std=c89 -pedantic, gcc ET clang
 make check-uchar     # 3 démos identiques avec char non signé
 make check-align     # aucun accès non aligné (UBSan), démos + cartes E1
+tests/helios-emu.sh  # sous l'émulateur Helios : compile avec Helios C, 3 démos identiques au PC
 ```
 
 Les tests de démo demandent `wad/DOOM1.WAD` (v1.9 shareware) et un lien `wad/doom1.wad`.

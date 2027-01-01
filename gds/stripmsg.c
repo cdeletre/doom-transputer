@@ -16,13 +16,13 @@ static unsigned long Get32 (const unsigned char* p)
 }
 
 void StripMsg_PutHeader (unsigned char* buf, long frame, int x0, int width,
-			 int haspalette)
+			 int flags)
 {
     Put32 (buf, STRIPMSG_MAGIC);
     Put32 (buf + 4, (unsigned long) frame);
     Put32 (buf + 8, (unsigned long) x0);
     Put32 (buf + 12, (unsigned long) width);
-    Put32 (buf + 16, haspalette ? STRIPMSG_PALETTE : 0UL);
+    Put32 (buf + 16, (unsigned long) flags);
 }
 
 int StripMsg_GetHeader (const unsigned char* buf, stripmsg_t* msg)

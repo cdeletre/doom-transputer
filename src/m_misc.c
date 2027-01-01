@@ -517,7 +517,8 @@ void M_ScreenShot (void)
     char	lbmname[12];
     
     /* munge planar buffer to linear */
-    linear = screens[2];
+    /* screens[2] is only allocated during a wipe (v_video.c) */
+    linear = (byte *) Z_Malloc (SCREENWIDTH*SCREENHEIGHT, PU_STATIC, 0);
     I_ReadScreen (linear);
     
     /* find a file name to save it to */
@@ -537,6 +538,7 @@ void M_ScreenShot (void)
     WritePCXfile (lbmname, linear,
 		  SCREENWIDTH, SCREENHEIGHT,
 		  W_CacheLumpName ("PLAYPAL",PU_CACHE));
+    Z_Free (linear);
 	
     players[consoleplayer].message = "screen shot";
 }

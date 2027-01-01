@@ -35,6 +35,9 @@ R_RenderMaskedSegRange
   int		x1,
   int		x2 );
 
+/* r_segloop.c */
+void R_RenderSegLoop (void);
+
 
 #endif
 /*----------------------------------------------------------------------------- */

@@ -23,7 +23,31 @@ void GDS_DoubleH (const unsigned char* src, unsigned char* dst, int width);
    dst_pitch is the byte distance between two output lines (VRAM row). */
 void GDS_ScaleV (const unsigned char* src, unsigned char* dst, long dst_pitch);
 
+/* Place one strip (200 rows of 2*width bytes, already doubled) straight
+   into a 640x480 page: columns 2*x0 .. 2*x0+2*width-1 of every output line,
+   vertical x2.4 as GDS_ScaleV. Doing this for each strip of a frame gives
+   the same page as GDS_ScaleV on the assembled 640x200 image. */
+void GDS_PlaceStrip (const unsigned char* strip, int x0, int width,
+		     unsigned char* dst, long dst_pitch);
+
 /* Full reference scaling 320x200 -> 640x480 (pitch 640). */
-void GDS_ScaleFull (const unsigned char* src, unsigned char* dst);
+/* Builds the table GDS_PlaceStripSingle then uses for strips that are */
+/*  word aligned (width and x0 multiples of 4 and 2): 65536 words (256 */
+/*  KB), two source pixels to one doubled word, so 4 pixels cost one word */
+/*  read, two table reads and two word writes. Returns the table, or NULL */
+/*  if out of memory (the byte by byte doubling is then used). */
+const void* GDS_InitDouble16 (void);
+
+/* Same as GDS_PlaceStrip for a strip of 200 rows of width bytes, not */
+/*  doubled: each source row is doubled into its first output row, the */
+/*  repeated rows are copied from the row above. */
+void GDS_PlaceStripSingle (const unsigned char* strip, int x0, int width,
+			   unsigned char* dst, long dst_pitch);
+
+/* The whole 320x200 screen to 640x480 (PC checks: -framelog, -dumpdir). */
+/*  work: GDS_OUT_W*GDS_SRC_H bytes, given by the caller, so that a node */
+/*  that never calls this does not carry 128 KB of static buffer. */
+void GDS_ScaleFull (const unsigned char* src, unsigned char* dst,
+		    unsigned char* work);
 
 #endif

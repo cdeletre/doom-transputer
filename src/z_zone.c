@@ -129,10 +129,12 @@ void Z_Free (void* ptr)
     if (block->id != ZONEID)
 	I_Error ("Z_Free: freed a pointer without ZONEID");
 		
-    if (block->user > (void **)0x100)
+    /* unsigned: transputer addresses start at 0x80000000 (MOSTNEG), and
+       Helios C compares pointers as signed words, so "user > 0x100" was
+       false for every real pointer and *user was never cleared */
+    if ((unsigned long) block->user > 0x100)
     {
 	/* smaller values are not pointers */
-	/* Note: OS-dependend? */
 	
 	/* clear the user's mark */
 	*block->user = 0;

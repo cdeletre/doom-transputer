@@ -198,8 +198,8 @@ int*			texturewidthmask;
 /* needed for texture pegging */
 fixed_t*		textureheight;		
 int*			texturecompositesize;
-short**			texturecolumnlump;
-unsigned short**	texturecolumnofs;
+int**			texturecolumnlump;	/* int, not short: see clip_t */
+unsigned int**		texturecolumnofs;
 byte**			texturecomposite;
 
 /* for global animation */
@@ -288,8 +288,8 @@ void R_GenerateComposite (int texnum)
     int			x2;
     int			i;
     column_t*		patchcol;
-    short*		collump;
-    unsigned short*	colofs;
+    int*		collump;
+    unsigned int*	colofs;
 	
     texture = textures[texnum];
 
@@ -358,8 +358,8 @@ void R_GenerateLookup (int texnum)
     int			x1;
     int			x2;
     int			i;
-    short*		collump;
-    unsigned short*	colofs;
+    int*		collump;
+    unsigned int*	colofs;
 	
     texture = textures[texnum];
 
@@ -601,8 +601,8 @@ void R_InitTextures (void)
 			 texture->name);
 	    }
 	}		
-	texturecolumnlump[i] = Z_Malloc (texture->width*2, PU_STATIC,0);
-	texturecolumnofs[i] = Z_Malloc (texture->width*2, PU_STATIC,0);
+	texturecolumnlump[i] = Z_Malloc (texture->width*sizeof(int), PU_STATIC,0);
+	texturecolumnofs[i] = Z_Malloc (texture->width*sizeof(unsigned int), PU_STATIC,0);
 
 	j = 1;
 	while (j*2 <= texture->width)

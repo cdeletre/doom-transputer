@@ -31,6 +31,14 @@
 /* we depend on. */
 #include "m_fixed.h"
 
+/* Clip and opening arrays (floorclip, ceilingclip, openings, sprite */
+/*  clips, maskedtexturecol): int, not short as in the original. */
+/*  The T800 has no 16-bit load: Helios C reads a short with prod, a */
+/*  2-byte move and xword, some 40 cycles. The values always fit in a */
+/*  short (rows, -1, -2, MAXSHORT; texture columns are stored through */
+/*  a (short) cast), so the result is unchanged. */
+typedef int clip_t;
+
 /* We rely on the thinker data struct */
 /* to handle sound origins in sectors. */
 #include "d_think.h"
@@ -340,9 +348,9 @@ typedef struct drawseg_s
     
     /* Pointers to lists for sprite clipping, */
     /*  all three adjusted so [x1] is first value. */
-    short*		sprtopclip;		
-    short*		sprbottomclip;	
-    short*		maskedtexturecol;
+    clip_t*		sprtopclip;		
+    clip_t*		sprbottomclip;	
+    clip_t*		maskedtexturecol;
     
 } drawseg_t;
 

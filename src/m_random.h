@@ -35,6 +35,11 @@ int M_Random (void);
 /* As M_Random, but used only by the play simulation. */
 int P_Random (void);
 
+/* P_Random() - P_Random(), left call first. C leaves the order of the two
+   calls unspecified: gcc and clang call the left one first, Helios C 2.08
+   the right one, which flips the sign and desyncs demos. */
+int P_SubRandom (void);
+
 /* Fix randoms for demos. */
 void M_ClearRandom (void);
 

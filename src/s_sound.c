@@ -217,7 +217,7 @@ void S_Start(void)
     mnum = mus_runnin + gamemap - 1;
   else
   {
-    int spmus[]=
+    static int spmus[]=
     {
       /* Song - Who? - Where? */
       
@@ -368,8 +368,9 @@ S_StartSoundAtVolume
   /* cache data if necessary */
   if (!sfx->data)
   {
-    fprintf( stderr,
-	     "S_StartSoundAtVolume: 16bit and not pre-cached - wtf?\n");
+    /* (message "16bit and not pre-cached - wtf?" removed: printed for */
+    /*  every sound of this port without sound, and on the transputer */
+    /*  fprintf needs more stack than the on-chip block of -fastloop) */
 
     /* DOS remains, 8bit handling */
     /*sfx->data = (void *) W_CacheLumpNum(sfx->lumpnum, PU_MUSIC); */

@@ -54,6 +54,43 @@ rcsid[] = "$Id: m_bbox.c,v 1.1 1997/02/03 22:45:10 b1 Exp $";
  */
 #define FM_MASK32 0xFFFFFFFFUL
 
+#ifdef __TRAN
+/*
+ * Transputer: one lmul (64-bit unsigned product, 33 cycles) and one lshr,
+ * through Helios C's _operate intrinsic (see <asm.h>; declared here, as
+ * <asm.h> pulls in Helios's own "byte").  _operate (0x31, x, y, c) is
+ * lmul: x*y + c, low word in A, high word left in B.  The outer
+ * _operate (0x35, 16, ...) has only two arguments on purpose: "ldc 16"
+ * then pushes lo to B and hi to C, which is what lshr shifts.  A third
+ * argument would be loaded after the lmul and lose the high word.
+ * Signs: |a|*|b|, shifted; for a negative result, adding 65535 before
+ * the shift and negating gives the floor of the original arithmetic
+ * shift.  Checked bit for bit against the C version below by
+ * tests/helios/fmtest.c (run under Helios).
+ */
+extern int _operate (int op, ...);
+
+#define FM_LMUL16(ua, ub, c)	_operate (0x35, 16, _operate (0x31, (ua), (ub), (c)))
+
+/* With DOOM_ASM (Helios), platform/helios/r_innera.s has FixedMul, */
+/*  written by hand (same arithmetic), to run from on-chip RAM. */
+#ifndef DOOM_ASM
+fixed_t
+FixedMul
+( fixed_t	a,
+  fixed_t	b )
+{
+    unsigned ua = a < 0 ? -(unsigned) a : (unsigned) a;
+    unsigned ub = b < 0 ? -(unsigned) b : (unsigned) b;
+
+    if ((a ^ b) < 0)
+	return -(fixed_t) (unsigned) FM_LMUL16 (ua, ub, 65535);
+    return FM_LMUL16 (ua, ub, 0);
+}
+#endif /* DOOM_ASM */
+
+#else
+
 fixed_t
 FixedMul
 ( fixed_t	a,
@@ -97,6 +134,7 @@ FixedMul
 	return -(fixed_t)(FM_MASK32 - res) - 1;
     return (fixed_t) res;
 }
+#endif /* __TRAN */
 
 
 
@@ -116,10 +154,43 @@ FixedDiv
 
 
 
+#ifdef __TRAN
+static fixed_t FixedDiv2D (fixed_t a, fixed_t b);
+
+/* (|a| << 16) / |b| by ldiv (64/32 bits; first _operate argument in A: */
+/*  A divisor, B low word, C high word, quotient back in A) */
+#define FD_LDIV(hi, lo, d)	_operate (0x1a, (d), (lo), (hi))
+
+/* Same result as the double version below, bit for bit: with |a| < 2^31 */
+/*  the double quotient, rounded, never crosses an integer, so it is the */
+/*  exact quotient truncated toward zero, which ldiv gives. Overflow and */
+/*  b == 0 still go through the double version (and its I_Error). */
 fixed_t
 FixedDiv2
 ( fixed_t	a,
   fixed_t	b )
+{
+    unsigned	ua = a < 0 ? -(unsigned) a : (unsigned) a;
+    unsigned	ub = b < 0 ? -(unsigned) b : (unsigned) b;
+    unsigned	hi = ua >> 16;
+    unsigned	q;
+
+    if (hi < ub)
+    {
+	q = (unsigned) FD_LDIV (hi, ua << 16, ub);
+	if (q <= 0x7fffffffu)
+	    return (a ^ b) < 0 ? -(fixed_t) q : (fixed_t) q;
+    }
+    return FixedDiv2D (a, b);
+}
+
+static fixed_t FixedDiv2D (fixed_t a, fixed_t b)
+#else
+fixed_t
+FixedDiv2
+( fixed_t	a,
+  fixed_t	b )
+#endif /* __TRAN */
 {
 #if 0
     long long c;

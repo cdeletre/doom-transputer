@@ -102,6 +102,10 @@ STlib_drawNum
     
     int		neg;
 
+    /* unchanged number: its pixels are still on the screen (only the */
+    /*  status bar draws there; a full refresh passes refresh) */
+    if (n->oldnum == *n->num && !refresh)
+	return;
     n->oldnum = *n->num;
 
     neg = num < 0;

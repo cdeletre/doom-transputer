@@ -39,6 +39,12 @@ void I_Init (void);
 /* for the zone management. */
 byte*	I_ZoneBase (int *size);
 
+/* Calls fn(arg) with its stack in on-chip RAM when there is some (Helios */
+/*  on a transputer: up to "bytes" bytes); returns the bytes used, or 0. */
+int	I_FastCall (void (*fn) (void *), void *arg, int bytes);
+/* Moves the code of fn's source file into on-chip RAM; 1 if done. */
+int	I_FastCode (void (*fn) (void));
+
 
 /* Called by D_DoomLoop, */
 /* returns current time in tics. */
@@ -82,6 +88,9 @@ void I_Quit (void);
 /* Allocates from low memory under dos, */
 /* just mallocs under unix */
 byte* I_AllocLow (int length);
+
+/* -memreport: largest free block and total free memory */
+void I_MemReport (const char* when);
 
 void I_Tactile (int on, int off, int total);
 

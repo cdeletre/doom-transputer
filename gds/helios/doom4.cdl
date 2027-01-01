@@ -1,0 +1,19 @@
+# doom4.cdl -- DOOM rendered in 4 strips on /Cluster/01-04, shown by the
+# GDS-II on /Cluster/05. Each render node writes its strip on its file
+# descriptor 5; gdsrecv reads them on 4, 6, 8 and 10.
+#   cdl -o doom4 doom4.cdl "-framelog g3.log" "-quitafter 100"
+#   then, in the shell:  set cdl ; doom4
+# $1: extra gdsrecv options, $2: extra doom options (give "-vtime" for none)
+# The task force definition must stay on one line, and no argument may
+# contain a comma (both end the definition for the CDL compiler 2.04).
+# Paths and processor names are those of the 6-node emulated network
+# (t4-temps, helios6); adapt them to the real machine's resource map.
+# The Task Force Manager places nothing on the root processor (/Cluster/00):
+# "puid /Cluster/00" fails with "Exec format error" (found in the emulator).
+component gdsrecv { code /helios/doom/gds/gdsrecv; puid /Cluster/05; streams , , , , <| s0, , <| s1, , <| s2, , <| s3; }
+component r0 { code /helios/doom/doom; puid /Cluster/01; streams , , , , , >| s0; }
+component r1 { code /helios/doom/doom; puid /Cluster/02; streams , , , , , >| s1; }
+component r2 { code /helios/doom/doom; puid /Cluster/03; streams , , , , , >| s2; }
+component r3 { code /helios/doom/doom; puid /Cluster/04; streams , , , , , >| s3; }
+
+gdsrecv $1 -strip 0:80 -strip 80:160 -strip 160:240 -strip 240:320 ^^ r0 -vtime -zonekb 1600 -timedemo demo3 $2 -strip 0 80 -stripfd 5 ^^ r1 -vtime -zonekb 1600 -timedemo demo3 $2 -strip 80 160 -stripfd 5 ^^ r2 -vtime -zonekb 1600 -timedemo demo3 $2 -strip 160 240 -stripfd 5 ^^ r3 -vtime -zonekb 1600 -timedemo demo3 $2 -strip 240 320 -stripfd 5

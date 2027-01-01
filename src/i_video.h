@@ -44,6 +44,8 @@ void I_SetPalette (byte* palette);
 
 void I_UpdateNoBlit (void);
 void I_FinishUpdate (void);
+boolean I_FrameMine (void);	/* -interleave: this node renders the coming frame */
+void I_MarkView (void);		/* -interleave: before the view, to find its holes */
 
 /* Wait for vertical retrace or pause a bit. */
 void I_WaitVBL(int count);

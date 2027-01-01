@@ -54,7 +54,10 @@ rcsid[] = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $";
 WAD_LAYOUT_CHECK (check_wadinfo_size, sizeof(wadinfo_t) == 12);
 WAD_LAYOUT_CHECK (check_filelump_size, sizeof(filelump_t) == 16);
 WAD_LAYOUT_CHECK (check_patch_columnofs, offsetof(patch_t, columnofs) == 8);
-WAD_LAYOUT_CHECK (check_post_size, sizeof(post_t) == 2);
+/* Helios C pads every struct to a multiple of 4 (sizeof(post_t) == 4), but
+   posts are only walked through byte pointers, never by sizeof: check the
+   field offsets instead. */
+WAD_LAYOUT_CHECK (check_post_length, offsetof(post_t, length) == 1);
 
 
 
@@ -522,7 +525,14 @@ W_CacheLumpNum
     else
     {
 	/*printf ("cache hit on lump %i\n",lump); */
-	Z_ChangeTag (lumpcache[lump],tag);
+	/* Z_ChangeTag2 only stores the tag: skip the call when the block */
+	/*  already has it (R_GetColumn asks for PU_CACHE on every wall */
+	/*  column). A bad block id still goes through Z_ChangeTag's check. */
+	memblock_t*	block = (memblock_t *) ((byte *) lumpcache[lump]
+						- sizeof (memblock_t));
+
+	if (block->id != 0x1d4a11 || block->tag != tag)
+	    Z_ChangeTag (lumpcache[lump],tag);
     }
 	
     return lumpcache[lump];
@@ -544,7 +554,10 @@ W_CacheLumpName
 
 /* */
 /* W_Profile */
+/* Never called (see p_setup.c); its table takes 100 KB, so it is */
+/*  compiled only with -DW_PROFILE. */
 /* */
+#ifdef W_PROFILE
 int		info[2500][10];
 int		profilecount;
 
@@ -602,5 +615,6 @@ void W_Profile (void)
     }
     fclose (f);
 }
+#endif /* W_PROFILE */
 
 

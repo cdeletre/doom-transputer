@@ -6,8 +6,15 @@
  *   -dumpdir <dir>     saved as 640x480 PPM (scaled exactly like the GDS-II),
  *                      every -dumpevery <n> frames (default 35)
  *   -strip <x0> <x1>   render only screen columns [x0, x1) (render node)
- *   -stripfd <fd>      send the strip, doubled horizontally, on file
- *                      descriptor <fd> (stand-in for a transputer link)
+ *   -stripfd <fd>      send the strip on file descriptor <fd> (stand-in
+ *                      for a transputer link), as rendered: the GDS-II
+ *                      doubles it (STRIPMSG_SINGLE)
+ *   -stripx2           send it doubled horizontally (older gdsrecv)
+ *   -interleave <k> <i> render and send only the frames f with f % k == i
+ *                      (the game logic still runs on every frame)
+ *   -stripbufs <n>     strips queued for the link, 1 to 8 (default 8:
+ *                      the nodes run a few frames ahead of the GDS-II;
+ *                      with -interleave, 1 is enough)
  *
  * PC only (POSIX write()); never compiled for the transputer.
  */
@@ -17,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 
 #include "doomdef.h"
 #include "doomstat.h"
@@ -39,26 +47,28 @@ static long		frameno = 0;
 static FILE*		framelog = NULL;
 static const char*	dumpdir = NULL;
 static int		dumpevery = 35;
+/* Strip stream (i_send.c): sent in the background on Helios */
+int		I_SendOpen (int fd, long size, int nbuf);
+unsigned char*	I_SendBuffer (void);
+void		I_SendQueue (long len);
+int		I_SendFlush (void);
+
 static int		stripfd = -1;
+static int		stripx2;	/* -stripx2: doubled on the node */
 static long		quitafter = 0;	/* -quitafter n: exit after n frames */
+static long		il_k = 1, il_i = 0;	/* -interleave k i */
+static boolean		il_marked;	/* the view was filled with HOLEMARK */
 
-static unsigned char	scaled[GDS_OUT_W * GDS_OUT_H];
-static unsigned char	stripbuf[2 * SCREENWIDTH * SCREENHEIGHT];
+/* A palette index that no COLORMAP table produces (checked in DOOM1.WAD: */
+/*  168 190 191 208 224 240 247), so never drawn by the 3D renderer, nor */
+/*  present in the fonts and menu patches drawn over the view. */
+#define HOLEMARK	247
 
-static void WriteAll (int fd, const void* buf, long len)
-{
-    const unsigned char* p = (const unsigned char*) buf;
-    long	n;
-
-    while (len > 0)
-    {
-	n = (long) write (fd, p, (size_t) len);
-	if (n <= 0)
-	    I_Error ("I_FinishUpdate: link write failed");
-	p += n;
-	len -= n;
-    }
-}
+/* 640x480 image and GDS_ScaleFull's work buffer (435 KB): allocated */
+/*  only for -framelog and -dumpdir, so that a render node on a 2 MB */
+/*  grid node keeps that memory for its zone */
+static unsigned char*	scaled;
+static unsigned char*	scalework;
 
 void I_InitGraphics (void)
 {
@@ -86,6 +96,14 @@ void I_InitGraphics (void)
     if (dumpevery < 1)
 	dumpevery = 1;
 
+    if (framelog || dumpdir)
+    {
+	scaled = malloc ((size_t) GDS_OUT_W * GDS_OUT_H);
+	scalework = malloc ((size_t) GDS_OUT_W * GDS_SRC_H);
+	if (!scaled || !scalework)
+	    I_Error ("no memory for -framelog / -dumpdir (435 KB)");
+    }
+
     p = M_CheckParm ("-strip");
     if (p && p < myargc-2)
     {
@@ -97,9 +115,29 @@ void I_InitGraphics (void)
 		     r_stripx0, r_stripx1, SCREENWIDTH);
     }
 
+    p = M_CheckParm ("-interleave");
+    if (p && p < myargc-2)
+    {
+	il_k = atol (myargv[p+1]);
+	il_i = atol (myargv[p+2]);
+	if (il_k < 1 || il_i < 0 || il_i >= il_k)
+	    I_Error ("bad -interleave %ld %ld (0 <= i < k)", il_k, il_i);
+    }
+
     p = M_CheckParm ("-stripfd");
     if (p && p < myargc-1)
 	stripfd = atoi (myargv[p+1]);
+    stripx2 = M_CheckParm ("-stripx2") != 0;
+
+    /* -stripfile f: same stream as -stripfd, written to a file (Helios
+       nodes in the emulator; replayed into gds_sim afterwards) */
+    p = M_CheckParm ("-stripfile");
+    if (p && p < myargc-1)
+    {
+	stripfd = open (myargv[p+1], O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	if (stripfd < 0)
+	    I_Error ("can't create strip file %s", myargv[p+1]);
+    }
 }
 
 void I_ShutdownGraphics (void)
@@ -122,6 +160,8 @@ void I_ShutdownGraphics (void)
     }
     if (stripfd >= 0)
     {
+	if (!I_SendFlush ())
+	    fprintf (stderr, "I_ShutdownGraphics: strip stream write failed\n");
 	close (stripfd);
 	stripfd = -1;
     }
@@ -173,44 +213,138 @@ static void DumpPPM (void)
 
 static void SendStrip (void)
 {
-    unsigned char	hdr[STRIPMSG_HDRSIZE];
     int			width = r_stripx1 - r_stripx0;
     int			y;
+    int			flags = stripx2 ? 0 : STRIPMSG_SINGLE;
+    int			p;
+    long		off;
+    unsigned char*	buf;
+    static int		opened = 0;
 
-    StripMsg_PutHeader (hdr, frameno, r_stripx0, width, palettechanged);
-    WriteAll (stripfd, hdr, STRIPMSG_HDRSIZE);
-    if (palettechanged)
-	WriteAll (stripfd, palette, 768);
+    if (!opened)
+    {
+	opened = 1;
+	p = M_CheckParm ("-stripbufs");
+	/* buffers of the size of a message in the format sent */
+	if (!I_SendOpen (stripfd, STRIPMSG_HDRSIZE + 768
+			 + (il_k > 1 ? 4 + 4L*STRIPMSG_MAXHOLES : 0)
+			 + STRIPMSG_PIXBYTES (flags, width),
+			 p && p < myargc-1 ? atoi (myargv[p+1]) : 8))
+	    I_Error ("I_FinishUpdate: cannot set up the strip stream");
+    }
+    buf = I_SendBuffer ();
+    if (!buf)
+	I_Error ("I_FinishUpdate: link write failed");
+    if (palettechanged || il_k > 1)	/* interleaved: palette every time */
+	flags |= STRIPMSG_PALETTE;
+    if (il_marked)
+	flags |= STRIPMSG_HOLES;
+    StripMsg_PutHeader (buf, frameno, r_stripx0, width, flags);
+    off = STRIPMSG_HDRSIZE;
+    if (flags & STRIPMSG_PALETTE)
+    {
+	memcpy (buf + off, palette, 768);
+	off += 768;
+    }
+    if (flags & STRIPMSG_HOLES)
+    {
+	/* the strip's part of the view, still HOLEMARK after the drawers */
+	long		n = 0, noff = off;
+	int		x, xa, xb;
+	unsigned char*	row;
 
-    /* horizontal x2 done here, on the render node */
-    for (y = 0; y < SCREENHEIGHT; y++)
-	GDS_DoubleH (screens[0] + y*SCREENWIDTH + r_stripx0,
-		     stripbuf + (long) y*2*width, width);
-    WriteAll (stripfd, stripbuf, (long) 2*width*SCREENHEIGHT);
+	off += 4;
+	xa = r_stripx0 > viewwindowx ? r_stripx0 : viewwindowx;
+	xb = r_stripx1 < viewwindowx + scaledviewwidth
+	    ? r_stripx1 : viewwindowx + scaledviewwidth;
+	for (y = viewwindowy; y < viewwindowy + viewheight; y++)
+	{
+	    row = screens[0] + y*SCREENWIDTH;
+	    for (x = xa; x < xb; x++)
+		if (row[x] == HOLEMARK)
+		{
+		    if (n == STRIPMSG_MAXHOLES)
+			I_Error ("SendStrip: more than %d undrawn pixels at "
+				 "frame %ld", STRIPMSG_MAXHOLES, frameno);
+		    buf[off++] = (unsigned char) x;
+		    buf[off++] = (unsigned char) (x >> 8);
+		    buf[off++] = (unsigned char) y;
+		    buf[off++] = 0;
+		    n++;
+		}
+	}
+	buf[noff] = (unsigned char) n;
+	buf[noff+1] = (unsigned char) (n >> 8);
+	buf[noff+2] = 0;
+	buf[noff+3] = 0;
+    }
+
+    if (stripx2)
+	/* horizontal x2 done here, on the render node */
+	for (y = 0; y < SCREENHEIGHT; y++)
+	    GDS_DoubleH (screens[0] + y*SCREENWIDTH + r_stripx0,
+			 buf + off + (long) y*2*width, width);
+    else
+	for (y = 0; y < SCREENHEIGHT; y++)
+	    memcpy (buf + off + (long) y*width,
+		    screens[0] + y*SCREENWIDTH + r_stripx0, (size_t) width);
+    I_SendQueue (off + STRIPMSG_PIXBYTES (flags, width));
+}
+
+/* true if this node renders and sends the coming frame (-interleave) */
+boolean I_FrameMine (void)
+{
+    return (frameno % il_k) == il_i;
+}
+
+/* -interleave: the view pixels that the renderer leaves undrawn (rare */
+/*  "hall of mirrors" gaps) keep the previous frame on a single node; the */
+/*  view is filled with HOLEMARK first, and the holes sent to the GDS-II. */
+void I_MarkView (void)
+{
+    int		y;
+
+    il_marked = il_k > 1;
+    if (il_marked)
+	for (y = viewwindowy; y < viewwindowy + viewheight; y++)
+	    memset (screens[0] + y*SCREENWIDTH + viewwindowx, HOLEMARK,
+		    (size_t) scaledviewwidth);
 }
 
 void I_FinishUpdate (void)
 {
     unsigned long	crc320, crc640;
+    boolean		mine = I_FrameMine ();
 
-    if (framelog || dumpdir)
+    if (mine && (framelog || dumpdir))
     {
-	GDS_ScaleFull (screens[0], scaled);
+	GDS_ScaleFull (screens[0], scaled, scalework);
 	crc320 = CRC32_Update (0, screens[0], (long) SCREENWIDTH*SCREENHEIGHT);
 	crc320 = CRC32_Update (crc320, palette, 768);
 	crc640 = CRC32_Update (0, scaled, (long) GDS_OUT_W*GDS_OUT_H);
 	crc640 = CRC32_Update (crc640, palette, 768);
 	if (framelog)
+	{
 	    fprintf (framelog, "%ld %08lx %08lx\n", frameno, crc320, crc640);
+	    /* Helios : un flux resté inactif plus d'environ une minute bloque
+	       (serveur hote de l'emulateur) ; on ecrit donc chaque ligne. */
+	    fflush (framelog);
+	}
 	if (dumpdir && (frameno % dumpevery) == 0)
 	    DumpPPM ();
     }
 
-    if (stripfd >= 0)
+    if (mine && stripfd >= 0)
 	SendStrip ();
 
     palettechanged = 0;
     frameno++;
+    if (frameno == 1 || frameno % 500 == 0)
+    {
+	char	when[32];
+	sprintf (when, "frame %ld", frameno);
+	I_MemReport (when);
+    }
     if (quitafter && frameno >= quitafter)
 	I_Quit ();
 }

@@ -507,15 +507,23 @@ extern char*	mapnames[];
 /* */
 void ST_Stop(void);
 
+/* BG is written here only: draw it again only when what it shows */
+/*  changes (the render node of d_logic.c refreshes every frame) */
+static int	bgdrawn = -1;	/* netgame * MAXPLAYERS + consoleplayer */
+
 void ST_refreshBackground(void)
 {
 
     if (st_statusbaron)
     {
-	V_DrawPatch(ST_X, 0, BG, sbar);
+	if (bgdrawn != (netgame ? 1 : 0) * MAXPLAYERS + consoleplayer)
+	{
+	    V_DrawPatch(ST_X, 0, BG, sbar);
 
-	if (netgame)
-	    V_DrawPatch(ST_FX, 0, BG, faceback);
+	    if (netgame)
+		V_DrawPatch(ST_FX, 0, BG, faceback);
+	    bgdrawn = (netgame ? 1 : 0) * MAXPLAYERS + consoleplayer;
+	}
 
 	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X, ST_Y, FG);
     }
@@ -1475,6 +1483,16 @@ void ST_Start (void)
     st_stopped = false;
     ST_TrackReset ();
 
+}
+
+/* render node (d_logic.c): as ST_Start, without ST_Stop's palette, */
+/*  which ST_Drawer sets again (ST_initData clears st_palette) */
+void ST_Restart (void)
+{
+    ST_initData();
+    ST_createWidgets();
+    st_stopped = false;
+    ST_TrackReset ();
 }
 
 void ST_Stop (void)

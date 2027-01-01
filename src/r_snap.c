@@ -10,6 +10,7 @@ typedef struct
     const unsigned char*	q;
     long			left;	/* bytes still free / unread */
     int				bad;
+    int				word;	/* T800: q is 4-aligned, read words */
 } rs_io_t;
 
 static void PutL (rs_io_t* io, long v)
@@ -21,6 +22,16 @@ static void PutL (rs_io_t* io, long v)
 	io->bad = 1;
 	return;
     }
+#ifdef __TRAN
+    /* the T800 is little-endian with a 32-bit long: the same bytes */
+    if (io->word)
+    {
+	*(long *) io->p = v;
+	io->p += 4;
+	io->left -= 4;
+	return;
+    }
+#endif
     io->p[0] = (unsigned char) (u & 255);
     io->p[1] = (unsigned char) ((u >> 8) & 255);
     io->p[2] = (unsigned char) ((u >> 16) & 255);
@@ -38,6 +49,17 @@ static long GetL (rs_io_t* io)
 	io->bad = 1;
 	return 0;
     }
+#ifdef __TRAN
+    /* the T800 is little-endian with a 32-bit long: the same value */
+    if (io->word)
+    {
+	long	v = *(const long *) io->q;
+
+	io->q += 4;
+	io->left -= 4;
+	return v;
+    }
+#endif
     u = (unsigned long) io->q[0] | ((unsigned long) io->q[1] << 8)
 	| ((unsigned long) io->q[2] << 16) | ((unsigned long) io->q[3] << 24);
     io->q += 4;
@@ -87,6 +109,8 @@ long RS_Encode (const rsnap_t* s, unsigned char* buf, long max)
     io.q = 0;
     io.left = max;
     io.bad = 0;
+    /* every field is 4 bytes: aligned all along if the buffer is */
+    io.word = ((unsigned long) buf & 3) == 0;
 
     if (s->numsectors < 0 || s->numsectors > RS_MAXSECTORS
 	|| s->numsides < 0 || s->numsides > RS_MAXSIDES
@@ -221,6 +245,9 @@ int RS_Decode (rsnap_t* s, const unsigned char* buf, long len)
     io.q = buf;
     io.left = len;
     io.bad = 0;
+    /* every field is 4 bytes: aligned all along if the buffer is (a T800 */
+    /*  reads an unaligned word wrong, without an error) */
+    io.word = ((unsigned long) buf & 3) == 0;
 
     if (GetL (&io) != RS_MAGIC)
 	return 0;

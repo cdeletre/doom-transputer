@@ -49,6 +49,8 @@ static const char*	dumpdir = NULL;
 static int		dumpevery = 35;
 /* Strip stream (i_send.c): sent in the background on Helios */
 int		I_SendOpen (int fd, long size, int nbuf);
+int		I_SendUseLink (int link, const char* sync, int n);
+int		I_SendLinkEnd (int n);
 unsigned char*	I_SendBuffer (void);
 void		I_SendQueue (long len);
 int		I_SendFlush (void);
@@ -133,6 +135,14 @@ void I_InitGraphics (void)
     p = M_CheckParm ("-stripfd");
     if (p && p < myargc-1)
 	stripfd = atoi (myargv[p+1]);
+    /* -stripdumb L: the strip stream on link L in dumb mode (Helios), set
+       now, long before the first image: the GDS-II does the same when it
+       starts, and the link must carry no Helios traffic in between */
+    p = M_CheckParm ("-stripdumb");
+    if (p && p < myargc-1
+	&& !I_SendUseLink (atoi (myargv[p+1]), STRIPMSG_SYNC, STRIPMSG_SYNCLEN))
+	I_Error ("I_InitGraphics: link %s cannot be used in dumb mode",
+		 myargv[p+1]);
     stripx2 = M_CheckParm ("-stripx2") != 0;
 
     /* -stripfile f: same stream as -stripfd, written to a file (Helios
@@ -166,7 +176,7 @@ void I_ShutdownGraphics (void)
     }
     if (stripfd >= 0)
     {
-	if (!I_SendFlush ())
+	if (!I_SendFlush () || !I_SendLinkEnd (STRIPMSG_HDRSIZE))
 	    fprintf (stderr, "I_ShutdownGraphics: strip stream write failed\n");
 	close (stripfd);
 	stripfd = -1;
@@ -272,6 +282,28 @@ static void SendStrip (void)
 	{
 	    row = screens[0] + y*SCREENWIDTH;
 	    for (x = xa; x < xb; x++)
+	    {
+		/* four pixels at a time where none is HOLEMARK (the */
+		/*  common case): a zero byte of w = pixels ^ HOLEMARK*4 */
+		while ((x & 3) == 0 && x + 4 <= xb)
+		{
+#ifdef __TRAN
+		    /* one word: row + x is 4-aligned (SCREENWIDTH 320) */
+		    unsigned long	w = *(const unsigned long *) (row + x);
+#else
+		    unsigned long	w = (unsigned long) row[x]
+			| ((unsigned long) row[x+1] << 8)
+			| ((unsigned long) row[x+2] << 16)
+			| ((unsigned long) row[x+3] << 24);
+#endif
+
+		    w ^= 0x01010101UL * HOLEMARK;
+		    if (((w - 0x01010101UL) & ~w & 0x80808080UL) != 0)
+			break;		/* a HOLEMARK among the four */
+		    x += 4;
+		}
+		if (x >= xb)
+		    break;
 		if (row[x] == HOLEMARK)
 		{
 		    if (n == STRIPMSG_MAXHOLES)
@@ -283,6 +315,7 @@ static void SendStrip (void)
 		    buf[off++] = 0;
 		    n++;
 		}
+	    }
 	}
 	buf[noff] = (unsigned char) n;
 	buf[noff+1] = (unsigned char) (n >> 8);

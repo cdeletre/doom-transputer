@@ -55,6 +55,10 @@ void I_SendWantScreen (void);	/* -logic: displayed image, please */
 /* links to the other nodes (platform/pc/i_link.c): 0 at end of file */
 int I_LinkWrite (int fd, const void* buf, long len);
 int I_LinkRead (int fd, void* buf, long len);
+/* i_lasync.c: a write handed to a writer process per slot (0-31) on */
+/*  Helios, done at once elsewhere; buf unchanged until the wait */
+int I_LinkWriteAsync (int slot, int fd, const void* buf, long len);
+int I_LinkAsyncWait (int slot);
 
 /* Wait for vertical retrace or pause a bit. */
 void I_WaitVBL(int count);

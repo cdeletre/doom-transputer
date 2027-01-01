@@ -1,0 +1,27 @@
+# logic8.cdl -- DOOM with the central logic node: LOGIC (the game) on /Cluster/01,
+# 8 render nodes on /Cluster/02 /Cluster/03 /Cluster/04 /Cluster/05 /Cluster/07 /Cluster/08 /Cluster/09 /Cluster/10, the GDS-II on /Cluster/06
+# (the emulated logic11 network of TransEmu: HELIOS.SH -grille).
+#   cdl -o doom4 gds/logic8.cdl "-framelog g3.log" "-quitafter 100"
+#   then, in the shell:  set cdl ; doom4
+# $1: extra gdsrecv options, $2: extra doom options (give "-vtime" for none)
+# LOGIC writes to gdsrecv on fd 3 and reads it on 4; it writes to render node
+# i on 5+2i and reads its returns on 6+2i; a render node reads LOGIC on 4,
+# writes its returns on 5 and its image on 3; gdsrecv reads LOGIC on 4,
+# writes to it on 5 and reads render node i on 6+2i.
+# The task force definition must stay on one line, and no argument may
+# contain a comma (both end the definition for the CDL compiler 2.04).
+# Helios boots these processors one after the other: wait for the last one
+# (ls /Cluster/NN/tasks) before running the task force.
+
+component gdsrecv { code /helios/doom/gds/gdsrecv; puid /Cluster/06; streams , , , , <| g, >| b, <| i0,, <| i1,, <| i2,, <| i3,, <| i4,, <| i5,, <| i6,, <| i7; }
+component lg { code /helios/doom/doom; puid /Cluster/01; streams , , , >| g, <| b, >| s0, <| r0, >| s1, <| r1, >| s2, <| r2, >| s3, <| r3, >| s4, <| r4, >| s5, <| r5, >| s6, <| r6, >| s7, <| r7; }
+component n0 { code /helios/doom/doom; puid /Cluster/02; streams , , , >| i0, <| s0, >| r0; }
+component n1 { code /helios/doom/doom; puid /Cluster/03; streams , , , >| i1, <| s1, >| r1; }
+component n2 { code /helios/doom/doom; puid /Cluster/04; streams , , , >| i2, <| s2, >| r2; }
+component n3 { code /helios/doom/doom; puid /Cluster/05; streams , , , >| i3, <| s3, >| r3; }
+component n4 { code /helios/doom/doom; puid /Cluster/07; streams , , , >| i4, <| s4, >| r4; }
+component n5 { code /helios/doom/doom; puid /Cluster/08; streams , , , >| i5, <| s5, >| r5; }
+component n6 { code /helios/doom/doom; puid /Cluster/09; streams , , , >| i6, <| s6, >| r6; }
+component n7 { code /helios/doom/doom; puid /Cluster/10; streams , , , >| i7, <| s7, >| r7; }
+
+gdsrecv $1 -logic 8 ^^ lg -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -logic 8 -stripfd 3 ^^ n0 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n1 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n2 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n3 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n4 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n5 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n6 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3 ^^ n7 -vtime -zonekb 1600 -timedemo demo3 -fastcode -fastloop 2696 $2 -renderonly -stripfd 3

@@ -15,6 +15,8 @@
 #define I_SENDMAX	8
 
 int		I_SendOpen (int fd, long size, int nbuf);
+int		I_SendUseLink (int link, const char* sync, int n);
+int		I_SendLinkEnd (int n);
 unsigned char*	I_SendBuffer (void);
 void		I_SendQueue (long len);
 int		I_SendFlush (void);
@@ -48,6 +50,32 @@ static int WriteAll (int fd, const unsigned char* p, long n)
 static Semaphore	freeb;		/* buffers the renderer may fill */
 static Semaphore	ready;		/* buffers queued for the writer */
 
+#include <helios.h>
+#include <codes.h>
+#include <link.h>
+
+static int		slink = -1;	/* -stripdumb: a link in dumb mode */
+
+/* the link in dumb mode (linkdumb put it there) and allocated to us */
+static int UseLink (int link)
+{
+    LinkInfo	info;
+    LinkConf	conf;
+
+    if (LinkData (link, &info) < Err_Null)
+	return 0;
+    if (info.Mode != Link_Mode_Dumb)
+    {
+	conf.Flags = info.Flags;
+	conf.Id = info.Id;
+	conf.Mode = Link_Mode_Dumb;
+	conf.State = Link_State_Dumb;
+	if (Configure (conf) < Err_Null)
+	    return 0;
+    }
+    return AllocLink (link) >= Err_Null;
+}
+
 static void Writer (void)
 {
     int		k = 0;
@@ -55,13 +83,53 @@ static void Writer (void)
     for (;;)
     {
 	Wait (&ready);
-	if (!failed && !WriteAll (sfd, buf[k], len[k]))
+	if (!failed && (slink >= 0
+			? LinkOut (len[k], slink, buf[k], 600 * OneSec)
+			  != Err_Null
+			: !WriteAll (sfd, buf[k], len[k])))
 	    failed = 1;
 	Signal (&freeb);
 	k = (k + 1) % nbufs;
     }
 }
 #endif
+
+/* -stripdumb: before I_SendOpen, the stream goes on this link, in dumb */
+/*  mode, instead of a file descriptor (Helios only); the n bytes of sync */
+/*  are sent on it at once. Returns 0 if the link cannot be had. */
+int I_SendUseLink (int link, const char* sync, int n)
+{
+#ifdef __TRAN
+    if (!UseLink (link)
+	|| LinkOut (n, link, (void *) sync, 600 * OneSec) != Err_Null)
+	return 0;
+    slink = link;
+    return 1;
+#else
+    (void) link;
+    (void) sync;
+    (void) n;
+    return 0;
+#endif
+}
+
+/* after I_SendFlush, on the link of I_SendUseLink: n zero bytes, the */
+/*  end of the stream. Returns 1 without such a link, 0 if it fails. */
+int I_SendLinkEnd (int n)
+{
+#ifdef __TRAN
+    static char	zeros[64];
+
+    if (slink < 0)
+	return 1;
+    if (n > (int) sizeof zeros)
+	return 0;
+    return LinkOut (n, slink, zeros, 60 * OneSec) == Err_Null;
+#else
+    (void) n;
+    return 1;
+#endif
+}
 
 /* nbuf buffers of size bytes (nbuf clamped to 1..I_SENDMAX). Returns 0 */
 /*  if out of memory (or the writer cannot start). */

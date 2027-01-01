@@ -24,7 +24,10 @@
  * Order, so that no link waits for another in a loop: LOGIC reads node
  * i's return for its last frame before sending it a new snapshot, and
  * all returns before drawing a frame itself; a render node writes its
- * return before its image.
+ * image, then its return. Every write may wait for its reader (Helios
+ * pipes; the PC's pipes buffer 64 KB and hide it): with the return
+ * first, the node would wait for LOGIC, LOGIC for the GDS-II and the
+ * GDS-II for the node's image.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +67,102 @@ void R_ExecuteSetViewSize (void);
 static int		numrender;	/* -logic N */
 static boolean		renderonly;
 static int		logicevery;	/* -logicevery k: frames f%k==0 here */
+
+/* -logicprof: seconds (clock) spent in each step, printed at the end */
+#include <time.h>
+/* Helios 1.31: CLK_TCK (100), no CLOCKS_PER_SEC (as d_main.c) */
+#ifndef CLOCKS_PER_SEC
+#define CLOCKS_PER_SEC	CLK_TCK
+#endif
+#ifdef __TRAN
+/* as Helios <asm.h>, which cannot be included here (helios.h defines */
+/*  byte, as doomtype.h) */
+extern int _operate (int op, ...);
+#define ldpri_()	_operate(0x1e)
+#define ldtimer_()	_operate(0x22)
+#endif
+static boolean		logicprof;
+static double		pt[16], pt0;
+
+/* -logictrace F N (with -logicprof): each step of frames F to F+N-1 with */
+/*  its start and end, microseconds of this node's own timer, printed at */
+/*  the end as "LT step frame start end" (a render node's wait for a */
+/*  snapshot carries its previous frame) */
+typedef struct { int k; long frame, t0, t1; } dl_trace_t;
+static dl_trace_t*	trace;
+static int		ntrace, maxtrace;
+static long		tracefirst, tracecount;
+
+static double DL_Now (void)
+{
+#ifdef __TRAN
+    /* the transputer timer: 1 us at high priority, 64 us at low */
+    return (double) (unsigned long) (unsigned int) ldtimer_ ()
+	/ (ldpri_ () ? 15625.0 : 1000000.0);
+#else
+    return (double) clock () / CLOCKS_PER_SEC;
+#endif
+}
+
+/* -logicprof: parts of a step, timed from the previous DL_Split (k < 0: */
+/*  start), for r_snapcap.c */
+static double		split0;
+
+void DL_Split (int k)
+{
+    double	now;
+
+    if (!logicprof)
+	return;
+    now = DL_Now ();
+    if (k >= 0 && k < 16)
+	pt[k] += now - split0;
+    split0 = now;
+}
+
+static void PT_Add (int k)
+{
+    double	now = DL_Now ();
+    long	f;
+
+    pt[k] += now - pt0;
+    f = I_GetFrameNumber ();
+    if (trace && ntrace < maxtrace && f >= tracefirst
+	&& f < tracefirst + tracecount)
+    {
+	trace[ntrace].k = k;
+	trace[ntrace].frame = f;
+	trace[ntrace].t0 = (long) (pt0 * 1e6);
+	trace[ntrace].t1 = (long) (now * 1e6);
+	ntrace++;
+    }
+}
+static const char*	ptname[16] = {
+    "LOGIC: wait for a return", "LOGIC: write a snapshot",
+    "LOGIC: screen back", "LOGIC: capture",
+    "node: wait for a snapshot", "node: map + apply",
+    "node: status bar", "node: view + messages",
+    "node: write the image", "node: write the return",
+    "node: decode (in map + apply)", "node: load a map (in map + apply)",
+    "capture: player, bar, messages", "capture: sectors and sides",
+    "capture: animations", "capture: things" };
+#define PT_START()	(pt0 = logicprof ? DL_Now () : 0)
+#define PT_ADD(k)	(logicprof ? (PT_Add (k), 0) : 0)
+
+static void PrintProf (int first, int last, long frames)
+{
+    int		k;
+
+    if (!logicprof)
+	return;
+    fprintf (stderr, "LOGICPROF %ld frames\n", frames);
+    for (k = first; k <= last; k++)
+	fprintf (stderr, "LOGICPROF %-28s %9.3f s  %7.1f ms/frame\n", ptname[k],
+		 pt[k], frames ? 1000.0 * pt[k] / frames : 0.0);
+    for (k = 0; k < ntrace; k++)
+	fprintf (stderr, "LT %d %ld %ld %ld\n", trace[k].k, trace[k].frame,
+		 trace[k].t0, trace[k].t1);
+}
 static long		delegated;	/* frames delegated so far */
 static boolean		pending[DL_MAXNODES];
 static long		pendingserial[DL_MAXNODES];
@@ -71,6 +170,8 @@ static long		pendingserial[DL_MAXNODES];
 /* allocated by DL_Init in these modes only (memory of a 2 MB node) */
 static rsnap_t*		snapp;
 static unsigned char*	sbuf;		/* 4 + RS_MAXBYTES */
+static unsigned char*	sbufs[DL_MAXNODES];	/* LOGIC: one per render */
+						/*  node, sent in the background */
 static unsigned char*	rbuf;		/* 4 + 4*DL_MAXRET */
 
 static void PutLE (unsigned char* p, long v)
@@ -152,6 +253,8 @@ static void DL_AtExit (void)
 
     for (i = 0; i < numrender; i++)
 	ReadReturn (i, 0);
+    PrintProf (0, 3, delegated);
+    PrintProf (12, 15, delegated);
 }
 
 void DL_Init (void)
@@ -170,6 +273,20 @@ void DL_Init (void)
     p = M_CheckParm ("-logicevery");
     if (p && p < myargc-1)
 	logicevery = atoi (myargv[p+1]);
+    logicprof = M_CheckParm ("-logicprof") != 0;
+    {
+	int	p = M_CheckParm ("-logictrace");
+
+	if (logicprof && p && p + 2 < myargc)
+	{
+	    tracefirst = atol (myargv[p+1]);
+	    tracecount = atol (myargv[p+2]);
+	    maxtrace = (int) (tracecount * 16 + 16);
+	    trace = malloc ((size_t) maxtrace * sizeof (*trace));
+	    if (!trace)
+		I_Error ("-logictrace: no memory for %d steps", maxtrace);
+	}
+    }
     renderonly = M_CheckParm ("-renderonly") != 0;
     if (renderonly && numrender)
 	I_Error ("-logic and -renderonly together");
@@ -204,7 +321,9 @@ boolean DL_CanDelegate (boolean wipe)
 /*  be drawn (framecount not yet counted) */
 void DL_Delegate (void)
 {
+    PT_START ();
     RS_Capture (snapp, I_GetFrameNumber ());
+    PT_ADD (3);
 }
 
 /* LOGIC: ... sent to the next render node once D_Display knows whether */
@@ -215,15 +334,24 @@ void DL_Send (boolean borderafter)
     long	n;
 
     delegated++;
+    PT_START ();
     ReadReturn (i, 1);
+    PT_ADD (0);
     snapp->borderafter = borderafter;
-    n = RS_Encode (snapp, sbuf + 4, RS_MAXBYTES);
+    /* the node's last snapshot is written: its return came after it */
+    if (!I_LinkAsyncWait (i))
+	I_Error ("DL_Delegate: render node %d stopped", i);
+    if (!sbufs[i])
+	sbufs[i] = Z_Malloc (4 + RS_MAXBYTES, PU_STATIC, 0);
+    n = RS_Encode (snapp, sbufs[i] + 4, RS_MAXBYTES);
     if (n < 0)
 	I_Error ("DL_Delegate: snapshot larger than %ld bytes", RS_MAXBYTES);
     RS_StatsAdd (n, snapp->nummobjs);
-    PutLE (sbuf, n);
-    if (!I_LinkWrite (DL_TONODE (i), sbuf, 4 + n))
+    PutLE (sbufs[i], n);
+    PT_START ();
+    if (!I_LinkWriteAsync (i, DL_TONODE (i), sbufs[i], 4 + n))
 	I_Error ("DL_Delegate: render node %d stopped", i);
+    PT_ADD (1);
     pending[i] = true;
     pendingserial[i] = RS_LevelSerial ();
     I_SetDelegate (i);
@@ -244,7 +372,11 @@ static void ScreenBack (void)
 void DL_WipeStart (void)
 {
     if (numrender && I_GetFrameNumber () > 0)
+    {
+	PT_START ();
 	ScreenBack ();
+	PT_ADD (2);
+    }
 }
 
 /* LOGIC, before drawing a frame itself: the render nodes' lines seen. */
@@ -321,32 +453,46 @@ void DL_RenderLoop (void)
     boolean	loaded = false;
     long	loadedserial = 0;
     boolean	fullscreen;
-    long	n;
+    long	n, frames = 0;
 
-    for (;;)
+    for (;; frames++)
     {
+	PT_START ();
 	if (!I_LinkRead (DL_SNAPIN, sbuf, 4))
 	{
 	    /* LOGIC has ended: flush the last image and stop */
+	    PrintProf (4, 11, frames);
 	    I_ShutdownGraphics ();
 	    exit (0);
 	}
+	PT_ADD (4);
+	PT_START ();
 	n = M_ReadLongLE (sbuf);
 	if (n <= 0 || n > RS_MAXBYTES || !I_LinkRead (DL_SNAPIN, sbuf, n))
 	    I_Error ("DL_RenderLoop: bad snapshot message (%ld bytes)", n);
 	if (!RS_Decode (snapp, sbuf, n))
 	    I_Error ("DL_RenderLoop: bad snapshot (%ld bytes)", n);
+	PT_ADD (10);
 
 	/* a new map, or the same one loaded again (death, new game) */
 	if (!loaded || snapp->levelserial != loadedserial)
 	{
-	    LoadMap (snapp);
+	    {
+		double	t = pt0;
+
+		PT_START ();
+		LoadMap (snapp);
+		PT_ADD (11);
+		pt0 = t;
+	    }
 	    loaded = true;
 	    loadedserial = snapp->levelserial;
 	}
 	RS_Apply (snapp);
 	I_SetFrameNumber (snapp->frame);
 	framecount = (int) snapp->framecount;
+	PT_ADD (5);
+	PT_START ();
 
 	/* as a frame of this node in -interleave, drawn whole: border, */
 	/*  status bar, view, messages */
@@ -356,10 +502,12 @@ void DL_RenderLoop (void)
 	/* the status bar as on its first frame after ST_Start: a widget */
 	/*  redrawn on a later refresh would first erase itself from the */
 	/*  background screen, which lacks the arms box (st_lib.c) */
-	ST_Start ();
+	ST_Restart ();
 	ST_SetTicked (snapp->st_faceindex, snapp->st_keyboxes, fullscreen);
 	ST_Drawer (fullscreen, true);
 	ST_RedoArms (snapp->st_armsmask);
+	PT_ADD (6);
+	PT_START ();
 	I_UpdateNoBlit ();
 	I_MarkView ();
 	R_RenderPlayerView (&players[displayplayer]);
@@ -367,7 +515,14 @@ void DL_RenderLoop (void)
 	if (snapp->borderafter && scaledviewwidth != 320)
 	    R_DrawViewBorder ();	/* over the messages, as D_Display */
 
+	/* return first: LOGIC waits for it before this node's next */
+	/*  snapshot, and the image may wait for the GDS-II */
+	PT_ADD (7);
+	PT_START ();
 	SendMapped ();
+	PT_ADD (9);
+	PT_START ();
 	I_FinishUpdate ();
+	PT_ADD (8);
     }
 }

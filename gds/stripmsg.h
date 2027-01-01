@@ -22,6 +22,15 @@
 
 #define STRIPMSG_MAGIC		0x52545344UL	/* "DSTR" */
 #define STRIPMSG_HDRSIZE	20
+
+/* On a link in dumb mode (-stripdumb, gdsrecv -dumb), the render node
+   first sends these 8 bytes: gdsrecv skips whatever came before them (the
+   link's last Helios traffic, a probe of an idle link). No byte repeats
+   the first one, so a plain scan finds them. */
+#define STRIPMSG_SYNC		"DOOMSYNC"
+#define STRIPMSG_SYNCLEN	8
+/* and, when it ends, STRIPMSG_HDRSIZE zero bytes: the end of the stream,
+   which a dumb link does not show otherwise */
 #define STRIPMSG_PALETTE	1
 #define STRIPMSG_SINGLE		2
 #define STRIPMSG_HOLES		4

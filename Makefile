@@ -67,7 +67,8 @@ check-c89:
 	      $(DEFS) $(INC) -fsyntax-only $$f || exit 1; \
 	  done; \
 	  $$cc $(C89) -Wall -D__TRAN -Igds -Itests/fake_helios \
-	    -fsyntax-only gds/helios/gdsrecv.c gds/helios/gdsfast.c || exit 1; \
+	    -fsyntax-only gds/helios/gdsrecv.c gds/helios/gdsfast.c \
+	    platform/pc/i_send.c platform/pc/i_lasync.c || exit 1; \
 	done; echo "C89 check: OK (no errors)"
 
 $(B)/test/test_fixedmul: tests/test_fixedmul.c src/m_fixed.c | $(B)/test

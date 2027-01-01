@@ -24,6 +24,7 @@
 #include "r_sky.h"
 #include "m_argv.h"
 #include "r_snap.h"
+#include "d_logic.h"
 
 extern int	numtextures;
 extern int	numflats;
@@ -48,6 +49,12 @@ static long	levelserial;
 /* the base: sector and side fields that the renderer reads */
 static rs_sector_t*	basesectors;
 static rs_side_t*	basesides;
+
+/* render node: what the last RS_Apply changed, to undo only that; after */
+/*  a map load (RS_SaveBase), one full reset first */
+static boolean		applyfull = true;
+static int*		dirty;		/* sectors, sides, animations, things */
+static int		ndsec, ndside, ndanim, ndthing;
 
 static void GetSector (const sector_t* sec, rs_sector_t* x)
 {
@@ -80,6 +87,28 @@ int RS_Enabled (void)
 }
 
 /* P_SetupLevel, just after P_LoadSideDefs */
+/* LOGIC: the first 16 bytes of each sector and side as they were loaded, */
+/*  which hold every field the snapshot carries: RS_Capture compares those */
+/*  first, as words, and the fields one by one only where they differ */
+/*  (NULL if the layout does not allow it) */
+#define RS_RAW	16
+static unsigned int*	rawsec;
+static unsigned int*	rawside;
+static double		st_finesec, st_fineside;	/* -snapstats */
+
+/* cur (a sector or a side) still has its raw bytes, raw advanced past */
+/*  them; a macro, with no multiplication: this runs on every sector and */
+/*  side of the map each frame */
+#ifdef __TRAN
+#define RAW_SAME(cur, raw) \
+    (((const unsigned int *) (cur))[0] == (raw)[0] \
+     && ((const unsigned int *) (cur))[1] == (raw)[1] \
+     && ((const unsigned int *) (cur))[2] == (raw)[2] \
+     && ((const unsigned int *) (cur))[3] == (raw)[3])
+#else
+#define RAW_SAME(cur, raw)	(memcmp ((cur), (raw), RS_RAW) == 0)
+#endif
+
 void RS_SaveBase (void)
 {
     int		i;
@@ -87,6 +116,7 @@ void RS_SaveBase (void)
     if (!RS_Enabled ())
 	return;
     levelserial++;
+    applyfull = true;
     basesectors = Z_Malloc (numsectors * sizeof (*basesectors), PU_LEVEL, 0);
     basesides = Z_Malloc (numsides * sizeof (*basesides), PU_LEVEL, 0);
     for (i = 0; i < numsectors; i++)
@@ -98,6 +128,20 @@ void RS_SaveBase (void)
     {
 	GetSide (&sides[i], &basesides[i]);
 	basesides[i].index = i;
+    }
+    rawsec = rawside = NULL;
+    if (sizeof (sector_t) >= RS_RAW && sizeof (side_t) >= RS_RAW
+	&& (char *) &sectors[0].lightlevel + sizeof (short)
+	   <= (char *) &sectors[0] + RS_RAW
+	&& (char *) &sides[0].midtexture + sizeof (short)
+	   <= (char *) &sides[0] + RS_RAW)
+    {
+	rawsec = Z_Malloc (numsectors * RS_RAW, PU_LEVEL, 0);
+	rawside = Z_Malloc (numsides * RS_RAW, PU_LEVEL, 0);
+	for (i = 0; i < numsectors; i++)
+	    memcpy (rawsec + 4*i, &sectors[i], RS_RAW);
+	for (i = 0; i < numsides; i++)
+	    memcpy (rawside + 4*i, &sides[i], RS_RAW);
     }
 }
 
@@ -122,6 +166,7 @@ void RS_Capture (rsnap_t* s, long frame)
     rs_sector_t	xs;
     rs_side_t	xd;
 
+    DL_Split (-1);
     s->frame = frame;
     s->framecount = framecount;
     s->episode = gameepisode;
@@ -190,35 +235,66 @@ void RS_Capture (rsnap_t* s, long frame)
 	    s->hu_lines[i][len] = 0;
     }
 
+    DL_Split (12);
     /* sectors and sides that differ from the base */
     n = 0;
-    for (i = 0; i < numsectors; i++)
     {
-	GetSector (&sectors[i], &xs);
-	xs.index = i;
-	if (memcmp (&xs, &basesectors[i], sizeof (xs)))
+	const sector_t*		sec = sectors;
+	const unsigned int*	raw = rawsec;
+
+	for (i = 0; i < numsectors; i++, sec++, raw += 4)
 	{
-	    if (n == RS_MAXSECTORS)
-		I_Error ("RS_Capture: more than %d sectors changed",
-			 RS_MAXSECTORS);
-	    s->sectors[n++] = xs;
+	    const rs_sector_t*	b;
+
+	    if (raw && RAW_SAME (sec, raw))
+		continue;
+	    st_finesec++;
+	    b = &basesectors[i];
+	    if (sec->floorheight != b->floorheight
+		|| sec->ceilingheight != b->ceilingheight
+		|| sec->floorpic != b->floorpic || sec->ceilingpic != b->ceilingpic
+		|| sec->lightlevel != b->lightlevel)
+	    {
+		GetSector (sec, &xs);
+		xs.index = i;
+		if (n == RS_MAXSECTORS)
+		    I_Error ("RS_Capture: more than %d sectors changed",
+			     RS_MAXSECTORS);
+		s->sectors[n++] = xs;
+	    }
 	}
     }
     s->numsectors = n;
     n = 0;
-    for (i = 0; i < numsides; i++)
     {
-	GetSide (&sides[i], &xd);
-	xd.index = i;
-	if (memcmp (&xd, &basesides[i], sizeof (xd)))
+	const side_t*		sd = sides;
+	const unsigned int*	raw = rawside;
+
+	for (i = 0; i < numsides; i++, sd++, raw += 4)
 	{
-	    if (n == RS_MAXSIDES)
-		I_Error ("RS_Capture: more than %d sides changed",
-			 RS_MAXSIDES);
-	    s->sides[n++] = xd;
+	    const rs_side_t*	b;
+
+	    if (raw && RAW_SAME (sd, raw))
+		continue;
+	    st_fineside++;
+	    b = &basesides[i];
+	    if (sd->textureoffset != b->textureoffset
+		|| sd->rowoffset != b->rowoffset
+		|| sd->toptexture != b->toptexture
+		|| sd->bottomtexture != b->bottomtexture
+		|| sd->midtexture != b->midtexture)
+	    {
+		GetSide (sd, &xd);
+		xd.index = i;
+		if (n == RS_MAXSIDES)
+		    I_Error ("RS_Capture: more than %d sides changed",
+			     RS_MAXSIDES);
+		s->sides[n++] = xd;
+	    }
 	}
     }
     s->numsides = n;
+    DL_Split (13);
 
     /* animated textures and flats */
     n = 0;
@@ -241,6 +317,7 @@ void RS_Capture (rsnap_t* s, long frame)
 	    s->anim[n++].value = flattranslation[i];
 	}
     s->numanim = n;
+    DL_Split (14);
 
     /* things, sector by sector, in thinglist order (the sprite sort */
     /*  keeps that order for things at the same distance) */
@@ -267,6 +344,25 @@ void RS_Capture (rsnap_t* s, long frame)
 	    n++;
 	}
     s->nummobjs = n;
+    DL_Split (15);
+}
+
+static void RestoreSector (int i)
+{
+    sectors[i].floorheight = basesectors[i].floorheight;
+    sectors[i].ceilingheight = basesectors[i].ceilingheight;
+    sectors[i].floorpic = (short) basesectors[i].floorpic;
+    sectors[i].ceilingpic = (short) basesectors[i].ceilingpic;
+    sectors[i].lightlevel = (short) basesectors[i].lightlevel;
+}
+
+static void RestoreSide (int i)
+{
+    sides[i].textureoffset = basesides[i].textureoffset;
+    sides[i].rowoffset = basesides[i].rowoffset;
+    sides[i].toptexture = (short) basesides[i].toptexture;
+    sides[i].bottomtexture = (short) basesides[i].bottomtexture;
+    sides[i].midtexture = (short) basesides[i].midtexture;
 }
 
 /* -snapstats: encoded size of the snapshots, printed at the end of a demo */
@@ -287,8 +383,9 @@ void RS_StatsPrint (void)
 {
     if (st_n)
 	fprintf (stderr, "SNAP images %ld octets_moyen %.0f octets_max %ld "
-		 "objets_max %ld\n", st_n, st_total / st_n, st_max,
-		 st_maxmobjs);
+		 "objets_max %ld fins_secteurs %.1f fins_cotes %.1f\n", st_n,
+		 st_total / st_n, st_max, st_maxmobjs, st_finesec / st_n,
+		 st_fineside / st_n);
 }
 
 long RS_LevelSerial (void)
@@ -310,9 +407,20 @@ void RS_Apply (const rsnap_t* s)
     long	prevsec = -1;
     int		i, k;
     char	lines[HU_MAXLINES][HU_MAXLINELENGTH+1];
+    int*	dsec;
+    int*	dside;
+    int*	danim;
+    int*	dthing;
 
     if (!pool)
 	pool = Z_Malloc ((RS_POOLMOBJS + 1) * sizeof (*pool), PU_STATIC, 0);
+    if (!dirty)
+	dirty = Z_Malloc ((RS_MAXSECTORS + RS_MAXSIDES + RS_MAXANIM
+			   + RS_POOLMOBJS) * sizeof (*dirty), PU_STATIC, 0);
+    dsec = dirty;
+    dside = dsec + RS_MAXSECTORS;
+    danim = dside + RS_MAXSIDES;
+    dthing = danim + RS_MAXANIM;
     if (s->nummobjs > RS_POOLMOBJS)
 	I_Error ("RS_Apply: %ld things, at most %d", s->nummobjs, RS_POOLMOBJS);
 
@@ -325,16 +433,38 @@ void RS_Apply (const rsnap_t* s)
     p = &players[displayplayer];
     c = &players[consoleplayer];
 
-    /* sectors and sides: the base, then what differs */
-    for (i = 0; i < numsectors; i++)
+    /* sectors, sides and animations: undo the last frame's changes */
+    /*  (all of them after a map load), then apply this frame's */
+    if (applyfull)
     {
-	sectors[i].floorheight = basesectors[i].floorheight;
-	sectors[i].ceilingheight = basesectors[i].ceilingheight;
-	sectors[i].floorpic = (short) basesectors[i].floorpic;
-	sectors[i].ceilingpic = (short) basesectors[i].ceilingpic;
-	sectors[i].lightlevel = (short) basesectors[i].lightlevel;
-	sectors[i].thinglist = NULL;
+	for (i = 0; i < numsectors; i++)
+	{
+	    RestoreSector (i);
+	    sectors[i].thinglist = NULL;
+	}
+	for (i = 0; i < numsides; i++)
+	    RestoreSide (i);
+	for (i = 0; i < numtextures; i++)
+	    texturetranslation[i] = i;
+	for (i = 0; i < numflats; i++)
+	    flattranslation[i] = i;
+	applyfull = false;
     }
+    else
+    {
+	for (i = 0; i < ndsec; i++)
+	    RestoreSector (dsec[i]);
+	for (i = 0; i < ndthing; i++)
+	    sectors[dthing[i]].thinglist = NULL;
+	for (i = 0; i < ndside; i++)
+	    RestoreSide (dside[i]);
+	for (i = 0; i < ndanim; i++)
+	    if (danim[i] < 0)
+		flattranslation[-danim[i] - 1] = -danim[i] - 1;
+	    else
+		texturetranslation[danim[i]] = danim[i];
+    }
+    ndsec = ndside = ndanim = ndthing = 0;
     for (i = 0; i < s->numsectors; i++)
     {
 	const rs_sector_t*	x = &s->sectors[i];
@@ -348,14 +478,7 @@ void RS_Apply (const rsnap_t* s)
 	sec->floorpic = (short) x->floorpic;
 	sec->ceilingpic = (short) x->ceilingpic;
 	sec->lightlevel = (short) x->lightlevel;
-    }
-    for (i = 0; i < numsides; i++)
-    {
-	sides[i].textureoffset = basesides[i].textureoffset;
-	sides[i].rowoffset = basesides[i].rowoffset;
-	sides[i].toptexture = (short) basesides[i].toptexture;
-	sides[i].bottomtexture = (short) basesides[i].bottomtexture;
-	sides[i].midtexture = (short) basesides[i].midtexture;
+	dsec[ndsec++] = (int) x->index;
     }
     for (i = 0; i < s->numsides; i++)
     {
@@ -370,13 +493,8 @@ void RS_Apply (const rsnap_t* s)
 	side->toptexture = (short) x->toptexture;
 	side->bottomtexture = (short) x->bottomtexture;
 	side->midtexture = (short) x->midtexture;
+	dside[ndside++] = (int) x->index;
     }
-
-    /* animations */
-    for (i = 0; i < numtextures; i++)
-	texturetranslation[i] = i;
-    for (i = 0; i < numflats; i++)
-	flattranslation[i] = i;
     for (i = 0; i < s->numanim; i++)
     {
 	const rs_anim_t*	x = &s->anim[i];
@@ -387,9 +505,15 @@ void RS_Apply (const rsnap_t* s)
 	       || x->value < 0 || x->value >= numtextures))
 	    I_Error ("RS_Apply: bad animation %ld %ld", x->index, x->value);
 	if (x->flat)
+	{
 	    flattranslation[x->index] = (int) x->value;
+	    danim[ndanim++] = -(int) x->index - 1;
+	}
 	else
+	{
 	    texturetranslation[x->index] = (int) x->value;
+	    danim[ndanim++] = (int) x->index;
+	}
     }
 
     /* things, in the order received */
@@ -422,6 +546,7 @@ void RS_Apply (const rsnap_t* s)
 		I_Error ("RS_Apply: things of sector %ld not together",
 			 x->sector);
 	    sectors[x->sector].thinglist = mo;
+	    dthing[ndthing++] = (int) x->sector;
 	}
 	prev = mo;
 	prevsec = x->sector;

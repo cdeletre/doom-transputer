@@ -59,6 +59,7 @@ void ST_RedoArms (const long mask[6]);	/* render node, after ST_Drawer */
 
 /* Called when the console player is spawned on each level. */
 void ST_Start (void);
+void ST_Restart (void);	/* render node: ST_Start, no palette */
 
 /* Called by startup code. */
 void ST_Init (void);

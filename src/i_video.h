@@ -47,6 +47,15 @@ void I_FinishUpdate (void);
 boolean I_FrameMine (void);	/* -interleave: this node renders the coming frame */
 void I_MarkView (void);		/* -interleave: before the view, to find its holes */
 
+/* central logic node (d_logic.c) */
+void I_SetDelegate (int node);	/* -logic: this frame is drawn by that node */
+void I_SetFrameNumber (long f);	/* -renderonly: frame number from the snapshot */
+long I_GetFrameNumber (void);
+void I_SendWantScreen (void);	/* -logic: displayed image, please */
+/* links to the other nodes (platform/pc/i_link.c): 0 at end of file */
+int I_LinkWrite (int fd, const void* buf, long len);
+int I_LinkRead (int fd, void* buf, long len);
+
 /* Wait for vertical retrace or pause a bit. */
 void I_WaitVBL(int count);
 

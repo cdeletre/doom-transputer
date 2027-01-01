@@ -55,6 +55,7 @@ make test            # FixedMul exact au bit près
 make check-c89       # cœur + gds en -std=c89 -pedantic, gcc ET clang
 make check-uchar     # 3 démos identiques avec char non signé
 make check-align     # aucun accès non aligné (UBSan), démos + cartes E1
+make check-logic     # noeud de logique central : gds_sim -logic, 3 démos + boucle, identiques au mono-nœud
 tests/helios-emu.sh  # sous l'émulateur Helios : compile avec Helios C, 3 démos identiques au PC
 ```
 

@@ -58,6 +58,10 @@ static int		stripx2;	/* -stripx2: doubled on the node */
 static long		quitafter = 0;	/* -quitafter n: exit after n frames */
 static long		il_k = 1, il_i = 0;	/* -interleave k i */
 static boolean		il_marked;	/* the view was filled with HOLEMARK */
+/* frames split between nodes (-interleave, -logic, -renderonly): the */
+/*  palette goes with every frame and the view's holes are sent */
+static boolean		il_split;
+static int		il_delegate = -1;	/* -logic: node drawing this frame */
 
 /* A palette index that no COLORMAP table produces (checked in DOOM1.WAD: */
 /*  168 190 191 208 224 240 247), so never drawn by the 3D renderer, nor */
@@ -123,6 +127,8 @@ void I_InitGraphics (void)
 	if (il_k < 1 || il_i < 0 || il_i >= il_k)
 	    I_Error ("bad -interleave %ld %ld (0 <= i < k)", il_k, il_i);
     }
+
+    il_split = il_k > 1 || M_CheckParm ("-logic") || M_CheckParm ("-renderonly");
 
     p = M_CheckParm ("-stripfd");
     if (p && p < myargc-1)
@@ -211,31 +217,36 @@ static void DumpPPM (void)
     fclose (f);
 }
 
+/* the strip stream, with buffers of the size of the largest message */
+static void StreamOpen (int flags, int width)
+{
+    static int	opened = 0;
+    int		p;
+
+    if (opened)
+	return;
+    opened = 1;
+    p = M_CheckParm ("-stripbufs");
+    if (!I_SendOpen (stripfd, STRIPMSG_HDRSIZE + 768
+		     + (il_split ? 4 + 4L*STRIPMSG_MAXHOLES : 0)
+		     + STRIPMSG_PIXBYTES (flags, width),
+		     p && p < myargc-1 ? atoi (myargv[p+1]) : 8))
+	I_Error ("I_FinishUpdate: cannot set up the strip stream");
+}
+
 static void SendStrip (void)
 {
     int			width = r_stripx1 - r_stripx0;
     int			y;
     int			flags = stripx2 ? 0 : STRIPMSG_SINGLE;
-    int			p;
     long		off;
     unsigned char*	buf;
-    static int		opened = 0;
 
-    if (!opened)
-    {
-	opened = 1;
-	p = M_CheckParm ("-stripbufs");
-	/* buffers of the size of a message in the format sent */
-	if (!I_SendOpen (stripfd, STRIPMSG_HDRSIZE + 768
-			 + (il_k > 1 ? 4 + 4L*STRIPMSG_MAXHOLES : 0)
-			 + STRIPMSG_PIXBYTES (flags, width),
-			 p && p < myargc-1 ? atoi (myargv[p+1]) : 8))
-	    I_Error ("I_FinishUpdate: cannot set up the strip stream");
-    }
+    StreamOpen (flags, width);
     buf = I_SendBuffer ();
     if (!buf)
 	I_Error ("I_FinishUpdate: link write failed");
-    if (palettechanged || il_k > 1)	/* interleaved: palette every time */
+    if (palettechanged || il_split)	/* split: palette every time */
 	flags |= STRIPMSG_PALETTE;
     if (il_marked)
 	flags |= STRIPMSG_HOLES;
@@ -297,6 +308,54 @@ boolean I_FrameMine (void)
     return (frameno % il_k) == il_i;
 }
 
+/* -logic: the coming frame is drawn by render node 'node' (d_logic.c); */
+/*  I_FinishUpdate sends "delegated" to the GDS-II instead of the image */
+void I_SetDelegate (int node)
+{
+    il_delegate = node;
+}
+
+/* -renderonly: the number of the frame being drawn, from the snapshot */
+void I_SetFrameNumber (long f)
+{
+    frameno = f;
+}
+
+long I_GetFrameNumber (void)
+{
+    return frameno;
+}
+
+/* -logic: ask the GDS-II for the displayed image (wipe start screen); */
+/*  it answers on the link from the GDS-II (d_logic.c) */
+void I_SendWantScreen (void)
+{
+    unsigned char*	buf;
+
+    if (stripfd < 0)
+	I_Error ("I_SendWantScreen: no link to the GDS-II");
+    StreamOpen (stripx2 ? 0 : STRIPMSG_SINGLE, r_stripx1 - r_stripx0);
+    buf = I_SendBuffer ();
+    if (!buf)
+	I_Error ("I_SendWantScreen: link write failed");
+    StripMsg_PutHeader (buf, frameno - 1, 0, 0, STRIPMSG_WANTSCREEN);
+    I_SendQueue (STRIPMSG_HDRSIZE);
+    if (!I_SendFlush ())
+	I_Error ("I_SendWantScreen: link write failed");
+}
+
+static void SendDelegate (long frame, int node)
+{
+    unsigned char*	buf;
+
+    StreamOpen (stripx2 ? 0 : STRIPMSG_SINGLE, r_stripx1 - r_stripx0);
+    buf = I_SendBuffer ();
+    if (!buf)
+	I_Error ("I_FinishUpdate: link write failed");
+    StripMsg_PutHeader (buf, frame, node, 0, STRIPMSG_DELEGATE);
+    I_SendQueue (STRIPMSG_HDRSIZE);
+}
+
 /* -interleave: the view pixels that the renderer leaves undrawn (rare */
 /*  "hall of mirrors" gaps) keep the previous frame on a single node; the */
 /*  view is filled with HOLEMARK first, and the holes sent to the GDS-II. */
@@ -304,7 +363,7 @@ void I_MarkView (void)
 {
     int		y;
 
-    il_marked = il_k > 1;
+    il_marked = il_split;
     if (il_marked)
 	for (y = viewwindowy; y < viewwindowy + viewheight; y++)
 	    memset (screens[0] + y*SCREENWIDTH + viewwindowx, HOLEMARK,
@@ -314,7 +373,7 @@ void I_MarkView (void)
 void I_FinishUpdate (void)
 {
     unsigned long	crc320, crc640;
-    boolean		mine = I_FrameMine ();
+    boolean		mine = I_FrameMine () && il_delegate < 0;
 
     if (mine && (framelog || dumpdir))
     {
@@ -336,6 +395,12 @@ void I_FinishUpdate (void)
 
     if (mine && stripfd >= 0)
 	SendStrip ();
+    if (il_delegate >= 0)
+    {
+	if (stripfd >= 0)
+	    SendDelegate (frameno, il_delegate);
+	il_delegate = -1;
+    }
 
     palettechanged = 0;
     frameno++;

@@ -72,6 +72,8 @@ static const char rcsid[] = "$Id: d_main.c,v 1.8 1997/02/03 22:45:09 b1 Exp $";
 
 #include "d_main.h"
 #include "d_prof.h"
+#include "r_snap.h"
+#include "d_logic.h"
 
 #ifdef DOOM_PROFILE
 #include <time.h>
@@ -201,6 +203,34 @@ extern  boolean setsizeneeded;
 extern  int             showMessages;
 void R_ExecuteSetViewSize (void);
 
+/* -snapstats: on every view drawn, capture the snapshot that a central */
+/*  logic node would send, check that it reads back to the same bytes, */
+/*  and count its size (printed at the end of -timedemo) */
+static void D_SnapCheck (void)
+{
+    static rsnap_t*		s;
+    static rsnap_t*		r;
+    static unsigned char*	buf;
+    static unsigned char*	buf2;
+    long			n;
+
+    if (!s)
+    {
+	s = Z_Malloc (sizeof (*s), PU_STATIC, 0);
+	r = Z_Malloc (sizeof (*r), PU_STATIC, 0);
+	buf = Z_Malloc (RS_MAXBYTES, PU_STATIC, 0);
+	buf2 = Z_Malloc (RS_MAXBYTES, PU_STATIC, 0);
+    }
+    RS_Capture (s, 0);
+    n = RS_Encode (s, buf, RS_MAXBYTES);
+    if (n < 0)
+	I_Error ("D_SnapCheck: snapshot larger than %ld bytes", RS_MAXBYTES);
+    if (!RS_Decode (r, buf, n) || RS_Encode (r, buf2, RS_MAXBYTES) != n
+	|| memcmp (buf, buf2, (size_t) n))
+	I_Error ("D_SnapCheck: snapshot does not read back");
+    RS_StatsAdd (n, s->nummobjs);
+}
+
 void D_Display (void)
 {
     static  boolean		viewactivestate = false;
@@ -217,7 +247,12 @@ void D_Display (void)
     boolean			wipe;
     boolean			redrawsbar;
     boolean			mine;
+    boolean			deleg;
+    boolean			borderdrawn = false;
+    static int			snapstats = -1;
 
+    if (snapstats < 0)
+	snapstats = M_CheckParm ("-snapstats") != 0;
     if (nodrawers)
 	return;                    /* for comparative timing / profiling */
 		
@@ -235,6 +270,7 @@ void D_Display (void)
     if (gamestate != wipegamestate)
     {
 	wipe = true;
+	DL_WipeStart ();	/* -logic: the image shown (d_logic.c) */
 	wipe_StartScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);
     }
     else
@@ -242,7 +278,12 @@ void D_Display (void)
 
     /* -interleave: frames this node does not send skip the drawing */
     /*  (view, status bar, messages); always true without -interleave */
-    mine = wipe || I_FrameMine ();
+    /* -logic: a delegated frame is drawn by a render node (d_logic.c); */
+    /*  before drawing a frame here, the lines it saw are collected */
+    deleg = DL_CanDelegate (wipe);
+    mine = !deleg && (wipe || I_FrameMine ());
+    if (DL_Logic () && !deleg)
+	DL_OwnFrame (wipe);
 
     if (gamestate == GS_LEVEL && gametic)
 	HU_Erase();
@@ -263,6 +304,8 @@ void D_Display (void)
 	    ST_Drawer (viewheight == 200, redrawsbar );
 	else
 	    ST_Skip (viewheight == 200, redrawsbar );
+	if (DL_Logic ())
+	    ST_TrackArms (redrawsbar);	/* for the render nodes */
 	fullscreen = viewheight == 200;
 	break;
 
@@ -289,6 +332,8 @@ void D_Display (void)
     {
 	if (!wipe)
 	    I_MarkView ();
+	if (snapstats)
+	    D_SnapCheck ();
 #ifdef DOOM_PROFILE
 	{
 	    double t0 = PROF_CLOCK ();
@@ -300,7 +345,11 @@ void D_Display (void)
 #endif
     }
     else if (gamestate == GS_LEVEL && !automapactive && gametic)
+    {
+	if (deleg)
+	    DL_Delegate ();	/* the snapshot, before framecount moves */
 	framecount++;	/* skipped view: R_SetupFrame's count, for the fuzz */
+    }
 
     if (gamestate == GS_LEVEL && gametic && mine)
 	HU_Drawer ();
@@ -325,9 +374,12 @@ void D_Display (void)
 	{
 	    R_DrawViewBorder ();    /* erase old menu stuff */
 	    borderdrawcount--;
+	    borderdrawn = true;
 	}
 
     }
+    if (deleg)
+	DL_Send (borderdrawn);	/* -logic: the snapshot goes out (d_logic.c) */
 
     menuactivestate = menuactive;
     viewactivestate = viewactive;
@@ -405,6 +457,7 @@ static void D_DoomLoop1 (void* unused)
 {
     (void) unused;
 
+    DL_Init ();
     if (demorecording)
 	G_BeginRecording ();
 		
@@ -417,6 +470,10 @@ static void D_DoomLoop1 (void* unused)
     }
 	
     I_InitGraphics ();
+
+    /* -renderonly: no game loop, only the snapshots (d_logic.c) */
+    if (DL_RenderOnly ())
+	DL_RenderLoop ();
 
     while (1)
     {

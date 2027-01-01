@@ -22,6 +22,7 @@
 #define __HU_STUFF_H__
 
 #include "d_event.h"
+#include "hu_lib.h"
 
 
 /* */
@@ -56,6 +57,12 @@ void HU_Ticker(void);
 void HU_Drawer(void);
 char HU_dequeueChatChar(void);
 void HU_Erase(void);
+
+/* central logic node: the message lines shown (see hu_stuff.c) */
+void HU_GetMessage (int* on, int* cl,
+		    char lines[HU_MAXLINES][HU_MAXLINELENGTH+1]);
+void HU_SetMessage (int on, int cl,
+		    char lines[HU_MAXLINES][HU_MAXLINELENGTH+1]);
 
 
 #endif

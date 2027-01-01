@@ -85,6 +85,26 @@ Les lumps du WAD dont la disposition n'est pas garantie sont lus octet par octet
 
 Option PC `-quitafter n` : quitter après n images (tests automatiques, avec `-warp`).
 
+## Nœud de logique central (prototype PC)
+
+Un nœud LOGIC joue seul la partie. Chaque image de jeu ordinaire est dessinée par un nœud « rendu seul » qui n'exécute aucune logique. Il reçoit un instantané du monde, qui ne contient aucun pointeur (`src/r_snap.h`) : de 7 à 10,7 Ko par image dans les 3 démos. LOGIC dessine lui-même les fondus, les écrans hors jeu, la carte automatique, le menu et la pause.
+
+```bash
+cd wad && ../build/gds_sim -logic 4 -framelog logic.log -- ../build/doom_pc -vtime -timedemo demo1
+diff ref_1.log logic.log   # aucune différence attendue
+```
+
+| Option | Effet |
+|---|---|
+| `gds_sim -logic N` | Lance LOGIC (`doom_pc … -logic N`) et N nœuds de rendu (`doom_pc … -renderonly`), reliés par des tubes |
+| `-logic N` | Ce nœud joue la partie et délègue les images aux N nœuds de rendu (`src/d_logic.c`) |
+| `-renderonly` | Nœud de rendu seul : charge la géométrie, applique les instantanés, renvoie les lignes vues |
+| `-logicevery k` | Test : LOGIC dessine aussi une image sur k |
+| `-mappedlog f` | En fin de `-timedemo`, écrit les lignes de la carte automatique déjà vues |
+| `-snapstats` | Mesure la taille des instantanés (ligne `SNAP` en fin de démo) |
+
+`make check-logic` vérifie que les 3 démos et la boucle de démonstration (12 500 images) sont identiques au mono-nœud, avec 1 à 11 nœuds de rendu.
+
 ## Outils Parsytec
 
 Les outils écrits pour le MultiCluster-2 pendant ce portage sont dans le dépôt des outils Parsytec, [RetroTransputers/Parsytec-Transputers-Tools](https://github.com/RetroTransputers/Parsytec-Transputers-Tools) (licence MIT, sauf pspy) :

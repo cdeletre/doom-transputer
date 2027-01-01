@@ -16,6 +16,10 @@
  * from group f % k (the nodes get -interleave k g), and the view pixels a
  * node reports undrawn keep the previous frame, as on the GDS-II.
  *
+ * -logic n: a central logic node (the node program with -logic n) and n
+ * render-only nodes (-renderonly), see LogicMain and src/d_logic.c; no
+ * -strips then.
+ *
  * PC only (POSIX fork/pipe/exec); not part of the transputer build.
  */
 #define _DEFAULT_SOURCE
@@ -192,6 +196,339 @@ static void DumpPPM (const char* dir, long frame)
     fclose (f);
 }
 
+/* ------------------------------------------------------------------ */
+/* -logic N: a central logic node and N render-only nodes             */
+/*                                                                    */
+/* LOGIC sends one message per displayed frame: an image (drawn by    */
+/* itself), or "delegated to node i" (STRIPMSG_DELEGATE, x0 = i), and */
+/* then the image is read on node i's link.  STRIPMSG_WANTSCREEN asks */
+/* for the displayed 320x200 image back (wipe start screen).  Links:  */
+/* see src/d_logic.c.                                                  */
+/* ------------------------------------------------------------------ */
+
+#define LMAX	32		/* -logic: most render nodes */
+
+typedef struct
+{
+    pid_t	pid;
+    int		fd;		/* gds_sim reads its images here */
+    double	bytes;
+    long	frames;
+    long	maxframe;
+} lnode_t;
+
+/* fork and exec argv, with srcfd[k] as file descriptor dstfd[k] and no */
+/*  other descriptor above 2 */
+static pid_t Spawn (char** argv, const int* srcfd, const int* dstfd, int nfd,
+		    int quiet)
+{
+    pid_t	pid = fork ();
+    int		tmp[4 + 2*LMAX];
+    int		k, fd, keep;
+
+    if (pid < 0)
+    {
+	perror ("fork");
+	exit (2);
+    }
+    if (pid)
+	return pid;
+    for (k = 0; k < nfd; k++)
+    {
+	tmp[k] = fcntl (srcfd[k], F_DUPFD, 900);
+	if (tmp[k] < 0)
+	{
+	    perror ("fcntl");
+	    _exit (127);
+	}
+    }
+    for (k = 0; k < nfd; k++)
+	dup2 (tmp[k], dstfd[k]);
+    for (fd = 3; fd < 1024; fd++)
+    {
+	keep = 0;
+	for (k = 0; k < nfd; k++)
+	    if (dstfd[k] == fd)
+		keep = 1;
+	if (!keep)
+	    close (fd);
+    }
+    if (quiet)
+    {
+	int devnull = open ("/dev/null", O_WRONLY);
+	if (devnull >= 0)
+	{
+	    dup2 (devnull, 1);
+	    close (devnull);
+	}
+    }
+    execv (argv[0], argv);
+    perror ("execv");
+    _exit (127);
+    return 0;
+}
+
+static void Pipe (int* p)
+{
+    if (pipe (p) < 0)
+    {
+	perror ("pipe");
+	exit (2);
+    }
+}
+
+/* the rest of an image message (palette, holes, pixels) into wide[] */
+static int ReadImage (int fd, const stripmsg_t* msg, lnode_t* src)
+{
+    long	len = STRIPMSG_HDRSIZE, nh = 0, h;
+    int		y;
+
+    if (msg->flags & STRIPMSG_PALETTE)
+    {
+	if (!ReadAll (fd, palette, 768))
+	    return 0;
+	len += 768;
+    }
+    if (msg->flags & STRIPMSG_HOLES)
+    {
+	unsigned char c[4];
+	if (!ReadAll (fd, c, 4))
+	    return 0;
+	nh = c[0] | ((long) c[1] << 8);
+	if (nh > STRIPMSG_MAXHOLES || !ReadAll (fd, holes, 4*nh))
+	    return 0;
+	len += 4 + 4*nh;
+    }
+    if (msg->x0 != 0 || msg->width != GDS_SRC_W
+	|| !ReadAll (fd, rowbuf, STRIPMSG_PIXBYTES (msg->flags, msg->width)))
+	return 0;
+    len += STRIPMSG_PIXBYTES (msg->flags, msg->width);
+    src->bytes += (double) len;
+    src->frames++;
+    if (len > src->maxframe)
+	src->maxframe = len;
+    for (y = 0; y < GDS_SRC_H; y++)
+	if (msg->flags & STRIPMSG_SINGLE)
+	    GDS_DoubleH (rowbuf + (long) y*msg->width,
+			 wide + (long) y*GDS_OUT_W, msg->width);
+	else
+	    memcpy (wide + (long) y*GDS_OUT_W, rowbuf + (long) y*2*msg->width,
+		    2*msg->width);
+    for (h = 0; h < nh; h++)
+    {
+	long o = (long) holes[4*h+2] * GDS_OUT_W
+	    + 2L * (holes[4*h] | (holes[4*h+1] << 8));
+	wide[o] = prevwide[o];
+	wide[o+1] = prevwide[o+1];
+    }
+    return 1;
+}
+
+/* the displayed image, 320x200 (every other pixel of wide[]) */
+static void Src320 (unsigned char* src320)
+{
+    int		y, i;
+
+    for (y = 0; y < GDS_SRC_H; y++)
+	for (i = 0; i < GDS_SRC_W; i++)
+	    src320[y*GDS_SRC_W + i] = wide[(long) y*GDS_OUT_W + 2*i];
+}
+
+
+static int LogicMain (int nrender, FILE* framelog, const char* dumpdir,
+		      int dumpevery, int quiet, int nodeargc, char** nodeargv)
+{
+    int		l2g[2], g2l[2], l2n[LMAX][2], n2l[LMAX][2], n2g[LMAX][2];
+    int		src[4 + 2*LMAX], dst[4 + 2*LMAX];
+    lnode_t	logic, rn[LMAX];
+    char**	args;
+    char	sn[16];
+    int		i, k, status;
+    long	frame = 0, wants = 0;
+    unsigned char hdr[STRIPMSG_HDRSIZE];
+    unsigned char src320[GDS_SRC_W * GDS_SRC_H];
+    unsigned long crc320, crc640;
+    stripmsg_t	msg, nmsg;
+    struct rusage ru;
+
+    if (nrender < 1 || nrender > LMAX)
+    {
+	fprintf (stderr, "bad -logic %d (1 to %d render nodes)\n", nrender, LMAX);
+	return 2;
+    }
+    memset (&logic, 0, sizeof (logic));
+    memset (rn, 0, sizeof (rn));
+    Pipe (l2g);
+    Pipe (g2l);
+    for (i = 0; i < nrender; i++)
+    {
+	Pipe (l2n[i]);
+	Pipe (n2l[i]);
+	Pipe (n2g[i]);
+    }
+    args = malloc (sizeof (char*) * (nodeargc + 8));
+
+    /* LOGIC */
+    for (k = 0; k < nodeargc; k++)
+	args[k] = nodeargv[k];
+    sprintf (sn, "%d", nrender);
+    args[k++] = "-logic";
+    args[k++] = sn;
+    args[k++] = "-stripfd";
+    args[k++] = "3";
+    args[k] = NULL;
+    src[0] = l2g[1];  dst[0] = 3;
+    src[1] = g2l[0];  dst[1] = 4;
+    for (i = 0; i < nrender; i++)
+    {
+	src[2+2*i] = l2n[i][1];  dst[2+2*i] = 5 + 2*i;
+	src[3+2*i] = n2l[i][0];  dst[3+2*i] = 6 + 2*i;
+    }
+    logic.pid = Spawn (args, src, dst, 2 + 2*nrender, quiet);
+    logic.fd = l2g[0];
+
+    /* render nodes */
+    for (k = 0; k < nodeargc; k++)
+	args[k] = nodeargv[k];
+    args[k++] = "-renderonly";
+    args[k++] = "-stripfd";
+    args[k++] = "3";
+    args[k] = NULL;
+    for (i = 0; i < nrender; i++)
+    {
+	src[0] = n2g[i][1];  dst[0] = 3;
+	src[1] = l2n[i][0];  dst[1] = 4;
+	src[2] = n2l[i][1];  dst[2] = 5;
+	rn[i].pid = Spawn (args, src, dst, 3, 1);
+	rn[i].fd = n2g[i][0];
+    }
+
+    /* keep only gds_sim's own ends */
+    close (l2g[1]);
+    close (g2l[0]);
+    for (i = 0; i < nrender; i++)
+    {
+	close (l2n[i][0]);
+	close (l2n[i][1]);
+	close (n2l[i][0]);
+	close (n2l[i][1]);
+	close (n2g[i][1]);
+    }
+
+    for (;;)
+    {
+	lnode_t*	from;
+	int		fd;
+
+	if (!ReadAll (logic.fd, hdr, STRIPMSG_HDRSIZE))
+	    break;		/* LOGIC has ended */
+	if (!StripMsg_GetHeader (hdr, &msg))
+	{
+	    fprintf (stderr, "LOGIC: bad message magic at frame %ld\n", frame);
+	    return 3;
+	}
+	if (msg.flags & STRIPMSG_WANTSCREEN)
+	{
+	    Src320 (src320);
+	    if (write (g2l[1], src320, sizeof (src320))
+		!= (ssize_t) sizeof (src320))
+	    {
+		perror ("screen back to LOGIC");
+		return 3;
+	    }
+	    wants++;
+	    continue;
+	}
+	if (msg.frame != frame)
+	{
+	    fprintf (stderr, "LOGIC: got frame %ld, expected %ld\n",
+		     msg.frame, frame);
+	    return 3;
+	}
+	from = &logic;
+	fd = logic.fd;
+	if (msg.flags & STRIPMSG_DELEGATE)
+	{
+	    if (msg.x0 < 0 || msg.x0 >= nrender)
+	    {
+		fprintf (stderr, "LOGIC: frame %ld delegated to node %d\n",
+			 frame, msg.x0);
+		return 3;
+	    }
+	    from = &rn[msg.x0];
+	    fd = from->fd;
+	    if (!ReadAll (fd, hdr, STRIPMSG_HDRSIZE)
+		|| !StripMsg_GetHeader (hdr, &nmsg) || nmsg.frame != frame)
+	    {
+		fprintf (stderr, "render node %d: no image for frame %ld\n",
+			 msg.x0, frame);
+		return 3;
+	    }
+	    msg = nmsg;
+	}
+	memcpy (prevwide, wide, sizeof (wide));
+	if (!ReadImage (fd, &msg, from))
+	{
+	    fprintf (stderr, "bad image for frame %ld (%s)\n", frame,
+		     from == &logic ? "LOGIC" : "render node");
+	    return 3;
+	}
+
+	GDS_ScaleV (wide, screen, GDS_OUT_W);
+	if (framelog)
+	{
+	    Src320 (src320);
+	    crc320 = CRC32_Update (0, src320, (long) GDS_SRC_W*GDS_SRC_H);
+	    crc320 = CRC32_Update (crc320, palette, 768);
+	    crc640 = CRC32_Update (0, screen, (long) GDS_OUT_W*GDS_OUT_H);
+	    crc640 = CRC32_Update (crc640, palette, 768);
+	    fprintf (framelog, "%ld %08lx %08lx\n", frame, crc320, crc640);
+	}
+	if (dumpdir && frame % dumpevery == 0)
+	    DumpPPM (dumpdir, frame);
+	frame++;
+    }
+    if (framelog)
+	fclose (framelog);
+    close (g2l[1]);
+    for (i = 0; i < nrender; i++)
+	close (rn[i].fd);	/* a node still writing an image stops */
+
+    printf ("\n=== gds_sim -logic: %ld frames, %d render nodes, %ld screens "
+	    "sent back ===\n", frame, nrender, wants);
+    printf ("node      frames  bytes/frame  max bytes  CPU user s\n");
+    status = 0;
+    for (i = -1; i < nrender; i++)
+    {
+	lnode_t*	n = i < 0 ? &logic : &rn[i];
+	double		cpu = 0;
+	int		st;
+
+	if (wait4 (n->pid, &st, 0, &ru) > 0)
+	{
+	    cpu = ru.ru_utime.tv_sec + ru.ru_utime.tv_usec / 1e6;
+	    /* LOGIC ends a -timedemo through I_Error (exit status 255), */
+	    /*  -quitafter with 0; a signal is a crash */
+	    if (i >= 0 && !(WIFEXITED (st) && WEXITSTATUS (st) == 0))
+	    {
+		fprintf (stderr, "render node %d: abnormal end (status %d)\n",
+			 i, st);
+		status = 3;
+	    }
+	    if (i < 0 && !(WIFEXITED (st) && (WEXITSTATUS (st) == 0
+					     || WEXITSTATUS (st) == 255)))
+	    {
+		fprintf (stderr, "LOGIC: abnormal end (status %d)\n", st);
+		status = 3;
+	    }
+	}
+	printf ("%-8s  %6ld  %11.0f  %9ld  %10.2f\n",
+		i < 0 ? "LOGIC" : (sprintf (sn, "%d", i), sn), n->frames,
+		n->frames ? n->bytes / n->frames : 0, n->maxframe, cpu);
+    }
+    return status;
+}
+
 int main (int argc, char** argv)
 {
     FILE*	framelog = NULL;
@@ -212,6 +549,7 @@ int main (int argc, char** argv)
     int		status;
     struct rusage ru;
     double	total;
+    int		logicnodes = 0;
 
     for (i = 1; i < argc; i++)
     {
@@ -240,12 +578,19 @@ int main (int argc, char** argv)
 	    quiet = 1;
 	else if (!strcmp (argv[i], "-group") && i+1 < argc)
 	    groups = atoi (argv[++i]);
+	else if (!strcmp (argv[i], "-logic") && i+1 < argc)
+	    logicnodes = atoi (argv[++i]);
 	else
 	{
 	    fprintf (stderr, "unknown option %s\n", argv[i]);
 	    return 2;
 	}
     }
+    if (dumpevery < 1)
+	dumpevery = 1;
+    if (logicnodes && nodeargc)
+	return LogicMain (logicnodes, framelog, dumpdir, dumpevery, quiet,
+			  nodeargc, nodeargv);
     if (!numnodes || !nodeargc)
     {
 	fprintf (stderr, "usage: gds_sim [-framelog f] [-dumpdir d] "

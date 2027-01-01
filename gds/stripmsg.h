@@ -25,6 +25,11 @@
 #define STRIPMSG_PALETTE	1
 #define STRIPMSG_SINGLE		2
 #define STRIPMSG_HOLES		4
+/* central logic node (-logic): header only, x0 = render node drawing */
+/*  this frame (its image follows on that node's link) */
+#define STRIPMSG_DELEGATE	8
+/* -logic: LOGIC asks for the displayed 320x200 image back */
+#define STRIPMSG_WANTSCREEN	16
 #define STRIPMSG_MAXHOLES	512
 
 /* bytes of pixels in a message with these flags */

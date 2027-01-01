@@ -1,0 +1,493 @@
+/*
+ * r_snapcap.c -- central logic node: the world to and from a snapshot.
+ *
+ * RS_SaveBase keeps the sectors and sides as loaded from the WAD, before
+ * any thing or special exists: it is the same on the LOGIC node and on a
+ * render-only node, so a snapshot only carries what differs from it.
+ * RS_Capture (LOGIC node) fills a snapshot from the live world.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "doomdef.h"
+#include "doomstat.h"
+#include "d_player.h"
+#include "i_system.h"
+#include "z_zone.h"
+#include "p_local.h"
+#include "r_local.h"
+#include "r_state.h"
+#include "info.h"
+#include "hu_lib.h"
+#include "hu_stuff.h"
+#include "st_stuff.h"
+#include "r_sky.h"
+#include "m_argv.h"
+#include "r_snap.h"
+
+extern int	numtextures;
+extern int	numflats;
+extern int*	texturetranslation;
+extern int*	flattranslation;
+extern int	framecount;
+
+/* the sizes copied into a snapshot must be the game's */
+typedef char rs_check_powers[NUMPOWERS == RS_NUMPOWERS ? 1 : -1];
+typedef char rs_check_psp[NUMPSPRITES == RS_NUMPSPRITES ? 1 : -1];
+typedef char rs_check_ammo[NUMAMMO == RS_NUMAMMO ? 1 : -1];
+typedef char rs_check_cards[NUMCARDS == RS_NUMCARDS ? 1 : -1];
+typedef char rs_check_weapons[NUMWEAPONS == RS_NUMWEAPONS ? 1 : -1];
+typedef char rs_check_players[MAXPLAYERS == RS_MAXPLAYERS ? 1 : -1];
+typedef char rs_check_hulines[HU_MAXLINES == RS_HULINES ? 1 : -1];
+typedef char rs_check_hulen[HU_MAXLINELENGTH + 1 == RS_HULEN ? 1 : -1];
+
+/* level serial: changes on every map load, so that a late "lines seen" */
+/*  return from a render node is not applied to the next map's lines */
+static long	levelserial;
+
+/* the base: sector and side fields that the renderer reads */
+static rs_sector_t*	basesectors;
+static rs_side_t*	basesides;
+
+static void GetSector (const sector_t* sec, rs_sector_t* x)
+{
+    x->floorheight = sec->floorheight;
+    x->ceilingheight = sec->ceilingheight;
+    x->floorpic = sec->floorpic;
+    x->ceilingpic = sec->ceilingpic;
+    x->lightlevel = sec->lightlevel;
+}
+
+static void GetSide (const side_t* side, rs_side_t* x)
+{
+    x->textureoffset = side->textureoffset;
+    x->rowoffset = side->rowoffset;
+    x->toptexture = side->toptexture;
+    x->bottomtexture = side->bottomtexture;
+    x->midtexture = side->midtexture;
+}
+
+/* the snapshot code is in use: only then the base is kept (memory of a */
+/*  2 MB node in the other modes) */
+int RS_Enabled (void)
+{
+    static int	enabled = -1;
+
+    if (enabled < 0)
+	enabled = M_CheckParm ("-logic") || M_CheckParm ("-renderonly")
+	    || M_CheckParm ("-snapstats");
+    return enabled;
+}
+
+/* P_SetupLevel, just after P_LoadSideDefs */
+void RS_SaveBase (void)
+{
+    int		i;
+
+    if (!RS_Enabled ())
+	return;
+    levelserial++;
+    basesectors = Z_Malloc (numsectors * sizeof (*basesectors), PU_LEVEL, 0);
+    basesides = Z_Malloc (numsides * sizeof (*basesides), PU_LEVEL, 0);
+    for (i = 0; i < numsectors; i++)
+    {
+	GetSector (&sectors[i], &basesectors[i]);
+	basesectors[i].index = i;
+    }
+    for (i = 0; i < numsides; i++)
+    {
+	GetSide (&sides[i], &basesides[i]);
+	basesides[i].index = i;
+    }
+}
+
+const rs_sector_t* RS_BaseSectors (void)
+{
+    return basesectors;
+}
+
+const rs_side_t* RS_BaseSides (void)
+{
+    return basesides;
+}
+
+void RS_Capture (rsnap_t* s, long frame)
+{
+    player_t*	p = &players[displayplayer];	/* the view */
+    player_t*	c = &players[consoleplayer];	/* the status bar */
+    mobj_t*	mo;
+    int		i, n, len;
+    int		on, cl;
+    char	lines[HU_MAXLINES][HU_MAXLINELENGTH+1];
+    rs_sector_t	xs;
+    rs_side_t	xd;
+
+    s->frame = frame;
+    s->framecount = framecount;
+    s->episode = gameepisode;
+    s->map = gamemap;
+    s->skill = gameskill;
+    s->skytexture = skytexture;
+    s->skyflatnum = skyflatnum;
+    s->borderafter = 0;		/* set by DL_Send */
+    s->levelserial = levelserial;
+    s->deathmatch = deathmatch;
+    s->netgame = netgame;
+    s->consoleplayer = consoleplayer;
+    s->displayplayer = displayplayer;
+
+    /* view (R_SetupFrame) */
+    mo = p->mo;
+    s->viewx = mo ? mo->x : 0;
+    s->viewy = mo ? mo->y : 0;
+    s->viewangle = mo ? (long) mo->angle : 0;
+    s->viewz = p->viewz;
+    s->extralight = p->extralight;
+    s->fixedcolormap = p->fixedcolormap;
+    for (i = 0; i < NUMPOWERS; i++)
+	s->powers[i] = p->powers[i];
+    for (i = 0; i < NUMPSPRITES; i++)
+    {
+	s->psp[i].state = p->psprites[i].state
+	    ? (long) (p->psprites[i].state - states) : -1;
+	s->psp[i].sx = p->psprites[i].sx;
+	s->psp[i].sy = p->psprites[i].sy;
+    }
+
+    /* status bar */
+    s->health = c->health;
+    s->armorpoints = c->armorpoints;
+    s->armortype = c->armortype;
+    s->readyweapon = c->readyweapon;
+    for (i = 0; i < NUMAMMO; i++)
+    {
+	s->ammo[i] = c->ammo[i];
+	s->maxammo[i] = c->maxammo[i];
+    }
+    for (i = 0; i < NUMCARDS; i++)
+	s->cards[i] = c->cards[i];
+    for (i = 0; i < NUMWEAPONS; i++)
+	s->weaponowned[i] = c->weaponowned[i];
+    s->damagecount = c->damagecount;
+    s->bonuscount = c->bonuscount;
+    s->cheats = c->cheats;
+    for (i = 0; i < MAXPLAYERS; i++)
+	s->frags[i] = c->frags[i];
+    for (i = 0; i < NUMPOWERS; i++)
+	s->st_powers[i] = c->powers[i];
+    ST_GetTicked (&s->st_faceindex, s->st_keyboxes);
+    ST_GetArms (s->st_armsmask);
+
+    /* messages */
+    HU_GetMessage (&on, &cl, lines);
+    s->hu_on = on;
+    s->hu_cl = cl;
+    for (i = 0; i < HU_MAXLINES; i++)
+    {
+	for (len = 0; len < HU_MAXLINELENGTH && lines[i][len]; len++)
+	    s->hu_lines[i][len] = lines[i][len];
+	for ( ; len < RS_HULEN; len++)
+	    s->hu_lines[i][len] = 0;
+    }
+
+    /* sectors and sides that differ from the base */
+    n = 0;
+    for (i = 0; i < numsectors; i++)
+    {
+	GetSector (&sectors[i], &xs);
+	xs.index = i;
+	if (memcmp (&xs, &basesectors[i], sizeof (xs)))
+	{
+	    if (n == RS_MAXSECTORS)
+		I_Error ("RS_Capture: more than %d sectors changed",
+			 RS_MAXSECTORS);
+	    s->sectors[n++] = xs;
+	}
+    }
+    s->numsectors = n;
+    n = 0;
+    for (i = 0; i < numsides; i++)
+    {
+	GetSide (&sides[i], &xd);
+	xd.index = i;
+	if (memcmp (&xd, &basesides[i], sizeof (xd)))
+	{
+	    if (n == RS_MAXSIDES)
+		I_Error ("RS_Capture: more than %d sides changed",
+			 RS_MAXSIDES);
+	    s->sides[n++] = xd;
+	}
+    }
+    s->numsides = n;
+
+    /* animated textures and flats */
+    n = 0;
+    for (i = 0; i < numtextures; i++)
+	if (texturetranslation[i] != i)
+	{
+	    if (n == RS_MAXANIM)
+		I_Error ("RS_Capture: more than %d animations", RS_MAXANIM);
+	    s->anim[n].flat = 0;
+	    s->anim[n].index = i;
+	    s->anim[n++].value = texturetranslation[i];
+	}
+    for (i = 0; i < numflats; i++)
+	if (flattranslation[i] != i)
+	{
+	    if (n == RS_MAXANIM)
+		I_Error ("RS_Capture: more than %d animations", RS_MAXANIM);
+	    s->anim[n].flat = 1;
+	    s->anim[n].index = i;
+	    s->anim[n++].value = flattranslation[i];
+	}
+    s->numanim = n;
+
+    /* things, sector by sector, in thinglist order (the sprite sort */
+    /*  keeps that order for things at the same distance) */
+    n = 0;
+    s->playermobj = -1;
+    for (i = 0; i < numsectors; i++)
+	for (mo = sectors[i].thinglist; mo; mo = mo->snext)
+	{
+	    rs_mobj_t*	x;
+
+	    if (n == RS_MAXMOBJS)
+		I_Error ("RS_Capture: more than %d things", RS_MAXMOBJS);
+	    x = &s->mobjs[n];
+	    x->sector = i;
+	    x->x = mo->x;
+	    x->y = mo->y;
+	    x->z = mo->z;
+	    x->angle = (long) mo->angle;
+	    x->sprite = mo->sprite;
+	    x->frame = mo->frame;
+	    x->flags = mo->flags & (MF_SHADOW | MF_TRANSLATION);
+	    if (mo == p->mo)
+		s->playermobj = n;
+	    n++;
+	}
+    s->nummobjs = n;
+}
+
+/* -snapstats: encoded size of the snapshots, printed at the end of a demo */
+static long	st_n, st_max, st_maxmobjs;
+static double	st_total;
+
+void RS_StatsAdd (long bytes, long nummobjs)
+{
+    st_n++;
+    st_total += (double) bytes;
+    if (bytes > st_max)
+	st_max = bytes;
+    if (nummobjs > st_maxmobjs)
+	st_maxmobjs = nummobjs;
+}
+
+void RS_StatsPrint (void)
+{
+    if (st_n)
+	fprintf (stderr, "SNAP images %ld octets_moyen %.0f octets_max %ld "
+		 "objets_max %ld\n", st_n, st_total / st_n, st_max,
+		 st_maxmobjs);
+}
+
+long RS_LevelSerial (void)
+{
+    return levelserial;
+}
+
+/* -renderonly: the things of the snapshot, linked in their sectors; one */
+/*  more for a player without a thing in a sector */
+static mobj_t*	pool;
+
+/* render node: the world from a snapshot (the map is already loaded) */
+void RS_Apply (const rsnap_t* s)
+{
+    player_t*	p;
+    player_t*	c;
+    mobj_t*	mo;
+    mobj_t*	prev;
+    long	prevsec = -1;
+    int		i, k;
+    char	lines[HU_MAXLINES][HU_MAXLINELENGTH+1];
+
+    if (!pool)
+	pool = Z_Malloc ((RS_POOLMOBJS + 1) * sizeof (*pool), PU_STATIC, 0);
+    if (s->nummobjs > RS_POOLMOBJS)
+	I_Error ("RS_Apply: %ld things, at most %d", s->nummobjs, RS_POOLMOBJS);
+
+    skytexture = (int) s->skytexture;
+    skyflatnum = (int) s->skyflatnum;
+    deathmatch = (int) s->deathmatch;
+    netgame = (boolean) s->netgame;
+    consoleplayer = (int) s->consoleplayer;
+    displayplayer = (int) s->displayplayer;
+    p = &players[displayplayer];
+    c = &players[consoleplayer];
+
+    /* sectors and sides: the base, then what differs */
+    for (i = 0; i < numsectors; i++)
+    {
+	sectors[i].floorheight = basesectors[i].floorheight;
+	sectors[i].ceilingheight = basesectors[i].ceilingheight;
+	sectors[i].floorpic = (short) basesectors[i].floorpic;
+	sectors[i].ceilingpic = (short) basesectors[i].ceilingpic;
+	sectors[i].lightlevel = (short) basesectors[i].lightlevel;
+	sectors[i].thinglist = NULL;
+    }
+    for (i = 0; i < s->numsectors; i++)
+    {
+	const rs_sector_t*	x = &s->sectors[i];
+	sector_t*		sec;
+
+	if (x->index < 0 || x->index >= numsectors)
+	    I_Error ("RS_Apply: bad sector %ld", x->index);
+	sec = &sectors[x->index];
+	sec->floorheight = x->floorheight;
+	sec->ceilingheight = x->ceilingheight;
+	sec->floorpic = (short) x->floorpic;
+	sec->ceilingpic = (short) x->ceilingpic;
+	sec->lightlevel = (short) x->lightlevel;
+    }
+    for (i = 0; i < numsides; i++)
+    {
+	sides[i].textureoffset = basesides[i].textureoffset;
+	sides[i].rowoffset = basesides[i].rowoffset;
+	sides[i].toptexture = (short) basesides[i].toptexture;
+	sides[i].bottomtexture = (short) basesides[i].bottomtexture;
+	sides[i].midtexture = (short) basesides[i].midtexture;
+    }
+    for (i = 0; i < s->numsides; i++)
+    {
+	const rs_side_t*	x = &s->sides[i];
+	side_t*			side;
+
+	if (x->index < 0 || x->index >= numsides)
+	    I_Error ("RS_Apply: bad side %ld", x->index);
+	side = &sides[x->index];
+	side->textureoffset = x->textureoffset;
+	side->rowoffset = x->rowoffset;
+	side->toptexture = (short) x->toptexture;
+	side->bottomtexture = (short) x->bottomtexture;
+	side->midtexture = (short) x->midtexture;
+    }
+
+    /* animations */
+    for (i = 0; i < numtextures; i++)
+	texturetranslation[i] = i;
+    for (i = 0; i < numflats; i++)
+	flattranslation[i] = i;
+    for (i = 0; i < s->numanim; i++)
+    {
+	const rs_anim_t*	x = &s->anim[i];
+
+	if (x->flat ? (x->index < 0 || x->index >= numflats
+		       || x->value < 0 || x->value >= numflats)
+	    : (x->index < 0 || x->index >= numtextures
+	       || x->value < 0 || x->value >= numtextures))
+	    I_Error ("RS_Apply: bad animation %ld %ld", x->index, x->value);
+	if (x->flat)
+	    flattranslation[x->index] = (int) x->value;
+	else
+	    texturetranslation[x->index] = (int) x->value;
+    }
+
+    /* things, in the order received */
+    prev = NULL;
+    for (i = 0; i < s->nummobjs; i++)
+    {
+	const rs_mobj_t*	x = &s->mobjs[i];
+
+	if (x->sector < 0 || x->sector >= numsectors
+	    || x->sprite < 0 || x->sprite >= NUMSPRITES)
+	    I_Error ("RS_Apply: bad thing %d (sector %ld sprite %ld)",
+		     i, x->sector, x->sprite);
+	mo = &pool[i];
+	memset (mo, 0, sizeof (*mo));
+	mo->x = x->x;
+	mo->y = x->y;
+	mo->z = x->z;
+	mo->angle = (angle_t) x->angle;
+	mo->sprite = (spritenum_t) x->sprite;
+	mo->frame = (int) x->frame;
+	mo->flags = (int) x->flags;
+	if (prev && x->sector == prevsec)
+	{
+	    prev->snext = mo;
+	    mo->sprev = prev;
+	}
+	else
+	{
+	    if (sectors[x->sector].thinglist)
+		I_Error ("RS_Apply: things of sector %ld not together",
+			 x->sector);
+	    sectors[x->sector].thinglist = mo;
+	}
+	prev = mo;
+	prevsec = x->sector;
+    }
+
+    /* the player */
+    if (s->playermobj >= 0)
+	mo = &pool[s->playermobj];
+    else
+    {
+	mo = &pool[RS_POOLMOBJS];
+	memset (mo, 0, sizeof (*mo));
+	mo->x = s->viewx;
+	mo->y = s->viewy;
+	mo->angle = (angle_t) s->viewangle;
+    }
+    /* the player's sector lights its weapon (R_DrawPlayerSprites): the */
+    /*  same BSP lookup as P_SetThingPosition */
+    mo->subsector = R_PointInSubsector (mo->x, mo->y);
+    p->mo = mo;
+    p->viewz = s->viewz;
+    p->extralight = (int) s->extralight;
+    p->fixedcolormap = (int) s->fixedcolormap;
+    for (i = 0; i < NUMPOWERS; i++)
+	p->powers[i] = (int) s->powers[i];
+    for (i = 0; i < NUMPSPRITES; i++)
+    {
+	if (s->psp[i].state >= NUMSTATES || s->psp[i].state < -1)
+	    I_Error ("RS_Apply: bad psprite state %ld", s->psp[i].state);
+	p->psprites[i].state = s->psp[i].state >= 0
+	    ? &states[s->psp[i].state] : NULL;
+	p->psprites[i].sx = s->psp[i].sx;
+	p->psprites[i].sy = s->psp[i].sy;
+    }
+    c->health = (int) s->health;
+    c->armorpoints = (int) s->armorpoints;
+    c->armortype = (int) s->armortype;
+    if (s->readyweapon < 0 || s->readyweapon >= NUMWEAPONS)
+	I_Error ("RS_Apply: bad weapon %ld", s->readyweapon);
+    c->readyweapon = (weapontype_t) s->readyweapon;
+    for (i = 0; i < NUMAMMO; i++)
+    {
+	c->ammo[i] = (int) s->ammo[i];
+	c->maxammo[i] = (int) s->maxammo[i];
+    }
+    for (i = 0; i < NUMCARDS; i++)
+	c->cards[i] = (boolean) s->cards[i];
+    for (i = 0; i < NUMWEAPONS; i++)
+	c->weaponowned[i] = (boolean) s->weaponowned[i];
+    c->damagecount = (int) s->damagecount;
+    c->bonuscount = (int) s->bonuscount;
+    c->cheats = (int) s->cheats;
+    for (i = 0; i < MAXPLAYERS; i++)
+	c->frags[i] = (int) s->frags[i];
+    if (c != p)
+	for (i = 0; i < NUMPOWERS; i++)
+	    c->powers[i] = (int) s->st_powers[i];
+
+    /* messages */
+    for (i = 0; i < HU_MAXLINES; i++)
+    {
+	for (k = 0; k < HU_MAXLINELENGTH && s->hu_lines[i][k]; k++)
+	    lines[i][k] = s->hu_lines[i][k];
+	lines[i][k] = 0;
+    }
+    if (s->hu_cl < 0 || s->hu_cl >= HU_MAXLINES)
+	I_Error ("RS_Apply: bad message line %ld", s->hu_cl);
+    HU_SetMessage ((int) s->hu_on, (int) s->hu_cl, lines);
+}

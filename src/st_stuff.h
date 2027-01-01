@@ -48,6 +48,15 @@ void ST_Ticker (void);
 void ST_Drawer (boolean fullscreen, boolean refresh);
 void ST_Skip (boolean fullscreen, boolean refresh);
 
+/* central logic node: what ST_Ticker computes for the widgets, read on */
+/*  the LOGIC node and set again on a render-only node (st_stuff.c) */
+void ST_GetTicked (long* faceindex, long keyboxes[3]);
+void ST_SetTicked (long faceindex, const long keyboxes[3],
+		   boolean fullscreen);
+void ST_TrackArms (boolean refresh);	/* LOGIC: every game frame */
+void ST_GetArms (long mask[6]);
+void ST_RedoArms (const long mask[6]);	/* render node, after ST_Drawer */
+
 /* Called when the console player is spawned on each level. */
 void ST_Start (void);
 

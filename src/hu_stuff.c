@@ -24,6 +24,7 @@ static const char
 rcsid[] = "$Id: hu_stuff.c,v 1.4 1997/02/03 16:47:52 b1 Exp $";
 
 #include <ctype.h>
+#include <string.h>
 
 #include "doomdef.h"
 
@@ -756,4 +757,38 @@ boolean HU_Responder(event_t *ev)
 
     return eatkey;
 
+}
+
+/* Central logic node (d_logic.c): the message lines that HU_Drawer shows, */
+/*  read on the LOGIC node and set again on a render-only node. */
+void HU_GetMessage (int* on, int* cl,
+		    char lines[HU_MAXLINES][HU_MAXLINELENGTH+1])
+{
+    int		i;
+
+    *on = message_on;
+    *cl = w_message.cl;
+    for (i = 0; i < HU_MAXLINES; i++)
+    {
+	memcpy (lines[i], w_message.l[i].l, HU_MAXLINELENGTH);
+	lines[i][HU_MAXLINELENGTH] = 0;
+	lines[i][w_message.l[i].len] = 0;
+    }
+}
+
+void HU_SetMessage (int on, int cl,
+		    char lines[HU_MAXLINES][HU_MAXLINELENGTH+1])
+{
+    int		i, len;
+
+    message_on = on;
+    w_message.cl = cl;
+    for (i = 0; i < HU_MAXLINES; i++)
+    {
+	for (len = 0; len < HU_MAXLINELENGTH && lines[i][len]; len++)
+	    w_message.l[i].l[len] = lines[i][len];
+	w_message.l[i].l[len] = 0;
+	w_message.l[i].len = len;
+	w_message.l[i].needsupdate = 4;
+    }
 }

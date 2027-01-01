@@ -40,6 +40,7 @@ rcsid[] = "$Id: p_setup.c,v 1.5 1997/02/03 22:45:12 b1 Exp $";
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "r_snap.h"
 
 #include "s_sound.h"
 
@@ -588,6 +589,10 @@ void P_GroupLines (void)
 /* */
 /* P_SetupLevel */
 /* */
+/* -renderonly (d_logic.c): load the geometry only, no things and no */
+/*  specials; the render node gets the world from the LOGIC node */
+boolean		p_geometryonly;
+
 void
 P_SetupLevel
 ( int		episode,
@@ -658,6 +663,7 @@ P_SetupLevel
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
+    RS_SaveBase ();	/* central logic node: the map as loaded (r_snapcap.c) */
 
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
     P_LoadSubsectors (lumpnum+ML_SSECTORS);
@@ -669,10 +675,11 @@ P_SetupLevel
 
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
-    P_LoadThings (lumpnum+ML_THINGS);
+    if (!p_geometryonly)
+	P_LoadThings (lumpnum+ML_THINGS);
     
     /* if deathmatch, randomly spawn the active players */
-    if (deathmatch)
+    if (deathmatch && !p_geometryonly)
     {
 	for (i=0 ; i<MAXPLAYERS ; i++)
 	    if (playeringame[i])
@@ -687,7 +694,8 @@ P_SetupLevel
     iquehead = iquetail = 0;		
 	
     /* set up world state */
-    P_SpawnSpecials ();
+    if (!p_geometryonly)
+	P_SpawnSpecials ();
 	
     /* build subsector connect matrix */
     /*	UNUSED P_ConnectSubsectors (); */

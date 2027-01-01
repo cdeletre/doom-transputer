@@ -76,9 +76,13 @@ $(B)/test/test_fixedmul: tests/test_fixedmul.c src/m_fixed.c | $(B)/test
 $(B)/test/test_placestrip: tests/test_placestrip.c gds/gds_scale.c | $(B)/test
 	$(CC) -std=gnu99 $(ARCH) -O2 $(INC) $^ -o $@
 
-test: $(B)/test/test_fixedmul $(B)/test/test_placestrip
+$(B)/test/test_snapshot: tests/test_snapshot.c src/r_snap.c | $(B)/test
+	$(CC) -std=gnu99 $(ARCH) -O2 $(WARN) $(INC) $^ -o $@
+
+test: $(B)/test/test_fixedmul $(B)/test/test_placestrip $(B)/test/test_snapshot
 	$(B)/test/test_fixedmul
 	$(B)/test/test_placestrip
+	$(B)/test/test_snapshot
 
 # Helios' compiler has an unsigned plain char (limits.h: CHAR_MIN 0).
 # Plays the 3 demos with -funsigned-char and compares frame by frame with
@@ -108,9 +112,14 @@ check-align:
 	  echo "$$run: no misaligned access"; \
 	done
 
+# Central logic node (gds_sim -logic): 3 demos identical to the single
+# node with 1 to 11 render nodes (tests/logique-centrale.sh)
+check-logic: $(B)/doom_pc $(B)/gds_sim
+	B=$(B) tests/logique-centrale.sh
+
 clean:
 	rm -rf build build32 build_uc build_al
 
 -include $(wildcard build/*/*.d build32/*/*.d build_uc/*/*.d build_al/*/*.d)
 
-.PHONY: all check-c89 check-uchar check-align test clean
+.PHONY: check-logic all check-c89 check-uchar check-align test clean

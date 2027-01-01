@@ -32,6 +32,7 @@ rcsid[] = "$Id: st_stuff.c,v 1.6 1997/02/03 22:45:13 b1 Exp $";
 #include "i_system.h"
 #include "i_video.h"
 #include "z_zone.h"
+#include "m_swap.h"
 #include "m_random.h"
 #include "w_wad.h"
 
@@ -271,6 +272,16 @@ static player_t*	plyr;
 
 /* ST_Start() has just been called */
 static boolean		st_firsttime;
+
+/* central logic node (ST_TrackArms): what the arms boxes of a single */
+/*  node look like.  A box whose number changes, or that a refresh redraws */
+/*  after it was drawn once, is first erased from the background screen, */
+/*  which lacks the arms box patch (STlib_updateMultIcon): trk_mask[i] */
+/*  holds the old values (bit v) erased since the arms box was drawn. */
+static boolean		trk_first;
+static int		trk_old[6];
+static int		trk_mask[6];
+static void ST_TrackReset (void);
 
 /* used to execute ST_Init() only once */
 static int		veryfirsttime = 1;
@@ -528,6 +539,7 @@ ST_Responder (event_t* ev)
       case AM_MSGENTERED:
 	st_gamestate = AutomapState;
 	st_firsttime = true;
+	trk_first = true;
 	break;
 	
       case AM_MSGEXITED:
@@ -1461,6 +1473,7 @@ void ST_Start (void)
     ST_initData();
     ST_createWidgets();
     st_stopped = false;
+    ST_TrackReset ();
 
 }
 
@@ -1479,4 +1492,121 @@ void ST_Init (void)
     veryfirsttime = 0;
     ST_loadData();
     screens[4] = (byte *) Z_Malloc(ST_WIDTH*ST_HEIGHT, PU_STATIC, 0);
+}
+
+static void ST_TrackReset (void)
+{
+    int		i;
+
+    trk_first = true;
+    for (i = 0; i < 6; i++)
+    {
+	trk_old[i] = -1;
+	trk_mask[i] = 0;
+    }
+}
+
+/* LOGIC node, on every game frame, after ST_Drawer or ST_Skip: the arms */
+/*  boxes as ST_Drawer would have left them on a single node */
+void ST_TrackArms (boolean refresh)
+{
+    boolean	r = trk_first || refresh;
+    int		i, cur;
+
+    trk_first = false;
+    if (!(st_statusbaron && !deathmatch))
+	return;			/* st_armson: the boxes are not drawn */
+    for (i = 0; i < 6; i++)
+    {
+	cur = plyr->weaponowned[i+1];
+	if (cur == -1)
+	    continue;
+	if (r)
+	{
+	    trk_mask[i] = trk_old[i] != -1 ? 1 << trk_old[i] : 0;
+	    trk_old[i] = cur;
+	}
+	else if (trk_old[i] != cur)
+	{
+	    if (trk_old[i] != -1)
+		trk_mask[i] |= 1 << trk_old[i];
+	    trk_old[i] = cur;
+	}
+    }
+}
+
+void ST_GetArms (long mask[6])
+{
+    int		i;
+
+    for (i = 0; i < 6; i++)
+	mask[i] = trk_mask[i];
+}
+
+/* render node, after ST_Drawer (fullscreen, true) just after ST_Start: */
+/*  the same erasures over the arms boxes, then the numbers again */
+void ST_RedoArms (const long mask[6])
+{
+    int		i, v, x, y, w, h;
+    patch_t*	p;
+
+    if (!st_armson)
+	return;
+    for (i = 0; i < 6; i++)
+    {
+	if (!mask[i] || plyr->weaponowned[i+1] == -1)
+	    continue;
+	for (v = 0; v < 2; v++)
+	    if (mask[i] & (1 << v))
+	    {
+		p = arms[i][v];
+		x = w_arms[i].x - SHORT(p->leftoffset);
+		y = w_arms[i].y - SHORT(p->topoffset);
+		w = SHORT(p->width);
+		h = SHORT(p->height);
+		V_CopyRect (x, y-ST_Y, BG, w, h, x, y, FG);
+	    }
+	V_DrawPatch (w_arms[i].x, w_arms[i].y, FG,
+		     arms[i][plyr->weaponowned[i+1]]);
+    }
+}
+
+/* Central logic node (d_logic.c): ST_Ticker runs on the LOGIC node only. */
+/*  The face (random, with timers) and the key boxes come in the snapshot; */
+/*  the rest of ST_updateWidgets only depends on the player, set before. */
+void ST_GetTicked (long* faceindex, long keyboxes_out[3])
+{
+    int		i;
+
+    *faceindex = st_faceindex;
+    for (i = 0; i < 3; i++)
+	keyboxes_out[i] = keyboxes[i];
+}
+
+void ST_SetTicked (long faceindex, const long keyboxes_in[3],
+		   boolean fullscreen)
+{
+    static int	largeammo = 1994;	/* means "n/a", as in ST_updateWidgets */
+    int		i;
+
+    st_statusbaron = (!fullscreen) || automapactive;
+    st_faceindex = (int) faceindex;
+    for (i = 0; i < 3; i++)
+	keyboxes[i] = (int) keyboxes_in[i];
+    if (weaponinfo[plyr->readyweapon].ammo == am_noammo)
+	w_ready.num = &largeammo;
+    else
+	w_ready.num = &plyr->ammo[weaponinfo[plyr->readyweapon].ammo];
+    w_ready.data = plyr->readyweapon;
+    st_notdeathmatch = !deathmatch;
+    st_armson = st_statusbaron && !deathmatch;
+    st_fragson = deathmatch && st_statusbaron;
+    st_fragscount = 0;
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+	if (i != consoleplayer)
+	    st_fragscount += plyr->frags[i];
+	else
+	    st_fragscount -= plyr->frags[i];
+    }
 }

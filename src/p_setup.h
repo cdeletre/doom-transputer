@@ -29,6 +29,8 @@
 #endif
 
 
+extern boolean p_geometryonly;	/* -renderonly: geometry only (p_setup.c) */
+
 /* NOT called by W_Ticker. Fixme. */
 void
 P_SetupLevel

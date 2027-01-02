@@ -50,6 +50,7 @@
 #include "v_video.h"
 #include "r_snap.h"
 #include "d_logic.h"
+#include "w_wad.h"
 
 #define DL_MAXNODES	32
 #define DL_GDSIN	4		/* LOGIC: screen back from the GDS-II */
@@ -82,7 +83,7 @@ extern int _operate (int op, ...);
 #define ldtimer_()	_operate(0x22)
 #endif
 static boolean		logicprof;
-static double		pt[16], pt0;
+static double		pt[17], pt0;
 
 /* -logictrace F N (with -logicprof): each step of frames F to F+N-1 with */
 /*  its start and end, microseconds of this node's own timer, printed at */
@@ -137,7 +138,7 @@ static void PT_Add (int k)
 	ntrace++;
     }
 }
-static const char*	ptname[16] = {
+static const char*	ptname[17] = {
     "LOGIC: wait for a return", "LOGIC: write a snapshot",
     "LOGIC: screen back", "LOGIC: capture",
     "node: wait for a snapshot", "node: map + apply",
@@ -145,7 +146,8 @@ static const char*	ptname[16] = {
     "node: write the image", "node: write the return",
     "node: decode (in map + apply)", "node: load a map (in map + apply)",
     "capture: player, bar, messages", "capture: sectors and sides",
-    "capture: animations", "capture: things" };
+    "capture: animations", "capture: things",
+    "LOGIC: wait for the GDS-II" };
 #define PT_START()	(pt0 = logicprof ? DL_Now () : 0)
 #define PT_ADD(k)	(logicprof ? (PT_Add (k), 0) : 0)
 
@@ -172,7 +174,41 @@ static rsnap_t*		snapp;
 static unsigned char*	sbuf;		/* 4 + RS_MAXBYTES */
 static unsigned char*	sbufs[DL_MAXNODES];	/* LOGIC: one per render */
 						/*  node, sent in the background */
-static unsigned char*	rbuf;		/* 4 + 4*DL_MAXRET */
+static unsigned char*	rbuf;		/* 4 + 4*DL_MAXRET (render node: */
+static long		rbufmax;	/*  4 + 4*rbufmax, see LoadMap) */
+
+/* LOGIC: the GDS-II sends one byte for each frame it has done, and */
+/*  LOGIC sends frame f only once frame f - gdswindow is done: at most */
+/*  gdswindow images wait at the GDS-II, which has a buffer per render */
+/*  node and a few spare ones. Without it, a fast relay near the GDS-II */
+/*  runs rounds ahead of the grid nodes whose images come through it, */
+/*  and the GDS-II has nowhere to put them: everything stops. */
+static long		gdsshown;	/* bytes read: frames done */
+static long		gdswindow;	/* -gdswindow, default numrender+2 */
+
+static void GdsCredit (void)
+{
+    unsigned char	c;
+
+    if (!I_LinkRead (DL_GDSIN, &c, 1))
+	I_Error ("DL: the GDS-II has stopped");
+    gdsshown++;
+}
+
+static long		gdswaits;	/* -logicprof: times GdsWindow waited */
+
+static void GdsWindow (void)
+{
+    long	f = I_GetFrameNumber ();
+
+    if (f - gdsshown < gdswindow)
+	return;
+    PT_START ();
+    while (f - gdsshown >= gdswindow)
+	GdsCredit ();
+    PT_ADD (16);
+    gdswaits++;
+}
 
 static void PutLE (unsigned char* p, long v)
 {
@@ -255,12 +291,19 @@ static void DL_AtExit (void)
 	ReadReturn (i, 0);
     PrintProf (0, 3, delegated);
     PrintProf (12, 15, delegated);
+    PrintProf (16, 16, delegated);
+    if (logicprof)
+	fprintf (stderr, "LOGICPROF window of %ld frames: waited %ld times\n",
+		 gdswindow, gdswaits);
 }
 
 void DL_Init (void)
 {
     int		p;
 
+    /* first: its end at exit comes after DL_AtExit's last returns */
+    I_DLinkInit (4 + (RS_MAXBYTES > 4*DL_MAXRET ? RS_MAXBYTES : 4*DL_MAXRET),
+		 DL_SNAPIN, DL_RETOUT, DL_TONODE (0), DL_FROMNODE (0));
     p = M_CheckParm ("-logic");
     if (p && p < myargc-1)
     {
@@ -269,6 +312,14 @@ void DL_Init (void)
 	    I_Error ("bad -logic %d (1 to %d render nodes)", numrender,
 		     DL_MAXNODES);
 	atexit (DL_AtExit);
+	gdswindow = numrender + 2;
+    }
+    p = M_CheckParm ("-gdswindow");
+    if (p && p < myargc-1)
+    {
+	gdswindow = atol (myargv[p+1]);
+	if (gdswindow < 1)
+	    I_Error ("bad -gdswindow %ld", gdswindow);
     }
     p = M_CheckParm ("-logicevery");
     if (p && p < myargc-1)
@@ -288,13 +339,16 @@ void DL_Init (void)
 	}
     }
     renderonly = M_CheckParm ("-renderonly") != 0;
+    if (renderonly && M_CheckParm ("-wadstat"))
+	w_statclock = DL_Now;
     if (renderonly && numrender)
 	I_Error ("-logic and -renderonly together");
     if (renderonly || numrender)
     {
 	snapp = Z_Malloc (sizeof (rsnap_t), PU_STATIC, 0);
 	sbuf = Z_Malloc (4 + RS_MAXBYTES, PU_STATIC, 0);
-	rbuf = Z_Malloc (4 + 4*DL_MAXRET, PU_STATIC, 0);
+	if (numrender)
+	    rbuf = Z_Malloc (4 + 4*DL_MAXRET, PU_STATIC, 0);
     }
 }
 
@@ -334,6 +388,7 @@ void DL_Send (boolean borderafter)
     long	n;
 
     delegated++;
+    GdsWindow ();
     PT_START ();
     ReadReturn (i, 1);
     PT_ADD (0);
@@ -361,6 +416,8 @@ void DL_Send (boolean borderafter)
 static void ScreenBack (void)
 {
     I_SendWantScreen ();
+    while (gdsshown < I_GetFrameNumber ())
+	GdsCredit ();		/* sent before the screen */
     if (!I_LinkRead (DL_GDSIN, screens[0], (long) SCREENWIDTH*SCREENHEIGHT))
 	I_Error ("DL: no screen from the GDS-II");
 }
@@ -385,6 +442,7 @@ void DL_WipeStart (void)
 void DL_OwnFrame (boolean wipe)
 {
     (void) wipe;
+    GdsWindow ();
     DL_CollectAll ();
 }
 
@@ -421,6 +479,12 @@ static void LoadMap (const rsnap_t* s)
     P_SetupLevel (gameepisode, gamemap, 0, gameskill);
     mappedsent = Z_Malloc (numlines, PU_LEVEL, 0);
     memset (mappedsent, 0, (size_t) numlines);
+    /* the returns: at most every line of this map (not DL_MAXRET: room */
+    /*  for the textures in the zone of a 2 MB node) */
+    if (rbuf)
+	Z_Free (rbuf);
+    rbufmax = numlines < DL_MAXRET ? numlines : DL_MAXRET;
+    rbuf = Z_Malloc (4 + 4*rbufmax, PU_STATIC, 0);
     ST_Start ();
     HU_Start ();
     if (setsizeneeded)
@@ -436,9 +500,9 @@ static void SendMapped (void)
     for (i = 0; i < numlines; i++)
 	if ((lines[i].flags & ML_MAPPED) && !mappedsent[i])
 	{
-	    if (n == DL_MAXRET)
-		I_Error ("SendMapped: more than %d lines seen in one frame",
-			 DL_MAXRET);
+	    if (n == rbufmax)
+		I_Error ("SendMapped: more than %ld lines seen in one frame",
+			 rbufmax);
 	    mappedsent[i] = 1;
 	    PutLE (rbuf + 4 + 4*n, i);
 	    n++;
@@ -462,6 +526,10 @@ void DL_RenderLoop (void)
 	{
 	    /* LOGIC has ended: flush the last image and stop */
 	    PrintProf (4, 11, frames);
+	    if (w_statclock)
+		fprintf (stderr, "DL -wadstat: %ld lumps (%ld bytes) read in %.2f s "
+			"after the map load, %ld frames\n", w_statreads,
+			w_statbytes, w_statsecs, frames);
 	    I_ShutdownGraphics ();
 	    exit (0);
 	}
@@ -484,6 +552,8 @@ void DL_RenderLoop (void)
 		LoadMap (snapp);
 		PT_ADD (11);
 		pt0 = t;
+		w_statreads = w_statbytes = 0;
+		w_statsecs = 0.0;
 	    }
 	    loaded = true;
 	    loadedserial = snapp->levelserial;

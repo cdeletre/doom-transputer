@@ -463,6 +463,7 @@ W_ReadLump
     int		c;
     lumpinfo_t*	l;
     FILE*	handle;
+    double	t0 = w_statclock ? w_statclock () : 0.0;
 	
     if (lump >= numlumps)
 	I_Error ("W_ReadLump: %i >= numlumps",lump);
@@ -491,7 +492,19 @@ W_ReadLump
 	fclose (handle);
 		
     /* ??? I_EndRead (); */
+    if (w_statclock)
+    {
+	w_statreads++;
+	w_statbytes += l->size;
+	w_statsecs += w_statclock () - t0;
+    }
 }
+
+/* -wadstat (d_logic.c, render nodes): lumps read, and the time taken */
+double	(*w_statclock) (void);
+long	w_statreads;
+long	w_statbytes;
+double	w_statsecs;
 
 
 

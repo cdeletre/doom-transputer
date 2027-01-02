@@ -59,6 +59,14 @@ int I_LinkRead (int fd, void* buf, long len);
 /*  Helios, done at once elsewhere; buf unchanged until the wait */
 int I_LinkWriteAsync (int slot, int fd, const void* buf, long len);
 int I_LinkAsyncWait (int slot);
+/* i_dlink.c: LOGIC's traffic on links in dumb mode (-nodelink, -snaplink, */
+/*  -snapfwd); I_LinkRead and I_LinkWrite go there for those descriptors */
+void I_DLinkInit (long maxmsg, int snapin, int retout, int tonode0,
+		  int fromnode0);
+int I_DLinkRead (int fd, void* buf, long len);
+int I_DLinkWrite (int fd, const void* buf, long len);
+void I_DLinkEnd (void);
+void I_DLinkNodeEnd (void);
 
 /* Wait for vertical retrace or pause a bit. */
 void I_WaitVBL(int count);

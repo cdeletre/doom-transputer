@@ -185,6 +185,34 @@ extern int _operate (int op, ...);
 static int	srcline[GDS_OUT_H];	/* int: Helios C has no 16-bit load */
 static int	srcline_ready;
 
+static void InitSrcline (void)
+{
+    int		y;
+
+    for (y = 0; y < GDS_OUT_H; y++)
+	srcline[y] = GDS_SRCLINE (y);
+    srcline_ready = 1;
+}
+
+void GDS_PlaceFull320 (const unsigned char* src, unsigned char* dst,
+		       long dst_pitch)
+{
+    int			y, s, prev = -1;
+    unsigned char*	out = dst;
+
+    if (!srcline_ready)
+	InitSrcline ();
+    for (y = 0; y < GDS_OUT_H; y++, out += dst_pitch)
+    {
+	s = srcline[y];
+	if (s == prev)
+	    GDS_COPY (out, out - dst_pitch, GDS_SRC_W);
+	else
+	    GDS_COPY (out, src + (long) s * GDS_SRC_W, GDS_SRC_W);
+	prev = s;
+    }
+}
+
 void GDS_PlaceStripSingle (const unsigned char* strip, int x0, int width,
 			   unsigned char* dst, long dst_pitch)
 {
@@ -197,11 +225,7 @@ void GDS_PlaceStripSingle (const unsigned char* strip, int x0, int width,
     const int*	line = srcline;
 
     if (!srcline_ready)
-    {
-	for (y = 0; y < GDS_OUT_H; y++)
-	    srcline[y] = GDS_SRCLINE (y);
-	srcline_ready = 1;
-    }
+	InitSrcline ();
 
     /* the table only for word aligned rows, in and out */
     if (t && (((unsigned long) strip | (unsigned long) out

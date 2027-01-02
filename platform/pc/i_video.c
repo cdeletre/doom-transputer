@@ -49,13 +49,15 @@ static const char*	dumpdir = NULL;
 static int		dumpevery = 35;
 /* Strip stream (i_send.c): sent in the background on Helios */
 int		I_SendOpen (int fd, long size, int nbuf);
-int		I_SendUseLink (int link, const char* sync, int n);
+int		I_SendUseLink (int link);
 int		I_SendLinkEnd (int n);
+int		I_SendForward (int link, int nodes);
 unsigned char*	I_SendBuffer (void);
 void		I_SendQueue (long len);
 int		I_SendFlush (void);
 
 static int		stripfd = -1;
+static int		stripnode = -1;	/* -stripnode */
 static int		stripx2;	/* -stripx2: doubled on the node */
 static long		quitafter = 0;	/* -quitafter n: exit after n frames */
 static long		il_k = 1, il_i = 0;	/* -interleave k i */
@@ -140,9 +142,25 @@ void I_InitGraphics (void)
        starts, and the link must carry no Helios traffic in between */
     p = M_CheckParm ("-stripdumb");
     if (p && p < myargc-1
-	&& !I_SendUseLink (atoi (myargv[p+1]), STRIPMSG_SYNC, STRIPMSG_SYNCLEN))
+	&& !I_SendUseLink (atoi (myargv[p+1])))
 	I_Error ("I_InitGraphics: link %s cannot be used in dumb mode",
 		 myargv[p+1]);
+    /* -forward L [n]: a relay, passing on the images of the n render */
+    /*  nodes (default 1) behind its link L (in dumb mode) onto its */
+    /*  -stripdumb link; once per link */
+    for (p = 1; p < myargc-1; p++)
+	if (!strcmp (myargv[p], "-forward")
+	    && !I_SendForward (atoi (myargv[p+1]),
+			       p + 2 < myargc && myargv[p+2][0] >= '0'
+			       && myargv[p+2][0] <= '9'
+			       ? atoi (myargv[p+2]) : 1))
+	    I_Error ("I_InitGraphics: cannot forward the images of link %s",
+		     myargv[p+1]);
+    /* -stripnode i: render node i, named in each header (STRIPMSG_FROM): */
+    /*  the GDS-II gets the images of several nodes on one link */
+    p = M_CheckParm ("-stripnode");
+    if (p && p < myargc-1)
+	stripnode = atoi (myargv[p+1]);
     stripx2 = M_CheckParm ("-stripx2") != 0;
 
     /* -stripfile f: same stream as -stripfd, written to a file (Helios
@@ -174,6 +192,10 @@ void I_ShutdownGraphics (void)
 	fclose (framelog);
 	framelog = NULL;
     }
+    /* a render node on a dumb link: the end of its returns before that */
+    /*  of its images, whatever the way out (LOGIC's end, -quitafter, */
+    /*  I_Error) */
+    I_DLinkNodeEnd ();
     if (stripfd >= 0)
     {
 	if (!I_SendFlush () || !I_SendLinkEnd (STRIPMSG_HDRSIZE))
@@ -260,7 +282,11 @@ static void SendStrip (void)
 	flags |= STRIPMSG_PALETTE;
     if (il_marked)
 	flags |= STRIPMSG_HOLES;
-    StripMsg_PutHeader (buf, frameno, r_stripx0, width, flags);
+    if (stripnode >= 0)
+	StripMsg_PutHeader (buf, frameno, stripnode, width,
+			    flags | STRIPMSG_FROM);
+    else
+	StripMsg_PutHeader (buf, frameno, r_stripx0, width, flags);
     off = STRIPMSG_HDRSIZE;
     if (flags & STRIPMSG_PALETTE)
     {

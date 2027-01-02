@@ -29,6 +29,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/time.h>
@@ -350,7 +351,10 @@ static int LogicMain (int nrender, FILE* framelog, const char* dumpdir,
     unsigned long crc320, crc640;
     stripmsg_t	msg, nmsg;
     struct rusage ru;
+    unsigned char credit = 1;
+    int		credok = 1;
 
+    signal (SIGPIPE, SIG_IGN);	/* a credit after LOGIC's end */
     if (nrender < 1 || nrender > LMAX)
     {
 	fprintf (stderr, "bad -logic %d (1 to %d render nodes)\n", nrender, LMAX);
@@ -487,6 +491,10 @@ static int LogicMain (int nrender, FILE* framelog, const char* dumpdir,
 	if (dumpdir && frame % dumpevery == 0)
 	    DumpPPM (dumpdir, frame);
 	frame++;
+	/* one byte per frame done: LOGIC stays a few frames ahead (as */
+	/*  gdsrecv -logic; d_logic.c, GdsWindow); none once LOGIC is gone */
+	if (credok && write (g2l[1], &credit, 1) != 1)
+	    credok = 0;
     }
     if (framelog)
 	fclose (framelog);

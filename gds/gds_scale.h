@@ -44,6 +44,13 @@ const void* GDS_InitDouble16 (void);
 void GDS_PlaceStripSingle (const unsigned char* strip, int x0, int width,
 			   unsigned char* dst, long dst_pitch);
 
+/* The same 480 rows for a display of 320 pixels per row (gdsrecv -w320: */
+/*  the G300's pixels twice as wide): a full 320x200 image, each source */
+/*  row copied once, the repeated rows copied from the row above. dst: */
+/*  column 0 of row 0, rows dst_pitch bytes apart. */
+void GDS_PlaceFull320 (const unsigned char* src, unsigned char* dst,
+		       long dst_pitch);
+
 /* The whole 320x200 screen to 640x480 (PC checks: -framelog, -dumpdir). */
 /*  work: GDS_OUT_W*GDS_SRC_H bytes, given by the caller, so that a node */
 /*  that never calls this does not carry 128 KB of static buffer. */

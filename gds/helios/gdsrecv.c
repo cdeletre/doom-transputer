@@ -35,6 +35,16 @@
  *               descriptor 6+2i; on STRIPMSG_WANTSCREEN, the 320x200
  *               image shown goes back to LOGIC on descriptor 5 (wipes).
  *               Same protocol as gds_sim -logic.
+ *     -watch    with -logic: every 60 s, what the loop and the link
+ *               readers wait for (a stuck network)
+ *     -spares n with -logic and dumb links: n spare image buffers (3, at
+ *               most 24), for LOGIC's -gdswindow up to nodes + n
+ *     -vramspares  the spare buffers in the VRAM above the pages
+ *     -gaps ms  with -logic: at the end, the frames shown more than ms
+ *               after the previous one (at most 64)
+ *     -w320     with -logic: the G300 shows 320 pixels per row, each
+ *               twice as wide (pixel clock 15 MHz, same line and frame
+ *               rates): the GDS-II copies rows instead of doubling them
  *     -n        no G300 reset before programming it (bit 4 of 0xC0)
  *     -f        run even if this program's data is in the VRAM
  *
@@ -90,8 +100,18 @@
 
 #define G300		((volatile unsigned long *) G300_BASE)
 
+/* -w320: the G300 shows 320 pixels per row, each twice as wide (pixel */
+/*  clock 15 MHz instead of 25): rows are copied, not doubled. A row of */
+/*  the page is W320_PITCH bytes, the image from W320_X0 on: below 32 MHz */
+/*  the G300 may not show the first 4 pixels of the VRAM (manual 3.4.1) */
+#define W320_PITCH	324L
+#define W320_X0		4L
+static int	w320;
+static long	outpitch = GDS_OUT_W;	/* bytes per row of a page */
+static long	outx0;			/* column 0 of the image in a row */
+
 /* page 1 at VRAM row 0, page 2 just after it on a 2048-byte VRAM row */
-#define PAGE_BYTES	((long) GDS_OUT_W * GDS_OUT_H)
+#define PAGE_BYTES	(outpitch * GDS_OUT_H)
 #define PAGE2_ROW	((PAGE_BYTES + 2047L) / 2048L)
 
 typedef struct
@@ -146,6 +166,18 @@ static unsigned long first_shown;	/* Ticks () when frame 0 was shown */
 static long	steady = 200;		/* -steady f: rate from frame f too */
 static unsigned long steady_shown;	/* Ticks () when it was shown */
 static unsigned long last_shown;	/* Ticks () of the last frame shown */
+/* -gaps ms: the frames shown more than ms after the previous one, */
+/*  printed at the end (not while measuring) */
+#define MAXGAPS	64
+static long	gapms, ngaps;
+/* -watch: every 60 s, what the loop and the link readers wait for */
+static int		watch;
+static volatile long	w_frame;
+static volatile int	w_main, w_node;	/* 1 LOGIC, 2 an image, 3 the rest */
+static volatile int	lrst[4], lrnode[4];	/* 1 header, 2 buffer, 3 body */
+static volatile long	lrmsgs[4];		/*  9 end */
+static long	gapframe[MAXGAPS];
+static unsigned long gaplen[MAXGAPS];	/* ticks */
 
 /* -logic tests: -noplace receives the images without placing them (the */
 /*  page keeps the previous frame); -spin counts in a process of its own */
@@ -224,16 +256,33 @@ static void G300_Init (int reset)
 	*(volatile unsigned long *) GDS_RESET = 0x00UL;
 	WaitMs (10);
     }
-    G300_Wr (R_BOOT_LOCATION, 0x25UL);	/* PLL x5: 25 MHz from 5 MHz */
+    /* PLL x5: 25 MHz from 5 MHz; -w320: x3, 15 MHz */
+    G300_Wr (R_BOOT_LOCATION, w320 ? 0x23UL : 0x25UL);
     WaitMs (50);
     G300_Wr (R_CONTROL, 0x00060030UL);	/* 8 bpp, VTG stopped */
     G300_Wr (R_TOP_OF_SCREEN, 0UL);
-    G300_Wr (R_LINE_TIME, 200UL);
-    G300_Wr (R_HALF_SYNC, 12UL);
-    G300_Wr (R_BACK_PORCH, 12UL);
-    G300_Wr (R_DISPLAY, 160UL);
-    G300_Wr (R_SHORT_DISPLAY, 60UL);
-    G300_Wr (R_BROAD_PULSE, 96UL);
+    if (w320)
+    {
+	/* the VGA line times 0.6 (same 31.25 kHz): 480 pixels, sync 56, */
+	/*  back porch 60 (a wider porch centres the 324 shown; it must */
+	/*  exceed TransferDelay), 324 shown, front porch 40. Units of 4 */
+	/*  pixels. ShortDisplay and BroadPulse times 0.6 too. */
+	G300_Wr (R_LINE_TIME, 120UL);
+	G300_Wr (R_HALF_SYNC, 7UL);
+	G300_Wr (R_BACK_PORCH, 15UL);
+	G300_Wr (R_DISPLAY, 81UL);
+	G300_Wr (R_SHORT_DISPLAY, 36UL);
+	G300_Wr (R_BROAD_PULSE, 58UL);
+    }
+    else
+    {
+	G300_Wr (R_LINE_TIME, 200UL);
+	G300_Wr (R_HALF_SYNC, 12UL);
+	G300_Wr (R_BACK_PORCH, 12UL);
+	G300_Wr (R_DISPLAY, 160UL);
+	G300_Wr (R_SHORT_DISPLAY, 60UL);
+	G300_Wr (R_BROAD_PULSE, 96UL);
+    }
     G300_Wr (R_V_SYNC, 4UL);
     G300_Wr (R_V_BLANK, 78UL);
     G300_Wr (R_V_DISPLAY, 960UL);
@@ -300,7 +349,15 @@ static void Flipper (void)
 		Delay ((word) ((((next - now) & 0xffffffffUL) - margin) * us));
 	}
 	WaitVsync ();
+	now = last;
 	last = Ticks ();
+	if (gapms && f > 0 && ngaps < MAXGAPS
+	    && ((last - now) & 0xffffffffUL)
+	       > (unsigned long) gapms * (TicksPerSec () / 1000))
+	{
+	    gapframe[ngaps] = f;
+	    gaplen[ngaps++] = (last - now) & 0xffffffffUL;
+	}
 	last_shown = last;
 	if (fl->newpal)
 	    LoadClut (fl->pal);
@@ -327,16 +384,36 @@ static int RecvAll (node_t* nd, unsigned char* p, long len)
     return ReadAll (nd->fd, p, len);
 }
 
+/* a header on a dumb link: its first byte may come late (a node behind */
+/*  a relay still starting, see Sync): waited for up to 6 times 600 s */
+static int RecvHeader (node_t* nd, unsigned char* p, long len)
+{
+    int		t;
+
+    if (nd->link < 0)
+	return RecvAll (nd, p, len);
+    for (t = 0; t < 6; t++)
+	if (LinkIn (1, nd->link, p, 600 * OneSec) == Err_Null)
+	    return RecvAll (nd, p + 1, len - 1);
+    return 0;
+}
+
 /* -dumb: skip what the link carried before the render node's sync bytes */
 static int Sync (node_t* nd)
 {
     unsigned char	c;
-    int			k = 0;
+    int			k = 0, t = 0;
 
+    /* 6 times 600 s: at the start, the render nodes may still be loading */
+    /*  the WAD through Helios (more than 600 s on 12 emulated nodes) */
     while (k < STRIPMSG_SYNCLEN)
     {
 	if (LinkIn (1, nd->link, &c, 600 * OneSec) != Err_Null)
+	{
+	    if (++t < 6)
+		continue;
 	    return 0;
+	}
 	if (c == (unsigned char) STRIPMSG_SYNC[k])
 	    k++;
 	else
@@ -378,6 +455,30 @@ static int EndHeader (node_t* nd, const unsigned char* hdr)
     return 1;
 }
 
+/* the rest of a message whose header is in nd->msg: RD_OK or an error */
+static int ReadBody (node_t* nd)
+{
+    unsigned char b[4];
+
+    if (nd->msg.width != nd->x1 - nd->x0)
+	return RD_SIZE;
+    if ((nd->msg.flags & STRIPMSG_PALETTE) && !RecvAll (nd, nd->pal, 768))
+	return RD_TRUNC;
+    nd->nholes = 0;
+    if ((nd->msg.flags & STRIPMSG_HOLES)
+	&& (!RecvAll (nd, b, 4)
+	    || (nd->nholes = b[0] | ((long) b[1] << 8)) > STRIPMSG_MAXHOLES
+	    || !RecvAll (nd, nd->holes, 4 * nd->nholes)))
+	return RD_TRUNC;
+    if (nd->rowbytes
+	&& STRIPMSG_PIXBYTES (nd->msg.flags, nd->msg.width) > nd->rowbytes)
+	return RD_SIZE;
+    if (!RecvAll (nd, nd->rows,
+		  STRIPMSG_PIXBYTES (nd->msg.flags, nd->msg.width)))
+	return RD_TRUNC;
+    return RD_OK;
+}
+
 static void Reader (node_t* nd)
 {
     unsigned char hdr[STRIPMSG_HDRSIZE];
@@ -392,30 +493,201 @@ static void Reader (node_t* nd)
 	    nd->state = RD_END;
 	else if (!StripMsg_GetHeader (hdr, &nd->msg))
 	    nd->state = RD_MAGIC;
-	else if (nd->msg.width != nd->x1 - nd->x0)
-	    nd->state = RD_SIZE;
-	else if ((nd->msg.flags & STRIPMSG_PALETTE)
-		 && !RecvAll (nd, nd->pal, 768))
-	    nd->state = RD_TRUNC;
-	else if ((nd->nholes = 0, nd->msg.flags & STRIPMSG_HOLES)
-		 && (!RecvAll (nd, hdr, 4)
-		     || (nd->nholes = hdr[0] | ((long) hdr[1] << 8))
-			> STRIPMSG_MAXHOLES
-		     || !RecvAll (nd, nd->holes, 4 * nd->nholes)))
-	    nd->state = RD_TRUNC;
-	else if (nd->rowbytes
-		 && STRIPMSG_PIXBYTES (nd->msg.flags, nd->msg.width)
-		    > nd->rowbytes)
-	    nd->state = RD_SIZE;
-	else if (!RecvAll (nd, nd->rows,
-			   STRIPMSG_PIXBYTES (nd->msg.flags, nd->msg.width)))
-	    nd->state = RD_TRUNC;
 	else
-	    nd->state = RD_OK;
+	    nd->state = ReadBody (nd);
 	Signal (&nd->full);
 	if (nd->state != RD_OK)
 	    return;
     }
+}
+
+static int	linknodes;	/* -logic N: N, for LinkReader */
+
+/* A node's own buffer and a few spare ones for the dumb links that carry */
+/*  several nodes: a node may be a round ahead of another one on the same */
+/*  link (a relay at 30 MHz near the GDS-II, a grid node two hops behind). */
+/*  With only its own buffer, the link reader would wait for it with the */
+/*  fast node's next image, while the image the main loop waits for is */
+/*  behind it on the link: everything stops (found with 12 nodes). Each */
+/*  node keeps its images in the order they came. */
+#define NSPARE	3		/* default; -spares n, at most MAXSPARE */
+#define MAXSPARE 24
+static int	vramspares;	/* -vramspares: in the VRAM above the pages */
+#define QMAX	(MAXSPARE + 1)
+static int	nspare = NSPARE;
+static node_t	spare[MAXSPARE];
+static node_t*	sparefree[MAXSPARE];
+static int	nsparefree;
+static Semaphore sparesem;		/* spare buffers free */
+static Semaphore qlock;
+static node_t*	q[MAXNODES][QMAX];	/* images of node i, oldest first */
+static int	qh[MAXNODES], qn[MAXNODES];
+
+/* a buffer for node nd's next image: its own if free, else a spare one */
+static node_t* GetBuf (node_t* nd)
+{
+    node_t*	b;
+
+    if (TestWait (&nd->empty))
+	return nd;
+    Wait (&sparesem);
+    Wait (&qlock);
+    b = sparefree[--nsparefree];
+    Signal (&qlock);
+    b->x0 = nd->x0;
+    b->x1 = nd->x1;
+    b->rowbytes = nd->rowbytes;
+    b->link = nd->link;
+    b->fd = nd->fd;
+    return b;
+}
+
+static void Push (node_t* nd, node_t* b)
+{
+    int		i = (int) (nd - nodes);
+
+    Wait (&qlock);
+    q[i][(qh[i] + qn[i]++) % QMAX] = b;
+    Signal (&qlock);
+    Signal (&nd->full);
+}
+
+/* after Wait (&nd->full): node nd's oldest image */
+static node_t* Pop (node_t* nd)
+{
+    int		i = (int) (nd - nodes);
+    node_t*	b;
+
+    Wait (&qlock);
+    b = q[i][qh[i]];
+    qh[i] = (qh[i] + 1) % QMAX;
+    qn[i]--;
+    Signal (&qlock);
+    return b;
+}
+
+static void Release (node_t* nd, node_t* b)
+{
+    if (b == nd)
+    {
+	Signal (&nd->empty);
+	return;
+    }
+    Wait (&qlock);
+    sparefree[nsparefree++] = b;
+    Signal (&qlock);
+    Signal (&sparesem);
+}
+
+/* the spare buffers, for -logic with dumb links: 0 if out of memory */
+/*  -vramspares: the spare buffers in the VRAM above the NPAGES pages */
+/*  (1.5 MB free with -w320, 1.1 MB at 640 wide), not in the 2 MB of */
+/*  DRAM; the T800 reads the VRAM as fast (same wait states, J2) */
+static int InitSpares (void)
+{
+    int		i;
+    unsigned long v = VRAM_BASE + (unsigned long) PAGE_OFF (NPAGES);
+
+    InitSemaphore (&qlock, 1);
+    InitSemaphore (&sparesem, 0);
+    for (i = 0; i < nspare; i++)
+    {
+	spare[i].rowbytes = STRIPMSG_PIXBYTES (STRIPMSG_SINGLE, GDS_SRC_W);
+	if (vramspares)
+	{
+	    if (v + (unsigned long) spare[i].rowbytes > VRAM_END)
+	    {
+		fprintf (stderr, "gdsrecv: -vramspares: room for %d buffers "
+			 "only\n", i);
+		return 0;
+	    }
+	    spare[i].rows = (unsigned char *) v;
+	    v += ((unsigned long) spare[i].rowbytes + 3) & ~3UL;
+	}
+	else
+	    spare[i].rows = (unsigned char *) malloc ((size_t) spare[i].rowbytes);
+	spare[i].holes = (unsigned char *) malloc (4 * STRIPMSG_MAXHOLES);
+	if (!spare[i].rows || !spare[i].holes
+	    || (!vramspares && (unsigned long) spare[i].rows >= VRAM_BASE
+		&& (unsigned long) spare[i].rows < VRAM_END))
+	    return 0;
+	sparefree[nsparefree++] = &spare[i];
+	Signal (&sparesem);
+    }
+    return 1;
+}
+
+/* -dumb with several render nodes on one link (a relay forwards the */
+/*  images of the nodes behind it, DOOM -forward): one reader for the */
+/*  link, which gives each image to the node named in its header */
+/*  (STRIPMSG_FROM); each node on the link ends its stream with a zero */
+/*  header, and the link ends when all of them have */
+static void LinkReader (node_t* first)
+{
+    unsigned char	hdr[STRIPMSG_HDRSIZE];
+    stripmsg_t		msg;
+    node_t*		nd;
+    int			i, on = 0, ended = 0, state = RD_OK;
+
+    for (i = 0; i < linknodes; i++)
+	on += nodes[i].link == first->link;
+    if (!Sync (first))
+	state = RD_END;
+    while (state == RD_OK)
+    {
+	lrst[first->link] = 1;
+	if (!RecvHeader (first, hdr, STRIPMSG_HDRSIZE))
+	    state = RD_END;
+	else if (EndHeader (first, hdr))
+	{
+	    if (++ended == on)
+		state = RD_END;
+	    continue;
+	}
+	else if (!StripMsg_GetHeader (hdr, &msg))
+	    state = RD_MAGIC;
+	else
+	{
+	    node_t*	b;
+
+	    nd = first;
+	    if (msg.flags & STRIPMSG_FROM)
+	    {
+		if (msg.x0 < 0 || msg.x0 >= linknodes
+		    || nodes[msg.x0].link != first->link)
+		{
+		    state = RD_MAGIC;
+		    break;
+		}
+		nd = &nodes[msg.x0];
+		msg.x0 = 0;
+	    }
+	    lrst[first->link] = 2;
+	    lrnode[first->link] = (int) (nd - nodes);
+	    b = GetBuf (nd);
+	    b->msg = msg;
+	    lrst[first->link] = 3;
+	    b->state = state = ReadBody (b);
+	    lrmsgs[first->link]++;
+	    Push (nd, b);
+	}
+    }
+    lrst[first->link] = 9;
+    if (state != RD_END)
+	fprintf (stderr, "gdsrecv: link %d: reader stops (state %d, %ld "
+		 "images, %d of %d ends)\n", first->link, state,
+		 lrmsgs[first->link], ended, on);
+    /* the end, or an error: every node on the link stops there */
+    for (i = 0; i < linknodes; i++)
+	if (nodes[i].link == first->link)
+	{
+	    node_t*	b;
+
+	    nd = &nodes[i];
+	    b = GetBuf (nd);
+	    b->state = state;
+	    Push (nd, b);
+	}
 }
 
 /* one source pixel (x, y) of the 320x200 image: its 2 x 2.4 output */
@@ -425,9 +697,18 @@ static void PatchHole (unsigned char* back, const unsigned char* prev,
 {
     long	y0 = ((long) y * 12 + 4) / 5;	/* first row with SRCLINE y */
     long	yy;
-    unsigned char a = prev[y0 * GDS_OUT_W + 2*x];
-    unsigned char b = prev[y0 * GDS_OUT_W + 2*x + 1];
+    unsigned char a, b;
 
+    if (w320)
+    {
+	a = prev[y0 * outpitch + outx0 + x];
+	for (yy = y0; yy < GDS_OUT_H && GDS_SRCLINE (yy) == y; yy++)
+	    back[yy * outpitch + outx0 + x] = a;
+	src320[y * GDS_SRC_W + x] = a;
+	return;
+    }
+    a = prev[y0 * GDS_OUT_W + 2*x];
+    b = prev[y0 * GDS_OUT_W + 2*x + 1];
     for (yy = y0; yy < GDS_OUT_H && GDS_SRCLINE (yy) == y; yy++)
     {
 	back[yy * GDS_OUT_W + 2*x] = a;
@@ -436,30 +717,22 @@ static void PatchHole (unsigned char* back, const unsigned char* prev,
     src320[y * GDS_SRC_W + x] = a;
 }
 
-/* -logic: reads one message (header already in nd->msg) of a full */
-/*  frame on nd->fd, like Reader */
-static int ReadBody (node_t* nd)
+/* -framelog: the CRC of the 640x480 page; with -w320, of the page it */
+/*  stands for (each pixel doubled), the same as without -w320 */
+static unsigned long PageCrc (const unsigned char* page)
 {
-    unsigned char b[4];
+    static unsigned char	row[GDS_OUT_W];
+    unsigned long		crc = 0;
+    int				y;
 
-    if (nd->msg.x0 != 0 || nd->msg.width != GDS_SRC_W)
-	return RD_SIZE;
-    if ((nd->msg.flags & STRIPMSG_PALETTE) && !ReadAll (nd->fd, nd->pal, 768))
-	return RD_TRUNC;
-    nd->nholes = 0;
-    if (nd->msg.flags & STRIPMSG_HOLES)
+    if (!w320)
+	return CRC32_Update (0, page, PAGE_BYTES);
+    for (y = 0; y < GDS_OUT_H; y++)
     {
-	if (!ReadAll (nd->fd, b, 4))
-	    return RD_TRUNC;
-	nd->nholes = b[0] | ((long) b[1] << 8);
-	if (nd->nholes > STRIPMSG_MAXHOLES
-	    || !ReadAll (nd->fd, nd->holes, 4 * nd->nholes))
-	    return RD_TRUNC;
+	GDS_DoubleH (page + y * outpitch + outx0, row, GDS_SRC_W);
+	crc = CRC32_Update (crc, row, GDS_OUT_W);
     }
-    if (!ReadAll (nd->fd, nd->rows,
-		  STRIPMSG_PIXBYTES (nd->msg.flags, nd->msg.width)))
-	return RD_TRUNC;
-    return RD_OK;
+    return crc;
 }
 
 static int WriteAll (int fd, const unsigned char* p, long len)
@@ -483,6 +756,45 @@ static unsigned long lt[6], lt0;
 #define LT_ADD(k)	(lt[k] += (Ticks () - lt0) & 0xffffffffUL)
 
 /* -logic N: frames in the order LOGIC gives them (see the usage above) */
+/* -watch: one line a minute */
+static void Watch (void)
+{
+    int		t, l;
+
+    for (t = 1; ; t++)
+    {
+	Delay (60 * OneSec);
+	fprintf (stderr, "GDW %dmin frame %ld main %d/%d rd", t, w_frame,
+		 w_main, w_node);
+	for (l = 0; l < 4; l++)
+	    fprintf (stderr, " %d:%d/%d/%ld", l, lrst[l], lrnode[l],
+		     lrmsgs[l]);
+	fprintf (stderr, "\n");
+    }
+}
+
+/* -logic: one byte to LOGIC for each frame done, written by a process of */
+/*  its own (the main loop does not wait on LOGIC). LOGIC stays at most */
+/*  a few frames ahead of the GDS-II (d_logic.c, GdsWindow). Without that, */
+/*  a relay near the GDS-II gets rounds ahead of the grid nodes behind it, */
+/*  and their images no longer fit in the buffers. creddone counts the */
+/*  bytes written: the screen for LOGIC comes after them. */
+static Semaphore credsem, creddone;
+
+static void Credit (void)
+{
+    unsigned char	c = 1;
+    int			ok = 1;
+
+    for (;;)
+    {
+	Wait (&credsem);
+	if (ok && !WriteAll (5, &c, 1))
+	    ok = 0;		/* LOGIC has ended */
+	Signal (&creddone);
+    }
+}
+
 static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 		      unsigned char* holes)
 {
@@ -492,9 +804,10 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
     unsigned char hdr[STRIPMSG_HDRSIZE];
     node_t	logic;
     node_t*	nd;
+    node_t*	buf;
     stripmsg_t	msg;
-    long	frame = 0, wants = 0, h, y0;
-    int		page, i, x, y, st, newpal, havepal = 0, single;
+    long	frame = 0, wants = 0, h, y0, credpending = 0;
+    int		page, i, n, x, y, st, newpal, havepal = 0, single;
     flip_t*	fl;
     unsigned long dt, crc320, crc640;
     double	secs, total, spinrate = 0;
@@ -532,46 +845,69 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	nd->holes = holes;
 	nd->x0 = 0;
 	nd->x1 = GDS_SRC_W;
-	nd->link = -1;
-	if (i < nrender && dumblink[i] >= 0)
+	nd->link = i < nrender ? dumblink[i] : -1;
+	if (i == nrender)
+	    continue;
+	/* a reader process and a buffer per render node: its next image */
+	/*  comes over its link while this loop places others */
+	nd->rowbytes = STRIPMSG_PIXBYTES (STRIPMSG_SINGLE, GDS_SRC_W);
+	nd->rows = (unsigned char *) malloc ((size_t) nd->rowbytes);
+	nd->holes = (unsigned char *) malloc (4 * STRIPMSG_MAXHOLES);
+	if (!nd->rows || !nd->holes
+	    || ((unsigned long) nd->rows >= VRAM_BASE
+		&& (unsigned long) nd->rows < VRAM_END))
 	{
-	    nd->link = dumblink[i];
-	    if (!UseLink (nd->link))
-	    {
-		fprintf (stderr, "gdsrecv: link %d cannot be used in dumb "
-			 "mode\n", nd->link);
-		return 2;
-	    }
+	    fprintf (stderr, "gdsrecv: no buffer for render node %d\n", i);
+	    return 2;
 	}
-	if (i < nrender)
+	InitSemaphore (&nd->full, 0);
+	InitSemaphore (&nd->empty, 1);
+    }
+    linknodes = nrender;
+    if (!InitSpares ())
+    {
+	fprintf (stderr, "gdsrecv: no spare buffers\n");
+	return 2;
+    }
+    /* readers: one per pipe; one per dumb link, started with the first */
+    /*  node on that link, which may carry the images of several nodes */
+    for (i = 0; i < nrender; i++)
+    {
+	nd = &nodes[i];
+	for (n = 0; n < i && (nd->link < 0 || nodes[n].link != nd->link); n++)
+	    ;
+	if (n < i)
+	    continue;		/* its link already has a reader */
+	if (nd->link >= 0 && !UseLink (nd->link))
 	{
-	    /* a reader process and a buffer per render node: its next */
-	    /*  image comes over its link while this loop places others */
-	    nd->rowbytes = STRIPMSG_PIXBYTES (STRIPMSG_SINGLE, GDS_SRC_W);
-	    nd->rows = (unsigned char *) malloc ((size_t) nd->rowbytes);
-	    nd->holes = (unsigned char *) malloc (4 * STRIPMSG_MAXHOLES);
-	    if (!nd->rows || !nd->holes
-		|| ((unsigned long) nd->rows >= VRAM_BASE
-		    && (unsigned long) nd->rows < VRAM_END))
-	    {
-		fprintf (stderr, "gdsrecv: no buffer for render node %d\n", i);
-		return 2;
-	    }
-	    InitSemaphore (&nd->full, 0);
-	    InitSemaphore (&nd->empty, 1);
-	    if (!Fork (4000, (VoidFnPtr) Reader, sizeof (node_t *), nd))
-	    {
-		fprintf (stderr, "gdsrecv: cannot start the reader of node %d\n",
-			 i);
-		return 2;
-	    }
+	    fprintf (stderr, "gdsrecv: link %d cannot be used in dumb mode\n",
+		     nd->link);
+	    return 2;
 	}
+	if (!Fork (4000, nd->link >= 0 ? (VoidFnPtr) LinkReader
+		   : (VoidFnPtr) Reader, sizeof (node_t *), nd))
+	{
+	    fprintf (stderr, "gdsrecv: cannot start the reader of node %d\n", i);
+	    return 2;
+	}
+    }
+    if (watch)
+	Fork (2000, (VoidFnPtr) Watch, 0);
+    InitSemaphore (&credsem, 0);
+    InitSemaphore (&creddone, 0);
+    if (!Fork (2000, (VoidFnPtr) Credit, 0))
+    {
+	fprintf (stderr, "gdsrecv: cannot start the credit process\n");
+	return 2;
     }
     for (;;)
     {
+	w_frame = frame;
+	w_main = 1;
 	LT_START ();
 	if (!ReadAll (logic.fd, hdr, STRIPMSG_HDRSIZE))
 	    break;		/* LOGIC has ended */
+	w_main = 3;
 	LT_ADD (0);
 	if (!StripMsg_GetHeader (hdr, &msg))
 	{
@@ -582,12 +918,19 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	prev = vram + PAGE_OFF (frame % NPAGES);	/* page of frame-1 */
 	if (msg.flags & STRIPMSG_WANTSCREEN)
 	{
+	    while (credpending > 0)
+	    {
+		Wait (&creddone);	/* the frames' bytes come first */
+		credpending--;
+	    }
 	    /* the image shown, back in 320x200 (as PatchHole reads it) */
 	    for (y = 0; y < GDS_SRC_H; y++)
 	    {
 		y0 = ((long) y * 12 + 4) / 5;
 		for (x = 0; x < GDS_SRC_W; x++)
-		    src320[y * GDS_SRC_W + x] = prev[y0 * GDS_OUT_W + 2*x];
+		    src320[y * GDS_SRC_W + x] = w320
+			? prev[y0 * outpitch + outx0 + x]
+			: prev[y0 * GDS_OUT_W + 2*x];
 	    }
 	    if (!WriteAll (5, src320, (long) GDS_SRC_W * GDS_SRC_H))
 	    {
@@ -613,11 +956,15 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 		return 3;
 	    }
 	    nd = &nodes[msg.x0];
+	    w_main = 2;
+	    w_node = msg.x0;
 	    LT_START ();
 	    Wait (&nd->full);		/* read by its Reader */
+	    w_main = 3;
 	    LT_ADD (1);
-	    msg = nd->msg;
-	    st = nd->state;
+	    buf = nd->link >= 0 ? Pop (nd) : nd;
+	    msg = buf->msg;
+	    st = buf->state;
 	    if (st == RD_OK && msg.frame != frame)
 	    {
 		fprintf (stderr, "gdsrecv: render node %d: no image for "
@@ -627,6 +974,7 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	}
 	else
 	{
+	    buf = nd;
 	    nd->msg = msg;
 	    LT_START ();
 	    st = ReadBody (nd);
@@ -649,8 +997,8 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	newpal = 0;
 	if (msg.flags & STRIPMSG_PALETTE)
 	{
-	    newpal = !havepal || memcmp (palette, nd->pal, 768);
-	    memcpy (palette, nd->pal, 768);
+	    newpal = !havepal || memcmp (palette, buf->pal, 768);
+	    memcpy (palette, buf->pal, 768);
 	    havepal = 1;
 	}
 	if (!havepal)
@@ -661,10 +1009,18 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	single = (msg.flags & STRIPMSG_SINGLE) != 0;
 	if (noplace && nd != &logic)
 	    ;			/* -noplace: received only */
+	else if (w320 && single)
+	    GDS_PlaceFull320 (buf->rows, back + outx0, outpitch);
+	else if (w320)
+	{
+	    fprintf (stderr, "gdsrecv: frame %ld: a doubled image with -w320\n",
+		     frame);
+	    return 3;
+	}
 	else if (single)
-	    GdsFast_PlaceStripSingle (nd->rows, 0, GDS_SRC_W, back, GDS_OUT_W);
+	    GdsFast_PlaceStripSingle (buf->rows, 0, GDS_SRC_W, back, GDS_OUT_W);
 	else if (nd == &logic)
-	    GDS_PlaceStrip (nd->rows, 0, GDS_SRC_W, back, GDS_OUT_W);
+	    GDS_PlaceStrip (buf->rows, 0, GDS_SRC_W, back, GDS_OUT_W);
 	else
 	{
 	    fprintf (stderr, "gdsrecv: frame %ld: a render node sent a "
@@ -675,19 +1031,19 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	    for (y = 0; y < GDS_SRC_H; y++)
 		for (x = 0; x < GDS_SRC_W; x++)
 		    src320[y*GDS_SRC_W + x] = single
-			? nd->rows[(long) y*GDS_SRC_W + x]
-			: nd->rows[(long) y*2*GDS_SRC_W + 2*x];
-	for (h = 0; h < nd->nholes; h++)
-	    PatchHole (back, prev, nd->holes[4*h] | (nd->holes[4*h+1] << 8),
-		       nd->holes[4*h+2]);
+			? buf->rows[(long) y*GDS_SRC_W + x]
+			: buf->rows[(long) y*2*GDS_SRC_W + 2*x];
+	for (h = 0; h < buf->nholes; h++)
+	    PatchHole (back, prev, buf->holes[4*h] | (buf->holes[4*h+1] << 8),
+		       buf->holes[4*h+2]);
 	nd->bytes += (double) (STRIPMSG_HDRSIZE
 			       + ((msg.flags & STRIPMSG_PALETTE) ? 768 : 0)
 			       + STRIPMSG_PIXBYTES (msg.flags, msg.width)
-			       + (nd->nholes ? 4 + 4 * nd->nholes : 0));
+			       + (buf->nholes ? 4 + 4 * buf->nholes : 0));
 	nd->frames++;
 	LT_ADD (3);
 	if (nd != &logic)
-	    Signal (&nd->empty);	/* its Reader may read the next one */
+	    Release (nd, buf);	/* its Reader may read the next one */
 
 	fl = &flips[frame % NPAGES];
 	fl->page = page;
@@ -701,13 +1057,15 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	    LT_START ();
 	    crc320 = CRC32_Update (0, src320, (long) GDS_SRC_W * GDS_SRC_H);
 	    crc320 = CRC32_Update (crc320, palette, 768);
-	    crc640 = CRC32_Update (0, back, PAGE_BYTES);
+	    crc640 = PageCrc (back);
 	    crc640 = CRC32_Update (crc640, palette, 768);
 	    fprintf (framelog, "%ld %08lx %08lx\n", frame, crc320, crc640);
 	    fflush (framelog);
 	    LT_ADD (4);
 	}
 	frame++;
+	credpending++;
+	Signal (&credsem);
     }
     for (i = 0; i < NPAGES - 2; i++)
 	Wait (&flipdone);
@@ -742,6 +1100,10 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 		    "left over, %.1f ms/frame used\n", steady, 100.0 * left,
 		    1000.0 * secs * (1.0 - left) / (frame - 1 - steady));
 	}
+    for (i = 0; i < ngaps; i++)
+	printf ("gdsrecv -gaps: frame %ld shown %.0f ms after frame %ld\n",
+		gapframe[i], 1000.0 * gaplen[i] / TicksPerSec (),
+		gapframe[i] - 1);
     }
     total = 0;
     for (i = -1; i < nrender; i++)
@@ -766,9 +1128,11 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	for (;;)
 	{
 	    Wait (&nd->full);
-	    if (nd->state != RD_OK)
+	    buf = Pop (nd);
+	    st = buf->state;
+	    Release (nd, buf);
+	    if (st != RD_OK)
 		break;
-	    Signal (&nd->empty);
 	}
 	FreeLink (nd->link);
     }
@@ -858,6 +1222,24 @@ int main (int argc, char** argv)
 	}
 	else if (!strcmp (argv[i], "-noplace"))
 	    noplace = 1;
+	else if (!strcmp (argv[i], "-watch"))
+	    watch = 1;
+	else if (!strcmp (argv[i], "-gaps") && i+1 < argc)
+	    gapms = atol (argv[++i]);
+	else if (!strcmp (argv[i], "-vramspares"))
+	    vramspares = 1;
+	else if (!strcmp (argv[i], "-spares") && i+1 < argc)
+	{
+	    nspare = atoi (argv[++i]);
+	    if (nspare < 0 || nspare > MAXSPARE)
+		Usage ();
+	}
+	else if (!strcmp (argv[i], "-w320"))
+	{
+	    w320 = 1;
+	    outpitch = W320_PITCH;
+	    outx0 = W320_X0;
+	}
 	else if (!strcmp (argv[i], "-spin"))
 	    spin = 1;
 	else if (!strcmp (argv[i], "-steady") && i+1 < argc)
@@ -870,6 +1252,11 @@ int main (int argc, char** argv)
 	    fds[numnodes-1] = atoi (argv[++i]);
 	else
 	    Usage ();
+    }
+    if (w320 && !nlogic)
+    {
+	fprintf (stderr, "gdsrecv: -w320 only with -logic\n");
+	return 2;
     }
     if (nlogic)
     {
@@ -950,8 +1337,8 @@ int main (int argc, char** argv)
     for (i = 0; i < 768; i++)
 	palette[i] = 0;
     LoadClut (palette);
-    for (i = 0; i < PAGE_BYTES; i++)
-	vram[i] = 0;
+    for (i = 0; i < PAGE_OFF (NPAGES); i++)	/* -w320: the 4 unshown */
+	vram[i] = 0;				/*  columns stay black */
     G300_Start ();
     if (!WaitVsync ())
 	fprintf (stderr, "gdsrecv: no VSYNC on Ident bit 8\n");
@@ -961,12 +1348,13 @@ int main (int argc, char** argv)
 	if (WaitVsync ())
 	    vsync_period = (Ticks () - t0) & 0xffffffffUL;
     }
-    printf ("gdsrecv: G300 640x480 60 Hz, %d strip(s), waiting for frames\n",
-	    numnodes);
+    printf ("gdsrecv: G300 %s 60 Hz, %d strip(s), waiting for frames\n",
+	    w320 ? "324x480 (pixels twice as wide)" : "640x480", numnodes);
     fflush (stdout);
 
-    /* doubling table (256 KB) for the strips sent as rendered */
-    dbl = GDS_InitDouble16 ();
+    /* doubling table (256 KB) for the strips sent as rendered; -w320 */
+    /*  doubles nothing (LOGIC's own doubled frames are refused) */
+    dbl = w320 ? NULL : GDS_InitDouble16 ();
     if (dbl && !force && (unsigned long) dbl < VRAM_END
 	&& (unsigned long) dbl + 65536L * 4 > VRAM_BASE)
     {
@@ -974,8 +1362,9 @@ int main (int argc, char** argv)
 		 "(-f to force)\n", (unsigned long) dbl);
 	return 2;
     }
-    printf ("gdsrecv: doubling table %s\n", dbl ? "ready" : "out of memory: "
-	    "byte by byte doubling");
+    if (!w320)
+	printf ("gdsrecv: doubling table %s\n", dbl ? "ready" : "out of "
+		"memory: byte by byte doubling");
     GdsFast_Init ();
     InitSemaphore (&flipreq, 0);
     InitSemaphore (&flipdone, NPAGES - 1);
@@ -1110,7 +1499,7 @@ int main (int argc, char** argv)
 	{
 	    crc320 = CRC32_Update (0, src320, (long) GDS_SRC_W * GDS_SRC_H);
 	    crc320 = CRC32_Update (crc320, palette, 768);
-	    crc640 = CRC32_Update (0, back, PAGE_BYTES);
+	    crc640 = PageCrc (back);
 	    crc640 = CRC32_Update (crc640, palette, 768);
 	    fprintf (framelog, "%ld %08lx %08lx\n", frame, crc320, crc640);
 	    fflush (framelog);

@@ -39,6 +39,9 @@
 #define STRIPMSG_DELEGATE	8
 /* -logic: LOGIC asks for the displayed 320x200 image back */
 #define STRIPMSG_WANTSCREEN	16
+/* -logic, a render node on a dumb link shared with others (-stripnode i): */
+/*  x0 = i, the render node that drew the frame (the image is full width) */
+#define STRIPMSG_FROM		32
 #define STRIPMSG_MAXHOLES	512
 
 /* bytes of pixels in a message with these flags */

@@ -10,4 +10,5 @@ typedef struct Semaphore {
 void InitSemaphore (Semaphore *, long);
 void Wait (Semaphore *);
 void Signal (Semaphore *);
+int TestWait (Semaphore *);
 #endif

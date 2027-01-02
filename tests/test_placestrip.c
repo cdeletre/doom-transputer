@@ -1,6 +1,7 @@
 /* test_placestrip.c -- GDS_PlaceStrip (doubled strips) and
    GDS_PlaceStripSingle (strips as rendered) for every strip of a frame must
-   give the same 640x480 page as GDS_ScaleV on the assembled image. */
+   give the same 640x480 page as GDS_ScaleV on the assembled image; and
+   GDS_PlaceFull320 (gdsrecv -w320), each pixel doubled, too. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,7 +68,26 @@ int main (void)
 	printf ("GDS_PlaceStripSingle (table): DIFFERENT from GDS_ScaleV\n");
 	return 1;
     }
+    /* -w320: rows of 324 bytes, the image from column 4 (the first 4 */
+    /*  left as they were); doubled, the same 640x480 page */
+    {
+	static unsigned char	p320[324 * GDS_OUT_H];
+
+	memset (p320, 0x5a, sizeof p320);
+	GDS_PlaceFull320 (src, p320 + 4, 324);
+	for (y = 0; y < GDS_OUT_H; y++)
+	    if (p320[y * 324] != 0x5a || p320[y * 324 + 3] != 0x5a)
+		break;
+	    else
+		GDS_DoubleH (p320 + y * 324 + 4, b + y * GDS_OUT_W, GDS_SRC_W);
+	if (y < GDS_OUT_H || memcmp (a, b, sizeof a))
+	{
+	    printf ("GDS_PlaceFull320: DIFFERENT from GDS_ScaleV\n");
+	    return 1;
+	}
+    }
     printf ("GDS_PlaceStrip, GDS_PlaceStripSingle (with and without the "
-	    "table): same page as GDS_ScaleV (1, 4 and 5 strips)\n");
+	    "table): same page as GDS_ScaleV (1, 4 and 5 strips); "
+	    "GDS_PlaceFull320 too\n");
     return 0;
 }

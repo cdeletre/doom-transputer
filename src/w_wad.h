@@ -68,6 +68,12 @@ extern	void**		lumpcache;
 extern	lumpinfo_t*	lumpinfo;
 extern	int		numlumps;
 
+/* -wadstat: lumps read since reset, and the seconds taken (w_wad.c) */
+extern	double		(*w_statclock) (void);
+extern	long		w_statreads;
+extern	long		w_statbytes;
+extern	double		w_statsecs;
+
 void    W_InitMultipleFiles (char** filenames);
 void    W_Reload (void);
 

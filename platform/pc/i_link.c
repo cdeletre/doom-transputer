@@ -1,7 +1,8 @@
 /*
  * i_link.c -- PC stand-in for the transputer links between the central
  * logic node and the render nodes (d_logic.c): file descriptors set up
- * by gds_sim (pipes).  PC only.
+ * by gds_sim (pipes); on Helios, pipes too, or links in dumb mode
+ * (i_dlink.c).
  */
 #define _POSIX_C_SOURCE 200112L
 
@@ -29,7 +30,10 @@ int I_LinkWrite (int fd, const void* buf, long len)
 {
     const unsigned char*	p = (const unsigned char*) buf;
     long			k;
+    int				r = I_DLinkWrite (fd, buf, len);
 
+    if (r >= 0)
+	return r;
     NoSigpipe ();
     while (len > 0)
     {
@@ -48,7 +52,10 @@ int I_LinkRead (int fd, void* buf, long len)
 {
     unsigned char*	p = (unsigned char*) buf;
     long		k;
+    int			r = I_DLinkRead (fd, buf, len);
 
+    if (r >= 0)
+	return r;
     while (len > 0)
     {
 	k = (long) read (fd, (char *) p, (unsigned int) len);

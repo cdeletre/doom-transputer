@@ -13,10 +13,15 @@
 
 int	I_LinkWriteAsync (int slot, int fd, const void* buf, long len);
 int	I_LinkAsyncWait (int slot);
+int	I_DLinkWrite (int fd, const void* buf, long len);
 
 static int WriteAll (int fd, const unsigned char* p, long n)
 {
     long	k;
+    int		r = I_DLinkWrite (fd, p, n);
+
+    if (r >= 0)
+	return r;
 
     while (n > 0)
     {

@@ -394,8 +394,12 @@ long RS_LevelSerial (void)
 }
 
 /* -renderonly: the things of the snapshot, linked in their sectors; one */
-/*  more for a player without a thing in a sector */
+/*  more for a player without a thing in a sector. Sized to the need */
+/*  (a few hundred things), not to RS_POOLMOBJS: the zone of a 2 MB node */
+/*  keeps that much more of the textures and sprites. Rebuilt at every */
+/*  frame, it may move between two frames. */
 static mobj_t*	pool;
+static long	poolsize;
 
 /* render node: the world from a snapshot (the map is already loaded) */
 void RS_Apply (const rsnap_t* s)
@@ -412,8 +416,17 @@ void RS_Apply (const rsnap_t* s)
     int*	danim;
     int*	dthing;
 
-    if (!pool)
-	pool = Z_Malloc ((RS_POOLMOBJS + 1) * sizeof (*pool), PU_STATIC, 0);
+    if (s->nummobjs > RS_POOLMOBJS)
+	I_Error ("RS_Apply: %ld things, at most %d", s->nummobjs, RS_POOLMOBJS);
+    if (s->nummobjs + 1 > poolsize)
+    {
+	if (pool)
+	    Z_Free (pool);
+	poolsize = s->nummobjs + 1 + 64;
+	if (poolsize > RS_POOLMOBJS + 1)
+	    poolsize = RS_POOLMOBJS + 1;
+	pool = Z_Malloc (poolsize * sizeof (*pool), PU_STATIC, 0);
+    }
     if (!dirty)
 	dirty = Z_Malloc ((RS_MAXSECTORS + RS_MAXSIDES + RS_MAXANIM
 			   + RS_POOLMOBJS) * sizeof (*dirty), PU_STATIC, 0);
@@ -421,8 +434,6 @@ void RS_Apply (const rsnap_t* s)
     dside = dsec + RS_MAXSECTORS;
     danim = dside + RS_MAXSIDES;
     dthing = danim + RS_MAXANIM;
-    if (s->nummobjs > RS_POOLMOBJS)
-	I_Error ("RS_Apply: %ld things, at most %d", s->nummobjs, RS_POOLMOBJS);
 
     skytexture = (int) s->skytexture;
     skyflatnum = (int) s->skyflatnum;
@@ -557,7 +568,7 @@ void RS_Apply (const rsnap_t* s)
 	mo = &pool[s->playermobj];
     else
     {
-	mo = &pool[RS_POOLMOBJS];
+	mo = &pool[s->nummobjs];
 	memset (mo, 0, sizeof (*mo));
 	mo->x = s->viewx;
 	mo->y = s->viewy;

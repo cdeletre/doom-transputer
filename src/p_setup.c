@@ -666,6 +666,7 @@ P_SetupLevel
     RS_SaveBase ();	/* central logic node: the map as loaded (r_snapcap.c) */
 
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+    RS_SaveLines ();	/* the sides that may change (r_snapcap.c) */
     P_LoadSubsectors (lumpnum+ML_SSECTORS);
     P_LoadNodes (lumpnum+ML_NODES);
     P_LoadSegs (lumpnum+ML_SEGS);

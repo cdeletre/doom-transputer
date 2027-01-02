@@ -1071,6 +1071,16 @@ void D_DoomMain (void)
 	    D_AddFile (myargv[p]);
     }
 
+    /* -gfxwad f...: WADs of the IWAD's graphics only (sprites, wall */
+    /*  patches, flats, with their markers, same order), read instead of */
+    /*  the IWAD's: for a render node, the /ram of a processor near it */
+    /*  rather than the host's file server (tests/gfxwad.py). The same */
+    /*  data, not a modified game. */
+    p = M_CheckParm ("-gfxwad");
+    if (p)
+	while (++p != myargc && myargv[p][0] != '-')
+	    D_AddFile (myargv[p]);
+
     p = M_CheckParm ("-playdemo");
 
     if (!p)

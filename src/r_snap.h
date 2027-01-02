@@ -127,6 +127,7 @@ int RS_Decode (rsnap_t* s, const unsigned char* buf, long len);
 /* r_snapcap.c: the base (the map as loaded from the WAD) and the capture */
 int RS_Enabled (void);		/* -logic, -renderonly or -snapstats */
 void RS_SaveBase (void);		/* P_SetupLevel, after P_LoadSideDefs */
+void RS_SaveLines (void);		/* P_SetupLevel, after P_LoadLineDefs */
 const rs_sector_t* RS_BaseSectors (void);
 const rs_side_t* RS_BaseSides (void);
 void RS_Capture (rsnap_t* s, long frame);	/* LOGIC node: world -> s */

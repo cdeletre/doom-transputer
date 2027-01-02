@@ -96,6 +96,18 @@ static unsigned int*	rawsec;
 static unsigned int*	rawside;
 static double		st_finesec, st_fineside;	/* -snapstats */
 
+/* LOGIC: the sides that may change during the game, in index order: */
+/*  those of the lines that have a special when the map is loaded */
+/*  (switches and buttons, p_switch.c and p_spec.c; scrolling walls, */
+/*  p_spec.c; sliding doors, p_doors.c; a switch used once loses its */
+/*  special, not its side; a saved game changes no other side). RS_Capture */
+/*  looks at these only: E1M7 has 129 of them for 1223 sides, which were */
+/*  most of LOGIC's capture time. The PC build still looks at every other */
+/*  side each frame and stops if one changed (check-logic). */
+static int*		sidecand;
+static int		numsidecand;
+static unsigned char*	sidecandmark;	/* 1 for a side in sidecand */
+
 /* cur (a sector or a side) still has its raw bytes, raw advanced past */
 /*  them; a macro, with no multiplication: this runs on every sector and */
 /*  side of the map each frame */
@@ -143,6 +155,51 @@ void RS_SaveBase (void)
 	for (i = 0; i < numsides; i++)
 	    memcpy (rawside + 4*i, &sides[i], RS_RAW);
     }
+    sidecand = NULL;		/* RS_SaveLines, once the lines are loaded */
+    numsidecand = 0;
+}
+
+/* LOGIC: after P_LoadLineDefs, the sides that may change (sidecand) */
+void RS_SaveLines (void)
+{
+    int		i;
+
+    if (!RS_Enabled ())
+	return;
+    sidecandmark = Z_Malloc (numsides + 1, PU_LEVEL, 0);
+    memset (sidecandmark, 0, (size_t) numsides + 1);
+    for (i = 0; i < numlines; i++)
+	if (lines[i].special)
+	{
+	    if (lines[i].sidenum[0] >= 0 && lines[i].sidenum[0] < numsides)
+		sidecandmark[lines[i].sidenum[0]] = 1;
+	    if (lines[i].sidenum[1] >= 0 && lines[i].sidenum[1] < numsides)
+		sidecandmark[lines[i].sidenum[1]] = 1;
+	}
+    numsidecand = 0;
+    for (i = 0; i < numsides; i++)
+	numsidecand += sidecandmark[i];
+    sidecand = Z_Malloc ((numsidecand + 1) * sizeof (*sidecand), PU_LEVEL, 0);
+    numsidecand = 0;
+    for (i = 0; i < numsides; i++)
+	if (sidecandmark[i])
+	    sidecand[numsidecand++] = i;
+}
+
+/* a side that differs from the base */
+static boolean SideChanged (int i)
+{
+    const side_t*	sd = &sides[i];
+    const rs_side_t*	b;
+
+    if (rawside && RAW_SAME (sd, rawside + 4*i))
+	return false;
+    b = &basesides[i];
+    return sd->textureoffset != b->textureoffset
+	|| sd->rowoffset != b->rowoffset
+	|| sd->toptexture != b->toptexture
+	|| sd->bottomtexture != b->bottomtexture
+	|| sd->midtexture != b->midtexture;
 }
 
 const rs_sector_t* RS_BaseSectors (void)
@@ -267,31 +324,28 @@ void RS_Capture (rsnap_t* s, long frame)
     s->numsectors = n;
     n = 0;
     {
-	const side_t*		sd = sides;
-	const unsigned int*	raw = rawside;
+	int	k;
 
-	for (i = 0; i < numsides; i++, sd++, raw += 4)
+	if (!sidecand)
+	    I_Error ("RS_Capture: no RS_SaveLines for this map");
+	for (k = 0; k < numsidecand; k++)
 	{
-	    const rs_side_t*	b;
-
-	    if (raw && RAW_SAME (sd, raw))
+	    i = sidecand[k];
+	    if (!SideChanged (i))
 		continue;
 	    st_fineside++;
-	    b = &basesides[i];
-	    if (sd->textureoffset != b->textureoffset
-		|| sd->rowoffset != b->rowoffset
-		|| sd->toptexture != b->toptexture
-		|| sd->bottomtexture != b->bottomtexture
-		|| sd->midtexture != b->midtexture)
-	    {
-		GetSide (sd, &xd);
-		xd.index = i;
-		if (n == RS_MAXSIDES)
-		    I_Error ("RS_Capture: more than %d sides changed",
-			     RS_MAXSIDES);
-		s->sides[n++] = xd;
-	    }
+	    GetSide (&sides[i], &xd);
+	    xd.index = i;
+	    if (n == RS_MAXSIDES)
+		I_Error ("RS_Capture: more than %d sides changed", RS_MAXSIDES);
+	    s->sides[n++] = xd;
 	}
+#ifndef __TRAN
+	for (i = 0; i < numsides; i++)
+	    if (!sidecandmark[i] && SideChanged (i))
+		I_Error ("RS_Capture: side %d changed, on no line with a "
+			 "special", i);
+#endif
     }
     s->numsides = n;
     DL_Split (13);

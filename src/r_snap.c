@@ -2,6 +2,7 @@
  * r_snap.c -- encoding of the central-logic snapshot (see r_snap.h).
  * Portable C89, no dependency on the rest of the game.
  */
+#include <string.h>
 #include "r_snap.h"
 
 typedef struct
@@ -71,21 +72,59 @@ static long GetL (rs_io_t* io)
     return (long) u;
 }
 
-static void PutN (rs_io_t* io, const long* v, int n)
+/* n longs in a row. On the T800 (32-bit little-endian long, aligned */
+/*  buffer) the encoding is the memory itself: one block move, not a */
+/*  call per word (PutL was 15 % of LOGIC's processor, RS_Encode 5 %). */
+static void PutN (rs_io_t* io, const long* v, long n)
 {
-    int	i;
+    long	i;
 
+#ifdef __TRAN
+    if (io->word)
+    {
+	if (io->left < 4*n)
+	{
+	    io->bad = 1;
+	    return;
+	}
+	memcpy (io->p, v, (size_t) (4*n));
+	io->p += 4*n;
+	io->left -= 4*n;
+	return;
+    }
+#endif
     for (i = 0; i < n; i++)
 	PutL (io, v[i]);
 }
 
-static void GetN (rs_io_t* io, long* v, int n)
+static void GetN (rs_io_t* io, long* v, long n)
 {
-    int	i;
+    long	i;
 
+#ifdef __TRAN
+    if (io->word)
+    {
+	if (io->left < 4*n)
+	{
+	    io->bad = 1;
+	    return;
+	}
+	memcpy (v, io->q, (size_t) (4*n));
+	io->q += 4*n;
+	io->left -= 4*n;
+	return;
+    }
+#endif
     for (i = 0; i < n; i++)
 	v[i] = GetL (io);
 }
+
+/* the records are rows of longs in the order they are coded (PutN on a */
+/*  whole array): no padding */
+typedef char rs_sector_longs[sizeof (rs_sector_t) == 6*sizeof (long) ? 1 : -1];
+typedef char rs_side_longs[sizeof (rs_side_t) == 6*sizeof (long) ? 1 : -1];
+typedef char rs_anim_longs[sizeof (rs_anim_t) == 3*sizeof (long) ? 1 : -1];
+typedef char rs_mobj_longs[sizeof (rs_mobj_t) == 8*sizeof (long) ? 1 : -1];
 
 /* a count, checked against its bound */
 static long GetCount (rs_io_t* io, long max)
@@ -185,50 +224,17 @@ long RS_Encode (const rsnap_t* s, unsigned char* buf, long max)
     }
 
     PutL (&io, s->numsectors);
-    for (i = 0; i < s->numsectors; i++)
-    {
-	const rs_sector_t*	x = &s->sectors[i];
-
-	PutL (&io, x->index);
-	PutL (&io, x->floorheight);
-	PutL (&io, x->ceilingheight);
-	PutL (&io, x->floorpic);
-	PutL (&io, x->ceilingpic);
-	PutL (&io, x->lightlevel);
-    }
+    /* index, floorheight, ceilingheight, floorpic, ceilingpic, */
+    /*  lightlevel */
+    PutN (&io, &s->sectors[0].index, 6L * s->numsectors);
     PutL (&io, s->numsides);
-    for (i = 0; i < s->numsides; i++)
-    {
-	const rs_side_t*	x = &s->sides[i];
-
-	PutL (&io, x->index);
-	PutL (&io, x->textureoffset);
-	PutL (&io, x->rowoffset);
-	PutL (&io, x->toptexture);
-	PutL (&io, x->bottomtexture);
-	PutL (&io, x->midtexture);
-    }
+    /* index, textureoffset, rowoffset, top-, bottom-, midtexture */
+    PutN (&io, &s->sides[0].index, 6L * s->numsides);
     PutL (&io, s->numanim);
-    for (i = 0; i < s->numanim; i++)
-    {
-	PutL (&io, s->anim[i].flat);
-	PutL (&io, s->anim[i].index);
-	PutL (&io, s->anim[i].value);
-    }
+    PutN (&io, &s->anim[0].flat, 3L * s->numanim);	/* flat, index, value */
     PutL (&io, s->nummobjs);
-    for (i = 0; i < s->nummobjs; i++)
-    {
-	const rs_mobj_t*	x = &s->mobjs[i];
-
-	PutL (&io, x->sector);
-	PutL (&io, x->x);
-	PutL (&io, x->y);
-	PutL (&io, x->z);
-	PutL (&io, x->angle);
-	PutL (&io, x->sprite);
-	PutL (&io, x->frame);
-	PutL (&io, x->flags);
-    }
+    /* sector, x, y, z, angle, sprite, frame, flags */
+    PutN (&io, &s->mobjs[0].sector, 8L * s->nummobjs);
     PutL (&io, s->playermobj);
 
     if (io.bad)
@@ -318,50 +324,13 @@ int RS_Decode (rsnap_t* s, const unsigned char* buf, long len)
     }
 
     s->numsectors = GetCount (&io, RS_MAXSECTORS);
-    for (i = 0; i < s->numsectors && !io.bad; i++)
-    {
-	rs_sector_t*	x = &s->sectors[i];
-
-	x->index = GetL (&io);
-	x->floorheight = GetL (&io);
-	x->ceilingheight = GetL (&io);
-	x->floorpic = GetL (&io);
-	x->ceilingpic = GetL (&io);
-	x->lightlevel = GetL (&io);
-    }
+    GetN (&io, &s->sectors[0].index, 6L * s->numsectors);
     s->numsides = GetCount (&io, RS_MAXSIDES);
-    for (i = 0; i < s->numsides && !io.bad; i++)
-    {
-	rs_side_t*	x = &s->sides[i];
-
-	x->index = GetL (&io);
-	x->textureoffset = GetL (&io);
-	x->rowoffset = GetL (&io);
-	x->toptexture = GetL (&io);
-	x->bottomtexture = GetL (&io);
-	x->midtexture = GetL (&io);
-    }
+    GetN (&io, &s->sides[0].index, 6L * s->numsides);
     s->numanim = GetCount (&io, RS_MAXANIM);
-    for (i = 0; i < s->numanim && !io.bad; i++)
-    {
-	s->anim[i].flat = GetL (&io);
-	s->anim[i].index = GetL (&io);
-	s->anim[i].value = GetL (&io);
-    }
+    GetN (&io, &s->anim[0].flat, 3L * s->numanim);
     s->nummobjs = GetCount (&io, RS_MAXMOBJS);
-    for (i = 0; i < s->nummobjs && !io.bad; i++)
-    {
-	rs_mobj_t*	x = &s->mobjs[i];
-
-	x->sector = GetL (&io);
-	x->x = GetL (&io);
-	x->y = GetL (&io);
-	x->z = GetL (&io);
-	x->angle = GetL (&io);
-	x->sprite = GetL (&io);
-	x->frame = GetL (&io);
-	x->flags = GetL (&io);
-    }
+    GetN (&io, &s->mobjs[0].sector, 8L * s->nummobjs);
     s->playermobj = GetL (&io);
     if (s->playermobj < -1 || s->playermobj >= s->nummobjs)
 	io.bad = 1;

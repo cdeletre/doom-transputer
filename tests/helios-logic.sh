@@ -16,6 +16,9 @@
 #   QUITAFTER    frames to play (default 300)
 #   ZONEKB       DOOM zone size in KB (default 1600)
 #   ZONERELAY    logic19: zone of the relays R1-R3 (4 MB nodes), in KB
+#   GFXRAM=1     logic19: the IWAD's graphics (tests/gfxwad.py) in the /ram
+#                of X1 (sprites) and X2 (walls, flats), read by the render
+#                nodes (-gfxwad) instead of the host's file server
 #   DOOMOPT      extra doom options for all three DOOM processes
 #   GDSOPT       extra gdsrecv options
 #   NRENDER      render nodes, 2 (default: /Cluster/02 and 04) or 3 (and 03)
@@ -131,6 +134,10 @@ else
   GPU=05
   case $R in 2) PU="02 04";; 3) PU="02 04 03";; *) echo "helios-logic: NRENDER 2 or 3"; exit 2;; esac
 fi
+if [ -n "${GFXRAM:-}" ]; then
+  [ "${TOPO:-}" = logic19 ] || { echo "helios-logic: GFXRAM needs TOPO=logic19"; exit 2; }
+  python3 -I "$TOP/tests/gfxwad.py" "$TOP/wad/DOOM1.WAD" "$W/gfxs.wad" "$W/gfxp.wad" || exit 2
+fi
 gs=; ls=; tf=; dg=; lx=
 isdumb() { for d in ${DUMB:-}; do [ "$d" = "$1" ] && return 0; done; return 1; }
 # relay processor in front of grid processor $1, and its link to it
@@ -187,6 +194,7 @@ if [ "${TOPO:-}" = logic19 ]; then
   while [ $j -lt $k ]; do
     Aj=$A; eval "pu=\$p$j"
     case $pu in 02|03|04) [ -n "${ZONERELAY:-}" ] && Aj=$(echo "$A" | sed "s/-zonekb $Z /-zonekb $ZONERELAY /");; esac
+    [ -n "${GFXRAM:-}" ] && Aj="$Aj -gfxwad /Cluster/05/ram/gfxs.wad /Cluster/16/ram/gfxp.wad"
     eval "tf=\"\$tf ^^ n$j \$Aj -renderonly -stripfd 3\$dn$j\""; j=$((j+1))
   done
   DUMB=$(seq 0 $((k-1)) | tr '\n' ' '); SNAPDUMB=1
@@ -263,6 +271,11 @@ fi
   for pu in 01 $PU $GPU; do echo "ls /Cluster/$pu/tasks"; done
   [ "${TOPO:-}" = logic13 ] && for pu in 11 12 07 08 09 10; do echo "ls /Cluster/$pu/tasks"; done
   [ "${TOPO:-}" = logic19 ] && for pu in 05 16 17 02 03 04 07 08 09 10 11 12 13 14 15; do echo "ls /Cluster/$pu/tasks"; done
+  if [ -n "${GFXRAM:-}" ]; then
+    echo 'cp /helios/doom/gfxs.wad /Cluster/05/ram/gfxs.wad'
+    echo 'cp /helios/doom/gfxp.wad /Cluster/16/ram/gfxp.wad'
+    echo 'ls -l /Cluster/05/ram /Cluster/16/ram'
+  fi
   echo 'cdl -o dlogic gds/dlogic.cdl'
   echo 'set cdl'
   echo 'dlogic'

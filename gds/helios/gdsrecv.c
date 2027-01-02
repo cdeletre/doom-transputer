@@ -42,6 +42,8 @@
  *     -vramspares  the spare buffers in the VRAM above the pages
  *     -gaps ms  with -logic: at the end, the frames shown more than ms
  *               after the previous one (at most 64)
+ *     -gdstrace F N  with -logic: each step of frames F to F+N-1, at
+ *               the end ("GT step frame start end", GDS-II timer ticks)
  *     -w320     with -logic: the G300 shows 320 pixels per row, each
  *               twice as wide (pixel clock 15 MHz, same line and frame
  *               rates): the GDS-II copies rows instead of doubling them
@@ -753,7 +755,23 @@ static int WriteAll (int fd, const unsigned char* p, long len)
 /* -logic: ticks spent in each step (printed at the end) */
 static unsigned long lt[6], lt0;
 #define LT_START()	(lt0 = Ticks ())
-#define LT_ADD(k)	(lt[k] += (Ticks () - lt0) & 0xffffffffUL)
+#define LT_ADD(k)	(lt[k] += (Ticks () - lt0) & 0xffffffffUL, GtAdd (k))
+/* -gdstrace F N: each step of frames F to F+N-1, printed at the end as */
+/*  "GT step frame start end" (ticks of the GDS-II's timer) */
+static long		gtfirst, gtcount, ngt;
+static unsigned long*	gt;		/* 4 words a step */
+static void GtAdd (int k)
+{
+    if (gt && ngt < 8 * gtcount && w_frame >= gtfirst
+	&& w_frame < gtfirst + gtcount)
+    {
+	gt[4*ngt] = (unsigned long) k;
+	gt[4*ngt+1] = (unsigned long) w_frame;
+	gt[4*ngt+2] = lt0;
+	gt[4*ngt+3] = Ticks ();
+	ngt++;
+    }
+}
 
 /* -logic N: frames in the order LOGIC gives them (see the usage above) */
 /* -watch: one line a minute */
@@ -795,9 +813,51 @@ static void Credit (void)
     }
 }
 
+/* -logic: LOGIC's stream, read ahead by a process of its own into a */
+/*  queue of headers, so that LOGIC may run as far ahead as its */
+/*  -gdswindow lets it. Read only when the main loop wants the next */
+/*  frame, a Helios pipe holds little: LOGIC, a few frames ahead, stopped */
+/*  as soon as one render node's image came late, its next snapshots */
+/*  went late too, and the wait fed itself (about 1 s, every 5 s or so, */
+/*  logic19 with 12 nodes). An image LOGIC drew itself is read into its */
+/*  buffer once the main loop is done with the last one (lbody). */
+#define LQN	64
+static unsigned char	lq[LQN][STRIPMSG_HDRSIZE];
+static int		lqst[LQN];	/* RD_OK, RD_END, or ReadBody's */
+static Semaphore	lqfull, lqfree, lbody;
+static node_t*		lqlogic;
+
+static void LogicReader (void)
+{
+    int		tail = 0, st;
+    stripmsg_t	msg;
+
+    for (;;)
+    {
+	Wait (&lqfree);
+	if (!ReadAll (lqlogic->fd, lq[tail], STRIPMSG_HDRSIZE))
+	    st = RD_END;	/* LOGIC has ended */
+	else if (!StripMsg_GetHeader (lq[tail], &msg)
+		 || (msg.flags & (STRIPMSG_DELEGATE | STRIPMSG_WANTSCREEN)))
+	    st = RD_OK;		/* the main loop checks the magic */
+	else
+	{
+	    Wait (&lbody);
+	    lqlogic->msg = msg;
+	    st = ReadBody (lqlogic);
+	}
+	lqst[tail] = st;
+	tail = (tail + 1) % LQN;
+	Signal (&lqfull);
+	if (st != RD_OK)
+	    return;
+    }
+}
+
 static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 		      unsigned char* holes)
 {
+    int		lqhead = 0, lst;
     unsigned char* vram = (unsigned char *) VRAM_BASE;
     unsigned char* back;
     unsigned char* prev;
@@ -900,12 +960,26 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	fprintf (stderr, "gdsrecv: cannot start the credit process\n");
 	return 2;
     }
+    lqlogic = &logic;
+    InitSemaphore (&lqfull, 0);
+    InitSemaphore (&lqfree, LQN);
+    InitSemaphore (&lbody, 1);
+    if (!Fork (2000, (VoidFnPtr) LogicReader, 0))
+    {
+	fprintf (stderr, "gdsrecv: cannot start LOGIC's reader\n");
+	return 2;
+    }
     for (;;)
     {
 	w_frame = frame;
 	w_main = 1;
 	LT_START ();
-	if (!ReadAll (logic.fd, hdr, STRIPMSG_HDRSIZE))
+	Wait (&lqfull);
+	memcpy (hdr, lq[lqhead], STRIPMSG_HDRSIZE);
+	lst = lqst[lqhead];
+	lqhead = (lqhead + 1) % LQN;
+	Signal (&lqfree);
+	if (lst == RD_END)
 	    break;		/* LOGIC has ended */
 	w_main = 3;
 	LT_ADD (0);
@@ -974,11 +1048,8 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	}
 	else
 	{
-	    buf = nd;
-	    nd->msg = msg;
-	    LT_START ();
-	    st = ReadBody (nd);
-	    LT_ADD (1);
+	    buf = nd;		/* nd->msg: set by LogicReader */
+	    st = lst;
 	}
 	if (st != RD_OK)
 	{
@@ -1044,6 +1115,8 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 	LT_ADD (3);
 	if (nd != &logic)
 	    Release (nd, buf);	/* its Reader may read the next one */
+	else
+	    Signal (&lbody);	/* LogicReader may read the next one */
 
 	fl = &flips[frame % NPAGES];
 	fl->page = page;
@@ -1078,6 +1151,15 @@ static int LogicLoop (int nrender, FILE* framelog, unsigned char* rows,
 		1000.0 * lt[2] / TicksPerSec () / frame,
 		1000.0 * lt[3] / TicksPerSec () / frame,
 		1000.0 * lt[4] / TicksPerSec () / frame);
+    if (gt)
+    {
+	long	k;
+
+	fprintf (stderr, "GT ticks/s %lu\n", TicksPerSec ());
+	for (k = 0; k < ngt; k++)
+	    fprintf (stderr, "GT %lu %lu %lu %lu\n", gt[4*k], gt[4*k+1],
+		     gt[4*k+2], gt[4*k+3]);
+    }
     if (framelog)
 	fclose (framelog);
     secs = (double) dt / (double) TicksPerSec ();
@@ -1226,6 +1308,13 @@ int main (int argc, char** argv)
 	    watch = 1;
 	else if (!strcmp (argv[i], "-gaps") && i+1 < argc)
 	    gapms = atol (argv[++i]);
+	else if (!strcmp (argv[i], "-gdstrace") && i+2 < argc)
+	{
+	    gtfirst = atol (argv[++i]);
+	    gtcount = atol (argv[++i]);
+	    gt = (unsigned long *) malloc ((size_t) (32 * gtcount + 4)
+					   * sizeof (unsigned long));
+	}
 	else if (!strcmp (argv[i], "-vramspares"))
 	    vramspares = 1;
 	else if (!strcmp (argv[i], "-spares") && i+1 < argc)

@@ -12,6 +12,8 @@ boolean	DL_RenderOnly (void);		/* -renderonly */
 boolean	DL_CanDelegate (boolean wipe);	/* LOGIC: coming frame may go out */
 void	DL_Delegate (void);		/* LOGIC: its snapshot */
 void	DL_Split (int k);		/* -logicprof: part of a step */
+void	DL_ProfStart (int k);		/* -logicprof: part of a post */
+void	DL_ProfEnd (int k);
 void	DL_Send (boolean borderafter);	/* LOGIC: to the next render node */
 void	DL_CollectAll (void);		/* LOGIC: all "lines seen" returns */
 void	DL_WipeStart (void);		/* LOGIC: start screen of a wipe */

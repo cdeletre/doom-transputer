@@ -406,7 +406,9 @@ void D_Display (void)
     /* normal update */
     if (!wipe)
     {
+	DL_ProfStart (20);
 	I_FinishUpdate ();              /* page flip or blit buffer */
+	DL_ProfEnd (20);
 	return;
     }
     
@@ -489,6 +491,7 @@ static void D_DoomLoop1 (void* unused)
 	    if (advancedemo)
 		D_DoAdvanceDemo ();
 	    M_Ticker ();
+	    DL_ProfStart (19);
 #ifdef DOOM_PROFILE
 	    {
 		double t0 = PROF_CLOCK ();
@@ -498,6 +501,7 @@ static void D_DoomLoop1 (void* unused)
 #else
 	    G_Ticker ();
 #endif
+	    DL_ProfEnd (19);
 	    gametic++;
 	    maketic++;
 	}

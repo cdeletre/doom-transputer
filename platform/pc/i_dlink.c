@@ -28,6 +28,7 @@
 
 #define DLNK_HDR	12
 #define DLNK_MAXNODES	32
+#define DLNK_MAXSLOTS	4	/* LOGIC: -nodedepth, at most 4 (d_logic.c) */
 
 void	I_DLinkInit (long maxmsg, int snapin, int retout, int tonode0,
 		     int fromnode0);
@@ -204,12 +205,21 @@ int I_DumbSyncIn (int link)
     return 1;
 }
 
-/* one render node's stream: a whole message (header included) at a time */
+/* one render node's stream: whole messages (header included), in up to */
+/*  nslot slots. A render node: one slot, allocated once. LOGIC: one slot */
+/*  per snapshot in flight (-nodedepth), each allocated at the size of the */
+/*  return that fills it: with one slot, a second return arriving before */
+/*  LOGIC read the first would stop its Reader, and with it the returns */
+/*  of every node on that link, the one LOGIC waits for among them. */
 typedef struct
 {
     int			link;
     int			local;	/* read here; else passed on down link */
-    unsigned char*	buf;
+    unsigned char*	slot[DLNK_MAXSLOTS];
+    long		slen[DLNK_MAXSLOTS];
+    int			nslot, head, tail;
+    int			dyn;	/* slots malloc'd per message (LOGIC) */
+    unsigned char*	buf;	/* the message I_DLinkRead reads */
     long		len, pos;
     int			have;	/* the reader (I_DLinkRead) holds buf */
     int			ended;
@@ -232,6 +242,7 @@ static Semaphore	done;		/* a reader or passer has ended */
 static int		nprocs;
 static volatile int	dfailed;
 static int		debug;		/* -dlinkdebug */
+static int		nodedepth = 1;	/* LOGIC: -nodedepth */
 
 static chan_t* NewChan (int node, int link, int local)
 {
@@ -243,15 +254,23 @@ static chan_t* NewChan (int node, int link, int local)
     c = (chan_t *) malloc (sizeof (chan_t));
     if (!c)
 	return NULL;
-    c->buf = (unsigned char *) malloc ((size_t) maxlen);
-    if (!c->buf)
-	return NULL;
+    c->dyn = islogic;
+    c->nslot = islogic ? nodedepth : 1;
+    c->head = c->tail = 0;
+    c->slot[0] = NULL;
+    if (!c->dyn)
+    {
+	c->slot[0] = (unsigned char *) malloc ((size_t) maxlen);
+	if (!c->slot[0])
+	    return NULL;
+    }
+    c->buf = NULL;
     c->link = link;
     c->local = local;
     c->len = c->pos = 0;
     c->have = c->ended = 0;
     InitSemaphore (&c->full, 0);
-    InitSemaphore (&c->empty, 1);
+    InitSemaphore (&c->empty, c->nslot);
     chans[node] = c;
     return c;
 }
@@ -260,6 +279,7 @@ static chan_t* NewChan (int node, int link, int local)
 static void Reader (int link)
 {
     unsigned char	h[DLNK_HDR];
+    unsigned char*	b;
     int			ends = 0, node = -1, i;
     long		n = -1;
     chan_t*		c;
@@ -286,12 +306,19 @@ static void Reader (int link)
 	rdst[link] = 2;
 	rdnode[link] = node;
 	Wait (&c->empty);
-	memcpy (c->buf, h, DLNK_HDR);
+	why = "no memory";
+	b = c->dyn ? (unsigned char *) malloc ((size_t) (DLNK_HDR + n))
+	    : c->slot[c->tail];
+	if (!b)
+	    goto fail;
+	memcpy (b, h, DLNK_HDR);
 	why = "truncated";
 	rdst[link] = 3;
-	if (!I_DumbIn (link, c->buf + DLNK_HDR, n))
+	if (!I_DumbIn (link, b + DLNK_HDR, n))
 	    goto fail;
-	c->len = DLNK_HDR + n;
+	c->slot[c->tail] = b;
+	c->slen[c->tail] = DLNK_HDR + n;
+	c->tail = (c->tail + 1) % c->nslot;
 	rdmsgs[link]++;
 	Signal (&c->full);
 	if (n == 0)
@@ -324,6 +351,9 @@ static void Passer (int node)
 	    Wait (&c->full);
 	    if (dfailed)
 		break;
+	    c->buf = c->slot[c->head];
+	    c->len = c->slen[c->head];
+	    c->head = (c->head + 1) % c->nslot;
 	    end = c->len == DLNK_HDR;
 	    psst[node] = 2;
 	    psmsgs[node]++;
@@ -392,6 +422,12 @@ void I_DLinkInit (long maxmsg, int snapin, int retout, int tonode0,
     for (p = 1; p < myargc; p++)
 	if (!strcmp (myargv[p], "-dlinkdebug"))
 	    debug = 1;
+	else if (!strcmp (myargv[p], "-nodedepth") && p < myargc - 1)
+	{
+	    nodedepth = atoi (myargv[p+1]);
+	    if (nodedepth < 1 || nodedepth > DLNK_MAXSLOTS)
+		nodedepth = 1;	/* d_logic.c refuses it */
+	}
     for (p = 1; p < myargc - 2; p++)
     {
 	if (!strcmp (myargv[p], "-nodelink"))
@@ -478,6 +514,9 @@ int I_DLinkRead (int fd, void* buf, long len)
 	    waitfd = -1;
 	    if (dfailed)
 		return 0;
+	    c->buf = c->slot[c->head];
+	    c->len = c->slen[c->head];
+	    c->head = (c->head + 1) % c->nslot;
 	    c->have = 1;
 	    c->pos = DLNK_HDR;
 	    if (c->len == DLNK_HDR)
@@ -494,6 +533,9 @@ int I_DLinkRead (int fd, void* buf, long len)
 	if (c->pos == c->len)
 	{
 	    c->have = 0;
+	    if (c->dyn)
+		free (c->buf);
+	    c->buf = NULL;
 	    Signal (&c->empty);
 	}
     }

@@ -266,6 +266,9 @@ static void StreamOpen (int flags, int width)
 	I_Error ("I_FinishUpdate: cannot set up the strip stream");
 }
 
+/* the first x from x to xb - 1 where row[x] is HOLEMARK, or xb (i_mark.c) */
+int I_FindMark (const unsigned char* row, int x, int xb);	/* HOLEMARK 247 */
+
 static void SendStrip (void)
 {
     int			width = r_stripx1 - r_stripx0;
@@ -307,40 +310,17 @@ static void SendStrip (void)
 	for (y = viewwindowy; y < viewwindowy + viewheight; y++)
 	{
 	    row = screens[0] + y*SCREENWIDTH;
-	    for (x = xa; x < xb; x++)
+	    for (x = I_FindMark (row, xa, xb); x < xb;
+		 x = I_FindMark (row, x + 1, xb))
 	    {
-		/* four pixels at a time where none is HOLEMARK (the */
-		/*  common case): a zero byte of w = pixels ^ HOLEMARK*4 */
-		while ((x & 3) == 0 && x + 4 <= xb)
-		{
-#ifdef __TRAN
-		    /* one word: row + x is 4-aligned (SCREENWIDTH 320) */
-		    unsigned long	w = *(const unsigned long *) (row + x);
-#else
-		    unsigned long	w = (unsigned long) row[x]
-			| ((unsigned long) row[x+1] << 8)
-			| ((unsigned long) row[x+2] << 16)
-			| ((unsigned long) row[x+3] << 24);
-#endif
-
-		    w ^= 0x01010101UL * HOLEMARK;
-		    if (((w - 0x01010101UL) & ~w & 0x80808080UL) != 0)
-			break;		/* a HOLEMARK among the four */
-		    x += 4;
-		}
-		if (x >= xb)
-		    break;
-		if (row[x] == HOLEMARK)
-		{
-		    if (n == STRIPMSG_MAXHOLES)
-			I_Error ("SendStrip: more than %d undrawn pixels at "
-				 "frame %ld", STRIPMSG_MAXHOLES, frameno);
-		    buf[off++] = (unsigned char) x;
-		    buf[off++] = (unsigned char) (x >> 8);
-		    buf[off++] = (unsigned char) y;
-		    buf[off++] = 0;
-		    n++;
-		}
+		if (n == STRIPMSG_MAXHOLES)
+		    I_Error ("SendStrip: more than %d undrawn pixels at "
+			     "frame %ld", STRIPMSG_MAXHOLES, frameno);
+		buf[off++] = (unsigned char) x;
+		buf[off++] = (unsigned char) (x >> 8);
+		buf[off++] = (unsigned char) y;
+		buf[off++] = 0;
+		n++;
 	    }
 	}
 	buf[noff] = (unsigned char) n;

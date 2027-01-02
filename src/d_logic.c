@@ -83,7 +83,8 @@ extern int _operate (int op, ...);
 #define ldtimer_()	_operate(0x22)
 #endif
 static boolean		logicprof;
-static double		pt[17], pt0;
+static double		pt[22], pt0;
+static double		sendend;	/* -logicprof: end of the last DL_Send */
 
 /* -logictrace F N (with -logicprof): each step of frames F to F+N-1 with */
 /*  its start and end, microseconds of this node's own timer, printed at */
@@ -138,7 +139,29 @@ static void PT_Add (int k)
 	ntrace++;
     }
 }
-static const char*	ptname[17] = {
+/* -logicprof, for d_main.c and w_wad.c: DL_ProfStart (k), then */
+/*  DL_ProfEnd (k) adds the time since to post k, a part of others */
+static double		ptstart[22];
+
+void DL_ProfStart (int k)
+{
+    if (logicprof)
+	ptstart[k] = DL_Now ();
+}
+
+void DL_ProfEnd (int k)
+{
+    double	t;
+
+    if (!logicprof)
+	return;
+    t = pt0;
+    pt0 = ptstart[k];
+    PT_Add (k);
+    pt0 = t;
+}
+
+static const char*	ptname[22] = {
     "LOGIC: wait for a return", "LOGIC: write a snapshot",
     "LOGIC: screen back", "LOGIC: capture",
     "node: wait for a snapshot", "node: map + apply",
@@ -147,7 +170,9 @@ static const char*	ptname[17] = {
     "node: decode (in map + apply)", "node: load a map (in map + apply)",
     "capture: player, bar, messages", "capture: sectors and sides",
     "capture: animations", "capture: things",
-    "LOGIC: wait for the GDS-II" };
+    "LOGIC: wait for the GDS-II", "LOGIC: encode",
+    "LOGIC: game and the rest", "LOGIC: game tic (in the rest)",
+    "LOGIC: finish update (in the rest)", "WAD read (in the others)" };
 #define PT_START()	(pt0 = logicprof ? DL_Now () : 0)
 #define PT_ADD(k)	(logicprof ? (PT_Add (k), 0) : 0)
 
@@ -166,8 +191,12 @@ static void PrintProf (int first, int last, long frames)
 		 trace[k].t0, trace[k].t1);
 }
 static long		delegated;	/* frames delegated so far */
-static boolean		pending[DL_MAXNODES];
-static long		pendingserial[DL_MAXNODES];
+/* snapshots sent to each render node whose return has not been read, */
+/*  oldest first: their level serials (-nodedepth: at most nodedepth) */
+#define DL_MAXDEPTH	4
+static int		pending[DL_MAXNODES];
+static long		pendingserial[DL_MAXNODES][DL_MAXDEPTH];
+static int		nodedepth = 1;
 
 /* allocated by DL_Init in these modes only (memory of a 2 MB node) */
 static rsnap_t*		snapp;
@@ -234,11 +263,14 @@ boolean DL_RenderOnly (void)
 /*  of an earlier map are dropped.  fatal = 0 at exit: stop quietly. */
 static void ReadReturn (int i, int fatal)
 {
-    long	n, k, idx;
+    long	n, k, idx, serial;
 
     if (!pending[i])
 	return;
-    pending[i] = false;
+    serial = pendingserial[i][0];
+    pending[i]--;
+    for (k = 0; k < pending[i]; k++)
+	pendingserial[i][k] = pendingserial[i][k+1];
     if (!I_LinkRead (DL_FROMNODE (i), rbuf, 4))
     {
 	if (fatal)
@@ -258,7 +290,7 @@ static void ReadReturn (int i, int fatal)
 	    I_Error ("DL: render node %d stopped", i);
 	return;
     }
-    if (pendingserial[i] != RS_LevelSerial ())
+    if (serial != RS_LevelSerial ())
 	return;
     for (k = 0; k < n; k++)
     {
@@ -278,7 +310,8 @@ void DL_CollectAll (void)
     int		i;
 
     for (i = 0; i < numrender; i++)
-	ReadReturn (i, 1);
+	while (pending[i])
+	    ReadReturn (i, 1);
 }
 
 /* at exit: the render nodes still working write their returns; read */
@@ -288,10 +321,11 @@ static void DL_AtExit (void)
     int		i;
 
     for (i = 0; i < numrender; i++)
-	ReadReturn (i, 0);
+	while (pending[i])
+	    ReadReturn (i, 0);
     PrintProf (0, 3, delegated);
     PrintProf (12, 15, delegated);
-    PrintProf (16, 16, delegated);
+    PrintProf (16, 21, delegated);
     if (logicprof)
 	fprintf (stderr, "LOGICPROF window of %ld frames: waited %ld times\n",
 		 gdswindow, gdswaits);
@@ -320,6 +354,17 @@ void DL_Init (void)
 	gdswindow = atol (myargv[p+1]);
 	if (gdswindow < 1)
 	    I_Error ("bad -gdswindow %ld", gdswindow);
+    }
+    /* -nodedepth D: up to D snapshots sent to a render node before its */
+    /*  oldest return is read (1: one at a time). With 2, the next one */
+    /*  travels through the relays while the node draws. The images are */
+    /*  the same; the GDS-II window must then cover D frames per node. */
+    p = M_CheckParm ("-nodedepth");
+    if (p && p < myargc-1)
+    {
+	nodedepth = atoi (myargv[p+1]);
+	if (nodedepth < 1 || nodedepth > DL_MAXDEPTH)
+	    I_Error ("bad -nodedepth %d (1 to %d)", nodedepth, DL_MAXDEPTH);
     }
     p = M_CheckParm ("-logicevery");
     if (p && p < myargc-1)
@@ -375,6 +420,12 @@ boolean DL_CanDelegate (boolean wipe)
 /*  be drawn (framecount not yet counted) */
 void DL_Delegate (void)
 {
+    /* from the end of the last DL_Send: the game tic, D_Display... */
+    if (logicprof && sendend > 0)
+    {
+	pt0 = sendend;
+	PT_ADD (18);
+    }
     PT_START ();
     RS_Capture (snapp, I_GetFrameNumber ());
     PT_ADD (3);
@@ -390,7 +441,8 @@ void DL_Send (boolean borderafter)
     delegated++;
     GdsWindow ();
     PT_START ();
-    ReadReturn (i, 1);
+    while (pending[i] >= nodedepth)
+	ReadReturn (i, 1);	/* the oldest: this node has room again */
     PT_ADD (0);
     snapp->borderafter = borderafter;
     /* the node's last snapshot is written: its return came after it */
@@ -398,7 +450,9 @@ void DL_Send (boolean borderafter)
 	I_Error ("DL_Delegate: render node %d stopped", i);
     if (!sbufs[i])
 	sbufs[i] = Z_Malloc (4 + RS_MAXBYTES, PU_STATIC, 0);
+    PT_START ();
     n = RS_Encode (snapp, sbufs[i] + 4, RS_MAXBYTES);
+    PT_ADD (17);
     if (n < 0)
 	I_Error ("DL_Delegate: snapshot larger than %ld bytes", RS_MAXBYTES);
     RS_StatsAdd (n, snapp->nummobjs);
@@ -407,9 +461,10 @@ void DL_Send (boolean borderafter)
     if (!I_LinkWriteAsync (i, DL_TONODE (i), sbufs[i], 4 + n))
 	I_Error ("DL_Delegate: render node %d stopped", i);
     PT_ADD (1);
-    pending[i] = true;
-    pendingserial[i] = RS_LevelSerial ();
+    pendingserial[i][pending[i]++] = RS_LevelSerial ();
     I_SetDelegate (i);
+    if (logicprof)
+	sendend = DL_Now ();
 }
 
 /* the image shown, back from the GDS-II into screens[0] */
@@ -526,6 +581,7 @@ void DL_RenderLoop (void)
 	{
 	    /* LOGIC has ended: flush the last image and stop */
 	    PrintProf (4, 11, frames);
+	    PrintProf (21, 21, frames);
 	    if (w_statclock)
 		fprintf (stderr, "DL -wadstat: %ld lumps (%ld bytes) read in %.2f s "
 			"after the map load, %ld frames\n", w_statreads,

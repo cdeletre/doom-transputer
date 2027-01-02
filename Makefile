@@ -74,16 +74,21 @@ check-c89:
 $(B)/test/test_fixedmul: tests/test_fixedmul.c src/m_fixed.c | $(B)/test
 	$(CC) -std=gnu99 $(ARCH) -O2 $(INC) -Isrc $^ -o $@
 
+$(B)/test/test_findmark: tests/test_findmark.c platform/pc/i_mark.c | $(B)/test
+	$(CC) $(C89) -Wall $(ARCH) -O2 $^ -o $@
+
 $(B)/test/test_placestrip: tests/test_placestrip.c gds/gds_scale.c | $(B)/test
 	$(CC) -std=gnu99 $(ARCH) -O2 $(INC) $^ -o $@
 
 $(B)/test/test_snapshot: tests/test_snapshot.c src/r_snap.c | $(B)/test
 	$(CC) -std=gnu99 $(ARCH) -O2 $(WARN) $(INC) $^ -o $@
 
-test: $(B)/test/test_fixedmul $(B)/test/test_placestrip $(B)/test/test_snapshot
+test: $(B)/test/test_fixedmul $(B)/test/test_placestrip $(B)/test/test_snapshot \
+      $(B)/test/test_findmark
 	$(B)/test/test_fixedmul
 	$(B)/test/test_placestrip
 	$(B)/test/test_snapshot
+	$(B)/test/test_findmark
 
 # Helios' compiler has an unsigned plain char (limits.h: CHAR_MIN 0).
 # Plays the 3 demos with -funsigned-char and compares frame by frame with

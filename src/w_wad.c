@@ -43,6 +43,7 @@ rcsid[] = "$Id: w_wad.c,v 1.5 1997/02/03 16:47:57 b1 Exp $";
 #pragma implementation "w_wad.h"
 #endif
 #include "w_wad.h"
+#include "d_logic.h"	/* -logicprof: DL_ProfStart, DL_ProfEnd */
 #include "r_defs.h"
 #include <stddef.h>
 
@@ -464,6 +465,8 @@ W_ReadLump
     lumpinfo_t*	l;
     FILE*	handle;
     double	t0 = w_statclock ? w_statclock () : 0.0;
+
+    DL_ProfStart (21);
 	
     if (lump >= numlumps)
 	I_Error ("W_ReadLump: %i >= numlumps",lump);
@@ -492,6 +495,7 @@ W_ReadLump
 	fclose (handle);
 		
     /* ??? I_EndRead (); */
+    DL_ProfEnd (21);
     if (w_statclock)
     {
 	w_statreads++;
